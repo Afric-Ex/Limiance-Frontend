@@ -105,19 +105,10 @@ export const useCreateAd = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: CreateOrder) => {
-      const cached: any = queryClient.getQueryData(p2pKey.paymentMethods());
-      const cachedBody = cached?.data;
-      const methods: any[] = Array.isArray(cachedBody?.data)
-        ? cachedBody.data
-        : Array.isArray(cachedBody)
-          ? cachedBody
-          : [];
-      if (methods.length === 0) return p2p.createOrder(data);
-      const names = data.paymentMethod.map((id) => {
-        const method = methods.find((entry: any) => String(entry.id ?? entry._id ?? "") === id);
-        return method?.data?.bankName || method?.method || id;
-      });
-      return p2p.createOrder(data, names);
+      // Payment-method IDs are the backend contract. Do not convert them to
+      // display names here — data-manager resolves IDs against the user's
+      // saved methods and rejects names with "payment method not found".
+      return p2p.createOrder(data, data.paymentMethod); (Send payment-method IDs when creating P2P ads over WebSocket)
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: p2pKey.userOrdersRoot });

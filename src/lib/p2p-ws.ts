@@ -516,7 +516,7 @@ export function normalizeWsUserMatchesResponse(payload: any) {
 
 export function createP2POrderWs(
   data: CreateOrder,
-  paymentMethodNames?: string[]
+  paymentMethodIds?: string[]
 ): Promise<any> {
   const payload: Record<string, unknown> = {
     type: String(data.type).toUpperCase() === "SELL" ? "SELL" : "BUY",
@@ -528,9 +528,11 @@ export function createP2POrderWs(
     min_quantity: Number(data.minQuantity),
     max_quantity: Number(data.maxQuantity),
     payment_duration: String(data.paymentDuration || "15"),
+    // IDs, not display names — the backend validates against the caller's
+    // saved payment methods by ID.
     payment_methods:
-      paymentMethodNames && paymentMethodNames.length > 0
-        ? paymentMethodNames
+      paymentMethodIds && paymentMethodIds.length > 0
+        ? paymentMethodIds
         : data.paymentMethod,
   };
   if (data.selectedCountry) payload.selected_country = data.selectedCountry;

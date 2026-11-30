@@ -272,13 +272,13 @@ export const p2p = {
 
   createOrder: async (
     data: CreateOrder,
-    paymentMethodNames?: string[]
+    paymentMethodIds?: string[]
   ): Promise<ApiResponse<CreateOrderResponseDatum>> => {
     // WS-first: p2p_create_order → HTTP fallback
     return withRestFallback(
       async () => {
         const { createP2POrderWs } = await loadP2PWs();
-        const payload = await createP2POrderWs(data, paymentMethodNames);
+        const payload = await createP2POrderWs(data, paymentMethodIds);
         return { data: payload } as unknown as ApiResponse<CreateOrderResponseDatum>;
       },
       () =>
