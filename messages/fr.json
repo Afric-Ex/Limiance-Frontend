@@ -693,6 +693,7 @@
     "liqPrice": "Prix de liquidation",
     "liquidationHistory": "Historique des liquidations",
     "liquidationRisk": "Risque de liquidation",
+    "liquidated": "Liquidé",
     "live": "En direct",
     "loadingTokenInfo": "Chargement des informations du jeton…",
     "loadingTrades": "Chargement des transactions...",

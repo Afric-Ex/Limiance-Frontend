@@ -693,6 +693,7 @@
     "liqPrice": "Precio de liquidación",
     "liquidationHistory": "Historial de liquidaciones",
     "liquidationRisk": "Riesgo de liquidación",
+    "liquidated": "Liquidado",
     "live": "En vivo",
     "loadingTokenInfo": "Cargando información del token…",
     "loadingTrades": "Cargando operaciones...",

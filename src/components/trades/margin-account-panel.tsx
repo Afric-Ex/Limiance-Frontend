@@ -11,6 +11,7 @@ import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
 import { MarginBorrowRepayModal } from "./margin-borrow-repay-modal";
 import { MarginTransferModal } from "./margin-transfer-modal";
 import { SegmentedControl } from "@/src/components/ui/segmented-control";
+import { fmtDate } from "@/src/components/orders/orders-shared";
 import { BalanceRevealControl } from "@/src/components/shared/balance-reveal-control";
 import { BalanceNotice } from "@/src/components/shared/balance-notice";
 import { useBalanceCloakStore } from "@/src/stores/balance-cloak-store";
@@ -40,12 +41,14 @@ const tableClassNames = {
   td: "!py-4 !px-3 first:!pl-5 !text-sm",
 };
 
-function formatDate(v: unknown) {
-  if (!v) return "—";
-  const s = String(v);
-  const d = new Date(s);
-  if (!Number.isNaN(d.getTime())) return d.toLocaleString();
-  return s;
+// Pair label for rows where the backend only carries one side of the symbol
+// (liquidation history returns `base` = the isolated pair symbol, or nothing at
+// all for cross-margin liquidations).
+function pairLabel(row: any) {
+  const raw = [row?.pair, row?.symbol, row?.base, row?.coin, row?.asset]
+    .map((v) => String(v ?? "").trim())
+    .find(Boolean);
+  return raw || "—";
 }
 
 export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeChange }: Props) {
@@ -562,18 +565,18 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
                 ) : (
                   borrowHistory.map((o: any, i: number) => (
                     <TableTr key={o.id ?? i}>
-                      <TableTd><span className="font-semibold text-white">{o.base ?? o.coin}</span></TableTd>
-                      <TableTd><span className="text-white/90 tabular-nums">{parseNum(o.quantity).toLocaleString("en-US", { minimumFractionDigits: 2 })}</span></TableTd>
-                      <TableTd><span className="text-white/70 tabular-nums">{parseNum(o.price).toLocaleString("en-US", { minimumFractionDigits: 4 })}</span></TableTd>
+                      <TableTd><span className="font-semibold text-white">{o.base ?? o.coin ?? o.asset ?? o.symbol ?? "—"}</span></TableTd>
+                      <TableTd><span className="text-white/90 tabular-nums">{hideBalances ? "****" : parseNum(o.borrowAmount ?? o.amount ?? o.quantity).toLocaleString("en-US", { minimumFractionDigits: 2 })}</span></TableTd>
+                      <TableTd><span className="text-white/70 tabular-nums">{hideBalances ? "****" : parseNum(o.interestAccrued ?? o.interest).toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 8 })}</span></TableTd>
                       <TableTd>
-<span className={clsx(
+                        <span className={clsx(
                           "text-2xs font-bold px-2 py-0.5 rounded-full capitalize",
-String(o.status) === "repaid" || String(o.status) === "completed" ? "bg-success-6/15 text-success-6" :
-                                                                                          "bg-white/10 text-white/50"
+                          String(o.status) === "repaid" || String(o.status) === "completed" ? "bg-success-6/15 text-success-6" :
+                                                                                              "bg-white/10 text-white/50"
                         )}>{o.status ?? "pending"}</span>
-                       </TableTd>
-                       <TableTd><span className="text-white/50 text-xs tabular-nums">{formatDate(o.createdAt)}</span></TableTd>
-                     </TableTr>
+                      </TableTd>
+                      <TableTd><span className="text-white/50 text-xs tabular-nums">{fmtDate(o.createdAt ?? o.time)}</span></TableTd>
+                    </TableTr>
                    ))
                 )}
               </tbody>
@@ -606,19 +609,25 @@ String(o.status) === "repaid" || String(o.status) === "completed" ? "bg-success-
                     </TableTd>
                   </TableTr>
                 ) : (
-                  liquidationHistory.map((o: any, i: number) => (
+                  liquidationHistory.map((o: any, i: number) => {
+                    const side = String(o.side ?? "").trim();
+                    return (
                     <TableTr key={o.id ?? i}>
-                      <TableTd><span className="font-semibold text-white">{o.pair ?? o.symbol}</span></TableTd>
+                      <TableTd><span className="font-semibold text-white">{pairLabel(o)}</span></TableTd>
                       <TableTd>
-                        <span className={clsx("text-xs font-bold uppercase", isBuy(o.side) || String(o.side) === "long" ? "text-success-6" : "text-error-1")}>
-                          {o.side}
+                        <span className={clsx(
+                          "text-xs font-bold uppercase",
+                          side ? (isBuy(o.side) || side.toLowerCase() === "long" ? "text-success-6" : "text-error-1") : "text-warning-1"
+                        )}>
+                          {side ? side.toUpperCase() : t("liquidated")}
                         </span>
                       </TableTd>
-                      <TableTd><span className="text-white/90 tabular-nums">{o.size ?? o.amount ?? o.quantity}</span></TableTd>
+                      <TableTd><span className="text-white/90 tabular-nums">{hideBalances ? "****" : parseNum(o.size ?? o.amount ?? o.quantity).toLocaleString("en-US", { minimumFractionDigits: 2 })}</span></TableTd>
                       <TableTd><span className="text-white/90 tabular-nums">{parseNum(o.price).toLocaleString("en-US", { minimumFractionDigits: 2 })}</span></TableTd>
-                      <TableTd><span className="text-white/50 text-xs tabular-nums">{formatDate(o.createdAt ?? o.time)}</span></TableTd>
+                      <TableTd><span className="text-white/50 text-xs tabular-nums">{fmtDate(o.createdAt ?? o.time)}</span></TableTd>
                     </TableTr>
-                  ))
+                    );
+                   })
                 )}
               </tbody>
             </Table>
