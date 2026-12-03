@@ -33,6 +33,8 @@ export const p2pKey = {
   orderById: (id: string) => ["order-by-id", id],
   orderByIdRoot: ["order-by-id"],
   chats: ["p2p-chats"],
+  chatsByOrder: (id: string) => ["p2p-chats", "order", id],
+  allAdvertiserReviews: (params?: any) => ["p2p-advertiser-reviews", "all", params],
   userOrders: (params?: {
     type?: string;
     currency?: string;
@@ -264,6 +266,22 @@ export const p2p = {
     api.get(`trading/p2p/advertiser/${encodeURIComponent(advertiserId)}/reviews`, {
       params: { page: params.page ?? 1, limit: params.limit ?? 10 },
     }),
+
+  /** Reviews across advertisers (optionally filtered by advertiser id). */
+  getAllAdvertiserReviews: (
+    params: { advertiser_id?: string; page?: number; limit?: number } = {}
+  ) =>
+    api.get("trading/p2p/advertiser_reviews", {
+      params: {
+        ...(params.advertiser_id ? { advertiser_id: params.advertiser_id } : {}),
+        page: params.page ?? 1,
+        limit: params.limit ?? 10,
+      },
+    }),
+
+  /** Chat messages for a specific P2P order. */
+  getChatsByOrder: (orderId: string): Promise<any> =>
+    api.get(`trading/p2p/chats/${encodeURIComponent(orderId)}`),
 
   becomeAdvertiser: async () => {
     const response = await api.get("trading/p2p/become_an_advertiser");

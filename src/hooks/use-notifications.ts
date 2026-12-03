@@ -53,7 +53,7 @@ const titleFromType = (type: unknown): string | undefined => {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 };
 
-const toAppNotification = (raw: any): AppNotification => {
+export const toAppNotification = (raw: any): AppNotification => {
   const rawCreatedAt = raw.createdAt ?? raw.created_at ?? raw.timestamp;
   const parsedCreatedAt = rawCreatedAt ? new Date(rawCreatedAt).getTime() : 0;
   const createdAt = Number.isFinite(parsedCreatedAt) ? parsedCreatedAt : 0;
@@ -73,6 +73,13 @@ const toAppNotification = (raw: any): AppNotification => {
     link: raw.link ?? raw.url,
     createdAt,
   };
+};
+
+/** Unwrap a single notification (either `{notification}` or a bare object). */
+export const normalizeNotification = (res: any): AppNotification | null => {
+  const raw = res?.notification ?? res?.data?.notification ?? res?.data ?? res;
+  if (!raw || typeof raw !== "object") return null;
+  return toAppNotification(raw);
 };
 
 /** Tolerantly unwrap whatever envelope the API returns. */

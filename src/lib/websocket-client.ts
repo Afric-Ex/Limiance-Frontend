@@ -50,6 +50,53 @@ function subscriptionKey(topic: string, sendPayload: object | null): string {
   return `${topic}::${stableStringify(sendPayload)}`;
 }
 
+/**
+ * Documented shorthand/alias request frames (WEBSOCKET_MESSAGES.md §balance &
+ * order ops) mapped onto the canonical frames this client already speaks.
+ * Normalising at subscribe time means a caller can use either form and still
+ * receive the canonical response on the same handler.
+ */
+const BALANCE_ALIASES: Record<string, string> = {
+  get_spot_balance: "spot",
+  get_margin_balance: "margin",
+  get_futures_balance: "futures",
+  get_funding_balance: "funding",
+  get_total_balance: "",
+};
+
+const FRAME_ALIASES: Record<string, string> = {
+  get_futures_position: "get_futures_positions",
+  place_order: "place_spot_order",
+  cancel_order: "cancel_spot_order",
+  close_position: "close_futures_position",
+};
+
+function normalizeAliasFrame(
+  topic: string,
+  sendPayload: object | null
+): { topic: string; sendPayload: object | null } {
+  const account = BALANCE_ALIASES[topic];
+  if (account !== undefined) {
+    const data =
+      sendPayload && typeof sendPayload === "object"
+        ? { ...(sendPayload as Record<string, unknown>) }
+        : {};
+    delete (data as Record<string, unknown>).type;
+    return {
+      topic: "get_portfolio_balance",
+      sendPayload: { type: "get_portfolio_balance", data: { ...data, account } },
+    };
+  }
+  const canonical = FRAME_ALIASES[topic];
+  if (canonical && sendPayload && typeof sendPayload === "object") {
+    return {
+      topic: canonical,
+      sendPayload: { ...(sendPayload as Record<string, unknown>), type: canonical },
+    };
+  }
+  return { topic, sendPayload };
+}
+
 interface Subscription {
   topic: string;
   sendPayload?: object | null;
@@ -530,10 +577,11 @@ class WebSocketClient {
    * so a reconnect re-sends all of them rather than only the most recent.
    */
   public subscribe(
-    topic: string,
-    sendPayload: object | null,
+    rawTopic: string,
+    rawSendPayload: object | null,
     handler: WsMessageHandler
   ): () => void {
+    const { topic, sendPayload } = normalizeAliasFrame(rawTopic, rawSendPayload);
     const key = subscriptionKey(topic, sendPayload);
     let sub = this.subscriptions.get(key);
     const isNewSubscription = !sub;

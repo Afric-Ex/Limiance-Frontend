@@ -1,0 +1,306 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import clsx from "clsx";
+import { MdAdd, MdDeleteOutline, MdLayers } from "react-icons/md";
+import {
+  tradingService,
+  type SpotBatchOrderInput,
+} from "@/src/services/trading";
+import { successNotification } from "@/src/lib/notification-handler";
+import { errorMessageHandler } from "@/src/lib/error-handler";
+import { refreshActivePortfolioTopics } from "@/src/lib/portfolio-store";
+import {
+  isValidDecimalInput,
+  type MarketPrecisionRules,
+} from "@/src/utils/market-precision";
+
+type BatchSide = "BUY" | "SELL";
+type BatchType = "LIMIT" | "MARKET" | "STOP";
+
+type BatchRow = {
+  id: string;
+  side: BatchSide;
+  type: BatchType;
+  price: string;
+  quantity: string;
+};
+
+const makeRow = (
+  type: BatchType = "LIMIT",
+  price: string = "",
+): BatchRow => ({
+  id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  side: "BUY",
+  type,
+  price,
+  quantity: "",
+});
+
+const parse = (value: string) => {
+  const n = parseFloat(String(value));
+  return Number.isFinite(n) ? n : 0;
+};
+
+export function SpotBatchOrderForm({
+  pair,
+  marketPrice,
+  rules,
+}: {
+  pair: string;
+  marketPrice?: number | null;
+  rules: MarketPrecisionRules;
+}) {
+  const t = useTranslations("Trading");
+  const queryClient = useQueryClient();
+  const [rows, setRows] = useState<BatchRow[]>(() => [
+    makeRow("LIMIT", marketPrice ? String(marketPrice) : ""),
+    makeRow("LIMIT", marketPrice ? String(marketPrice) : ""),
+  ]);
+
+  const defaultPrice = marketPrice && marketPrice > 0 ? String(marketPrice) : "";
+  const priceDecimals = rules.pricePrecision;
+  const quantityDecimals = rules.quantityPrecision;
+
+  const updateRow = (id: string, patch: Partial<BatchRow>) =>
+    setRows((current) =>
+      current.map((row) => (row.id === id ? { ...row, ...patch } : row))
+    );
+
+  const addRow = () => setRows((current) => [...current, makeRow("LIMIT", defaultPrice)]);
+
+  const removeRow = (id: string) =>
+    setRows((current) =>
+      current.length <= 1 ? current : current.filter((row) => row.id !== id)
+    );
+
+  const normalized = useMemo<SpotBatchOrderInput[]>(() => {
+    return rows
+      .map((row) => ({
+        symbol: pair.toUpperCase(),
+        side: row.side,
+        type: row.type,
+        price: row.type === "MARKET" ? undefined : parse(row.price),
+        quantity: parse(row.quantity),
+      }))
+      .filter((row) => row.quantity > 0 && (row.type === "MARKET" || (row.price ?? 0) > 0));
+  }, [rows, pair]);
+
+  const totalNotional = useMemo(
+    () =>
+      rows.reduce((sum, row) => {
+        const price = row.type === "MARKET" ? Number(marketPrice ?? 0) : parse(row.price);
+        return sum + price * parse(row.quantity);
+      }, 0),
+    [rows, marketPrice]
+  );
+
+  const buyCount = rows.filter((row) => row.side === "BUY").length;
+  const sellCount = rows.length - buyCount;
+
+  const { mutate: submitBatch, isPending } = useMutation({
+    mutationFn: () => tradingService.placeSpotBatchOrders(normalized),
+    onSuccess: () => {
+      successNotification(t("batchSubmitted"));
+      queryClient.invalidateQueries({ queryKey: ["order-history"] });
+      queryClient.invalidateQueries({ queryKey: ["open-orders"] });
+      refreshActivePortfolioTopics();
+      setRows([makeRow("LIMIT", defaultPrice)]);
+    },
+    onError: (error) => errorMessageHandler(error),
+  });
+
+  const canSubmit = normalized.length > 0 && !isPending;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-3 rounded-xl border border-white/[0.06] bg-gradient-to-br from-primary/[0.12] via-white/[0.02] to-transparent px-3.5 py-3">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/15 text-primary">
+            <MdLayers size={18} />
+          </span>
+          <div className="flex flex-col">
+            <span className="text-sm font-bold text-white">{t("batchOrder")}</span>
+            <span className="text-2xs text-white/45">{pair}</span>
+          </div>
+        </div>
+        <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 text-2xs font-semibold text-white/60">
+          {rows.length}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        {rows.map((row, index) => {
+          const isMarket = row.type === "MARKET";
+          const rowTotal =
+            (isMarket ? Number(marketPrice ?? 0) : parse(row.price)) * parse(row.quantity);
+          return (
+            <div
+              key={row.id}
+              className="flex flex-col gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.025] p-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-md bg-white/[0.06] text-2xs font-bold text-white/50">
+                    {index + 1}
+                  </span>
+                  <div className="flex overflow-hidden rounded-lg border border-white/[0.07] bg-black/20">
+                    {(["BUY", "SELL"] as const).map((side) => (
+                      <button
+                        key={side}
+                        type="button"
+                        onClick={() => updateRow(row.id, { side })}
+                        className={clsx(
+                          "px-2.5 py-1 text-2xs font-bold transition-colors",
+                          row.side === side
+                            ? side === "BUY"
+                              ? "bg-success-6/20 text-success-6"
+                              : "bg-error-1/20 text-error-1"
+                            : "text-white/35 hover:text-white/70"
+                        )}
+                      >
+                        {side === "BUY" ? t("buy") : t("sell")}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex overflow-hidden rounded-lg border border-white/[0.07] bg-black/20">
+                    {(["LIMIT", "MARKET", "STOP"] as const).map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() =>
+                          updateRow(row.id, {
+                            type,
+                            price:
+                              type === "MARKET"
+                                ? row.price
+                                : row.price || defaultPrice,
+                          })
+                        }
+                        className={clsx(
+                          "px-2 py-1 text-2xs font-bold capitalize transition-colors",
+                          row.type === type
+                            ? "bg-white/[0.1] text-white"
+                            : "text-white/35 hover:text-white/70"
+                        )}
+                      >
+                        {type === "LIMIT"
+                          ? t("limit")
+                          : type === "MARKET"
+                            ? t("market")
+                            : t("stopLimit")}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removeRow(row.id)}
+                  disabled={rows.length <= 1}
+                  aria-label={t("removeOrder")}
+                  className="flex h-6 w-6 items-center justify-center rounded-md text-white/35 transition-colors hover:bg-error-1/10 hover:text-error-1 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-white/35"
+                >
+                  <MdDeleteOutline size={15} />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-2xs text-white/40">{t("price")}</span>
+                  <div
+                    className={clsx(
+                      "flex h-9 items-center rounded-lg border border-transparent bg-white/[0.05] px-2.5 transition-colors",
+                      !isMarket && "focus-within:border-primary/60",
+                      isMarket && "opacity-60"
+                    )}
+                  >
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      disabled={isMarket}
+                      value={isMarket ? "" : row.price}
+                      placeholder={isMarket ? t("market") : "0.00"}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (isValidDecimalInput(value, priceDecimals))
+                          updateRow(row.id, { price: value });
+                      }}
+                      className="w-full min-w-0 border-none bg-transparent p-0 font-mono text-xs font-semibold tabular-nums text-white outline-none placeholder:text-white/25 focus:ring-0"
+                    />
+                  </div>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-2xs text-white/40">{t("quantity")}</span>
+                  <div className="flex h-9 items-center rounded-lg border border-transparent bg-white/[0.05] px-2.5 transition-colors focus-within:border-primary/60">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={row.quantity}
+                      placeholder="0.00"
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (isValidDecimalInput(value, quantityDecimals))
+                          updateRow(row.id, { quantity: value });
+                      }}
+                      className="w-full min-w-0 border-none bg-transparent p-0 font-mono text-xs font-semibold tabular-nums text-white outline-none placeholder:text-white/25 focus:ring-0"
+                    />
+                  </div>
+                </label>
+              </div>
+
+              <div className="flex items-center justify-between text-2xs">
+                <span className="text-white/35">{t("orderValue")}</span>
+                <span className="font-mono font-semibold tabular-nums text-white/70">
+                  {rowTotal > 0
+                    ? `${rowTotal.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${pair.split("/")[1] ?? ""}`
+                    : "—"}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <button
+        type="button"
+        onClick={addRow}
+        className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/[0.12] bg-white/[0.02] py-2 text-xs font-semibold text-white/50 transition-colors hover:border-primary/40 hover:bg-primary/[0.06] hover:text-primary"
+      >
+        <MdAdd size={15} />
+        {t("addOrder")}
+      </button>
+
+      <div className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-2xs">
+        <span className="text-white/40">
+          <span className="text-success-6">{buyCount} {t("buy")}</span>
+          <span className="mx-1 text-white/20">·</span>
+          <span className="text-error-1">{sellCount} {t("sell")}</span>
+        </span>
+        <span className="flex items-center gap-1 text-white/40">
+          {t("estimatedTotal")}
+          <span className="font-mono font-semibold tabular-nums text-white/80">
+            {totalNotional > 0
+              ? totalNotional.toLocaleString("en-US", { maximumFractionDigits: 2 })
+              : "—"}
+          </span>
+        </span>
+      </div>
+
+      <button
+        type="button"
+        onClick={() => submitBatch()}
+        disabled={!canSubmit}
+        className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-3 text-sm font-bold text-white transition-all hover:bg-primary-strong active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
+      >
+        {isPending ? (
+          <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+        ) : (
+          <MdLayers size={15} />
+        )}
+        {t("submitBatch")}
+      </button>
+    </div>
+  );
+}

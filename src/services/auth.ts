@@ -78,6 +78,43 @@ export const auth = {
     return response;
   },
   /**
+   * Sign in with a third-party provider (Google, Apple, …). The provider token
+   * is verified server-side; on success the normal session cookie is set.
+   */
+  loginSocial: async (data: {
+    id: string;
+    token: string;
+    rememberMe?: boolean;
+    userAgent?: string;
+  }): Promise<ApiResponse<LoginResponse>> => {
+    const response = await api.post("users/login_socials", {
+      id: data.id,
+      token: data.token,
+      rememberMe: data.rememberMe ?? false,
+      userAgent: data.userAgent,
+    }, {
+      headers: getClientTypeHeaders(),
+    });
+    persistCrossOriginSession(response?.data);
+    if (response?.data?.data) {
+      response.data.data = normalizeUser(response.data.data);
+    }
+    return response;
+  },
+  /** Exchange a refresh token for a fresh session (cookie + optional ws ticket). */
+  refreshToken: async (refreshToken: string): Promise<ApiResponse<any>> => {
+    const response = await api.post("users/refresh_token", { refreshToken }, {
+      headers: getClientTypeHeaders(),
+    });
+    persistCrossOriginSession(response?.data);
+    return response;
+  },
+  /** GET logout fallback for gateways that expose the GET variant. */
+  logoutGet: async (): Promise<ApiResponse<any>> => {
+    const response = await api.get("auth/logout", { headers: getClientTypeHeaders() });
+    return response;
+  },
+  /**
    * Invalidate the backend session so the HttpOnly cookie stops authenticating.
    * The browser cannot clear the cookie itself, so this is the only thing that
    * makes logout survive a reload or a back-button navigation.

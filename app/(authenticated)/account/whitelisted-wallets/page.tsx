@@ -15,7 +15,7 @@ import {
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FiRefreshCw, FiTrash2 } from "react-icons/fi";
+import { FiEdit2, FiRefreshCw, FiTrash2 } from "react-icons/fi";
 import { WhitelistedAddressModal } from "@/src/components/assets/whitelisted-address-modal";
 import { asset, assetKeys } from "@/src/services/asset";
 import { errorMessageHandler, type ErrorType } from "@/src/lib/error-handler";
@@ -107,6 +107,22 @@ export default function WhitelistedWalletsPage() {
       return parseWhitelistAddresses(response);
     },
     enabled: !!selectedChain,
+  });
+
+  const renameAddress = useMutation({
+    mutationFn: async ({ chain, entry, name }: { chain: string; entry: WhitelistedAddress; name: string }) => {
+      const response = await asset.updateWhitelistAlias({ chain, address: entry.address, name });
+      const error = getResponseError(response, t);
+      if (error) throw new Error(error);
+      return response;
+    },
+    onSuccess: async (_response, { chain }) => {
+      successNotification(t("editAlias"));
+      await queryClient.invalidateQueries({
+        queryKey: assetKeys.whitelistedWithdrawalAddresses(chain),
+      });
+    },
+    onError: (error) => errorMessageHandler(error as ErrorType),
   });
 
   const removeAddress = useMutation({
@@ -267,6 +283,24 @@ export default function WhitelistedWalletsPage() {
                     <TableTd>{formatDate(entry.createdAt)}</TableTd>
                     <TableTd>{formatDate(entry.updatedAt)}</TableTd>
                     <TableTd className="!text-right">
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        leftSection={<FiEdit2 size={14} />}
+                        loading={
+                          renameAddress.isPending &&
+                          renameAddress.variables?.entry.address === entry.address
+                        }
+                        disabled={renameAddress.isPending}
+                        onClick={() => {
+                          const next = window.prompt(t("editAlias"), entry.name ?? "");
+                          if (next && next.trim() && selectedChain) {
+                            renameAddress.mutate({ chain: selectedChain, entry, name: next.trim() });
+                          }
+                        }}
+                      >
+                        {t("editAlias")}
+                      </Button>
                       <Button
                         size="xs"
                         variant="subtle"

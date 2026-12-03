@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { notificationService } from "@/src/services/notification";
+import { notificationService, FCM_TOKEN_KEY } from "@/src/services/notification";
 import toast from "react-hot-toast";
 import { redactDiagnostic } from "@/src/lib/pii-policy";
 import { logNotificationSound } from "@/src/lib/notification-sound";
@@ -80,6 +80,11 @@ export function useFCM() {
           try {
             await notificationService.saveFcmToken({ token, device: "web" });
             sessionStorage.setItem(STORAGE_KEY, "true");
+            try {
+              localStorage.setItem(FCM_TOKEN_KEY, token);
+            } catch {
+              // Private mode/storage quotas: unregister on logout is best-effort.
+            }
           } catch (err) {
             // Non-fatal: the user can still use the app without push token saved
             console.error("[useFCM] Failed to save FCM token to backend", redactDiagnostic({ error: err }));

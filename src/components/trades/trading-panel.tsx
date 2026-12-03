@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -63,6 +63,13 @@ import { modals } from "@mantine/modals";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
 import { MarginBorrowRepayModal } from "@/src/components/trades/margin-borrow-repay-modal";
 import { MarginTransferModal } from "@/src/components/trades/margin-transfer-modal";
+import { SpotOcoPanel } from "@/src/components/trades/spot-oco-panel";
+import { FuturesToolsPanel } from "@/src/components/trades/futures-tools-panel";
+import { MarginToolsPanel } from "@/src/components/trades/margin-tools-panel";
+import {
+  DEFAULT_MARKET_PRECISION,
+  type MarketPrecisionRules,
+} from "@/src/utils/market-precision";
 import { ResponsiveFilters } from "@/src/components/shared/responsive-filters";
 import clsx from "clsx";
 import { MdMoreVert, MdCalculate, MdInfo, MdContentCopy, MdEdit } from "react-icons/md";
@@ -72,6 +79,10 @@ interface TradingPanelProps {
   market?: TradingMarket;
   className?: string;
   mobile?: boolean;
+  marketPrice?: number | null;
+  precision?: MarketPrecisionRules;
+  leverage?: number;
+  marginMode?: "cross" | "isolated";
 }
 
 type MainTab = "open_orders" | "positions" | "order_history" | "trade_history" | "assets" | "borrowings" | "tools" | "pnl";
@@ -116,7 +127,16 @@ function TradingCalculatorModal({ pair }: { pair: string }) {
   );
 }
 
-export function TradingPanel({ selectedPair, market = "spot", className, mobile = false }: TradingPanelProps) {
+export function TradingPanel({
+  selectedPair,
+  market = "spot",
+  className,
+  mobile = false,
+  marketPrice,
+  precision,
+  leverage,
+  marginMode,
+}: TradingPanelProps) {
   const t = useTranslations("Trading");
   const [activeMainTab, setActiveMainTab] = useState<MainTab>("open_orders");
   const [historyDays, setHistoryDays] = useState<number>(7);
@@ -332,6 +352,46 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
     },
     onSuccess: () => {
       successNotification(t("allOpenOrdersCancelled"));
+      queryClient.invalidateQueries({ queryKey: ["open-orders"] });
+      queryClient.invalidateQueries({ queryKey: [ORDER_HISTORY_QUERY_KEY] });
+      refreshBalances();
+    },
+    onError: (e) => errorMessageHandler(e),
+  });
+
+  // Batch cancel selected spot/futures orders. Both gateways cancel per symbol,
+  // so we group the selection by market + pair and fire one request per group.
+  const { mutate: cancelSelectedOrders, isPending: cancelSelectedPending } = useMutation({
+    mutationFn: async (orders: any[]) => {
+      const groups = new Map<string, { market: string; symbol: string; ids: string[] }>();
+      for (const order of orders) {
+        if (!order?.id) continue;
+        const symbol = getOrderPair(order);
+        if (!symbol) continue;
+        const orderMarket = getOrderMarket(order).toLowerCase();
+        if (!["spot", "futures", "margin"].includes(orderMarket)) continue;
+        const key = `${orderMarket}:${symbol}`;
+        const group = groups.get(key) ?? { market: orderMarket, symbol, ids: [] };
+        group.ids.push(String(order.id));
+        groups.set(key, group);
+      }
+      if (groups.size === 0) return [];
+      const results = await Promise.allSettled(
+        Array.from(groups.values()).map((group) => {
+          if (group.market === "futures")
+            return tradingService.cancelFuturesBatchOrders(group.ids, group.symbol);
+          if (group.market === "margin")
+            return tradingService.cancelMarginBatchOrders(group.ids, group.symbol);
+          return tradingService.cancelSpotBatchOrders(group.ids, group.symbol);
+        })
+      );
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure && failure.status === "rejected") throw failure.reason;
+      return orders;
+    },
+    onSuccess: (orders) => {
+      successNotification(t("batchCancelled"));
+      (orders ?? []).forEach((order: any) => removeOpenOrder(queryClient, String(order.id)));
       queryClient.invalidateQueries({ queryKey: ["open-orders"] });
       queryClient.invalidateQueries({ queryKey: [ORDER_HISTORY_QUERY_KEY] });
       refreshBalances();
@@ -771,7 +831,21 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
 
       {/* Content Area */}
       <div className="flex-1 overflow-auto min-h-0">
-        {activeMainTab === "open_orders" && <OpenOrdersTable orders={filteredOrders} loading={openOrdersLoading} onCancel={closeOrder} cancelling={closeOrderPending} onEditOrderTpsl={handleEditOrderTpsl} orderType={activeOrderTypeTab} mobile={mobile} />}
+        {activeMainTab === "open_orders" && activeOrderTypeTab === "oco" && selectedMarket === "spot" ? (
+          <SpotOcoPanel pair={hideOtherPairs ? selectedPair : undefined} mobile={mobile} />
+        ) : activeMainTab === "open_orders" ? (
+          <OpenOrdersTable
+            orders={filteredOrders}
+            loading={openOrdersLoading}
+            onCancel={closeOrder}
+            cancelling={closeOrderPending}
+            onEditOrderTpsl={handleEditOrderTpsl}
+            onBatchCancel={cancelSelectedOrders}
+            batchCancelling={cancelSelectedPending}
+            orderType={activeOrderTypeTab}
+            mobile={mobile}
+          />
+        ) : null}
         {activeMainTab === "positions" && (
           <PositionsTable
             rows={filteredPositions}
@@ -810,7 +884,26 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
         )}
         {activeMainTab === "assets" && <AssetsTable assets={portfolioResponse} mobile={mobile} />}
         {activeMainTab === "borrowings" && <BorrowingsTable borrowings={borrowings} loading={borrowingsLoading} mobile={mobile} />}
-        {activeMainTab === "tools" && <ToolsPanel />}
+        {activeMainTab === "tools" &&
+          (market === "futures" ? (
+            <FuturesToolsPanel
+              pair={selectedPair}
+              marketPrice={marketPrice}
+              rules={precision ?? DEFAULT_MARKET_PRECISION}
+              leverage={leverage}
+              marginMode={marginMode}
+            />
+          ) : market === "margin" ? (
+            <MarginToolsPanel
+              pair={selectedPair}
+              marketPrice={marketPrice}
+              rules={precision ?? DEFAULT_MARKET_PRECISION}
+              leverage={leverage}
+              tradeMode={marginMode ?? "cross"}
+            />
+          ) : (
+            <ToolsPanel />
+          ))}
         {activeMainTab === "pnl" && <PnLPanel selectedPair={hideOtherPairs ? selectedPair : undefined} market={market} />}
       </div>
     </div>
@@ -904,10 +997,82 @@ function TpslOrderModalForm({
 }
 
 // Table Components
-function OpenOrdersTable({ orders, loading, onCancel, cancelling, onEditOrderTpsl, orderType, mobile }: any) {
+function OpenOrdersTable({ orders, loading, onCancel, cancelling, onEditOrderTpsl, onBatchCancel, batchCancelling, orderType, mobile }: any) {
   const tp = useTranslations("Trading");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const filteredOrders = filterOpenOrdersByType(orders, orderType);
+  const selectableOrders = filteredOrders.filter((order: any) => {
+    if (!order?.id) return false;
+    const orderMarket = getOrderMarket(order).toLowerCase();
+    return ["spot", "futures", "margin"].includes(orderMarket);
+  });
+  const orderIdsKey = selectableOrders.map((order: any) => String(order.id)).join(",");
+
+  useEffect(() => {
+    setSelectedIds((current) => {
+      const next = new Set<string>();
+      selectableOrders.forEach((order: any) => {
+        if (current.has(String(order.id))) next.add(String(order.id));
+      });
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderIdsKey]);
+
+  const toggleOrder = (id: string) =>
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const allSelectableSelected =
+    selectableOrders.length > 0 &&
+    selectableOrders.every((order: any) => selectedIds.has(String(order.id)));
+
+  const toggleAllSelectable = () => {
+    setSelectedIds(
+      allSelectableSelected
+        ? new Set()
+        : new Set(selectableOrders.map((order: any) => String(order.id)))
+    );
+  };
+
+  const selectedOrders = filteredOrders.filter((order: any) =>
+    selectedIds.has(String(order.id))
+  );
+
+  const selectionToolbar =
+    selectedOrders.length > 0 && onBatchCancel ? (
+      <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] bg-primary/[0.05] px-4 py-2">
+        <span className="text-xs font-medium text-white/55">
+          {tp("selectedCount", { count: selectedOrders.length })}
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSelectedIds(new Set())}
+            className="rounded-lg px-2 py-1 text-2xs font-semibold text-white/50 transition-colors hover:bg-white/[0.06] hover:text-white/80"
+          >
+            {tp("clearSelection")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onBatchCancel(selectedOrders);
+              setSelectedIds(new Set());
+            }}
+            disabled={batchCancelling}
+            className="flex items-center gap-1.5 rounded-lg border border-error-1/40 bg-error-1/10 px-2.5 py-1 text-2xs font-bold text-error-1 transition-colors hover:bg-error-1/20 disabled:opacity-50"
+          >
+            {batchCancelling && <Loader size={10} color="red" />}
+            {tp("cancelSelected")}
+          </button>
+        </div>
+      </div>
+    ) : null;
 
   if (loading) {
     return (
@@ -923,11 +1088,24 @@ function OpenOrdersTable({ orders, loading, onCancel, cancelling, onEditOrderTps
 
   if (mobile) {
     return (
-      <div className="flex flex-col divide-y divide-white/[0.04]">
+      <div className="flex flex-col">
+        {selectionToolbar}
+        <div className="flex flex-col divide-y divide-white/[0.04]">
         {filteredOrders.map((order: any, idx: number) => (
           <div key={order.id ?? idx} className="px-4 py-3 flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
+                {order?.id && ["spot", "futures", "margin"].includes(getOrderMarket(order).toLowerCase()) && (
+                  <Checkbox
+                    size="xs"
+                    aria-label={tp("selectAll")}
+                    checked={selectedIds.has(String(order.id))}
+                    onChange={() => toggleOrder(String(order.id))}
+                    classNames={{
+                      input: "!border-white/20 !bg-transparent checked:!bg-primary",
+                    }}
+                  />
+                )}
                 <span className="font-bold text-sm text-white">{getOrderPair(order)}</span>
                 <span className={clsx("text-xs font-bold uppercase", isBuySide(order.side) ? "text-success-5" : "text-error-1")}>{order.side}</span>
                 <span className="text-2xs text-white/40 capitalize bg-white/[0.06] px-1.5 py-0.5 rounded">{getOrderTypeLabel(order)}</span>
@@ -960,15 +1138,30 @@ function OpenOrdersTable({ orders, loading, onCancel, cancelling, onEditOrderTps
             </div>
           </div>
         ))}
+        </div>
       </div>
     );
   }
 
   return (
     <div className="overflow-x-auto">
+      {selectionToolbar}
       <table className="w-full text-xs">
         <thead className="sticky top-0 bg-[#181a20] z-10">
           <tr className="border-b border-white/[0.06]">
+            <th className="w-8 px-3 py-2 text-left align-middle">
+              {selectableOrders.length > 0 && (
+                <Checkbox
+                  size="xs"
+                  aria-label={tp("selectAll")}
+                  checked={allSelectableSelected}
+                  onChange={toggleAllSelectable}
+                  classNames={{
+                    input: "!border-white/20 !bg-transparent checked:!bg-primary",
+                  }}
+                />
+              )}
+            </th>
             <TableHeader>{tp("market")}</TableHeader>
             <TableHeader>{tp("instrument")}</TableHeader>
             <TableHeader>{tp("orderType")}</TableHeader>
@@ -987,6 +1180,19 @@ function OpenOrdersTable({ orders, loading, onCancel, cancelling, onEditOrderTps
         <tbody>
           {filteredOrders.map((order: any, idx: number) => (
             <tr key={order.id ?? idx} className="border-b border-white/[0.02] hover:bg-white/[0.02]">
+              <td className="px-3 py-2.5">
+                {order?.id && ["spot", "futures", "margin"].includes(getOrderMarket(order).toLowerCase()) ? (
+                  <Checkbox
+                    size="xs"
+                    aria-label={tp("selectAll")}
+                    checked={selectedIds.has(String(order.id))}
+                    onChange={() => toggleOrder(String(order.id))}
+                    classNames={{
+                      input: "!border-white/20 !bg-transparent checked:!bg-primary",
+                    }}
+                  />
+                ) : null}
+              </td>
               <td className="px-3 py-2.5 text-white/70 capitalize">{getOrderMarket(order)}</td>
               <td className="px-3 py-2.5 font-semibold text-white/90">{getOrderPair(order)}</td>
               <td className="px-3 py-2.5 text-white/70 capitalize">{getOrderTypeLabel(order)}</td>

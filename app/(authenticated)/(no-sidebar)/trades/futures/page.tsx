@@ -666,7 +666,7 @@ function FuturesTradesInner() {
 
   // Entry point for the Buy/Sell buttons: validate, then either ask for the
   // user's confirmation (when enabled in settings) or submit immediately.
-  const requestOrder = (side: TradeSide) => {
+  const requestOrder = async (side: TradeSide) => {
     if (!hasFuturesAccount) {
       errorMessageHandler(new Error('Open your futures account before placing an order.'));
       return;
@@ -692,6 +692,40 @@ function FuturesTradesInner() {
     } catch (error: any) {
       errorMessageHandler(error);
       return;
+    }
+
+    // Server-side pre-check: authoritative margin/fee preview. Network failures
+    // are non-blocking so the normal place-order flow still works.
+    let precheckFee = 0;
+    let precheckMargin = 0;
+    let precheckTotal = 0;
+    try {
+      const result = await tradingService.preCheckFuturesOrder({
+        pair: selectedPair,
+        side,
+        type: orderType === 'market' ? 'market' : orderType === 'stop' ? 'stop' : 'limit',
+        ...(orderType !== 'market' ? { price: workingPrice } : {}),
+        quantity,
+        leverage,
+        marginMode,
+      });
+      const data = result?.data ?? result;
+      if (data?.success === false || data?.valid === false) {
+        const message = data?.message ?? data?.error ?? data?.reason ?? 'Futures pre-check failed.';
+        errorMessageHandler(new Error(String(message)));
+        return;
+      }
+      precheckFee = Number(data?.estimatedFee ?? data?.fee) || 0;
+      precheckMargin =
+        Number(
+          data?.requiredMargin ??
+            data?.marginRequired ??
+            data?.initialMargin ??
+            data?.margin
+        ) || 0;
+      precheckTotal = Number(data?.estimatedTotal ?? data?.total ?? data?.orderValue) || 0;
+    } catch {
+      // Non-blocking; the order can still be submitted.
     }
 
     const submit = () => {
@@ -750,6 +784,16 @@ function FuturesTradesInner() {
       const sl = Number(stopLoss) || 0;
       if (tp > 0) rows.push({ label: 'Take profit', value: fmtPx(tp) });
       if (sl > 0) rows.push({ label: 'Stop loss', value: fmtPx(sl) });
+    }
+
+    if (precheckMargin > 0) {
+      rows.push({ label: 'Estimated margin', value: fmtPx(precheckMargin) });
+    }
+    if (precheckFee > 0) {
+      rows.push({ label: 'Estimated fee', value: fmtPx(precheckFee) });
+    }
+    if (precheckTotal > 0) {
+      rows.push({ label: 'Estimated total', value: fmtPx(precheckTotal) });
     }
 
     openTradeOrderConfirmation({
@@ -1227,7 +1271,15 @@ function FuturesTradesInner() {
 
         {/* Desktop trading panel: Positions / Open Orders / Order History / ... (spans under chart + order book) */}
         <div className="hidden min-[1150px]:flex flex-col min-w-0 min-h-[260px] max-h-[420px] col-span-2 col-start-1 row-start-3">
-          <TradingPanel selectedPair={selectedPair} market="futures" className="flex-1 min-h-0" />
+          <TradingPanel
+            selectedPair={selectedPair}
+            market="futures"
+            className="flex-1 min-h-0"
+            marketPrice={effectiveMarketPrice ?? feed.price}
+            precision={feed.precision}
+            leverage={leverage}
+            marginMode={marginMode}
+          />
         </div>
 
         {/* COL 3: Trade Form (Responsive) */}
@@ -1419,7 +1471,16 @@ function FuturesTradesInner() {
             </div>
 
             {/* Mobile trading panel */}
-            <TradingPanel selectedPair={selectedPair} market="futures" mobile className="rounded mt-2 min-h-[420px]" />
+            <TradingPanel
+            selectedPair={selectedPair}
+            market="futures"
+            mobile
+            className="rounded mt-2 min-h-[420px]"
+            marketPrice={effectiveMarketPrice ?? feed.price}
+            precision={feed.precision}
+            leverage={leverage}
+            marginMode={marginMode}
+          />
           </div>
         )}
       </div>

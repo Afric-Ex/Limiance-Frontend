@@ -3,6 +3,7 @@ import { sessionCoordinator } from "./session-coordinator";
 import { useAuthStore } from "../stores/auth-store";
 import { useUserStore } from "../stores/user-store";
 import { auth } from "../services/auth";
+import { notificationService, FCM_TOKEN_KEY } from "../services/notification";
 import { authDebug } from "./auth-debug";
 import { isInLoginGrace } from "./login-grace";
 import { stripLocalePrefix, withLocale } from "./locale-path";
@@ -53,9 +54,26 @@ export const revokeBackendSession = async (): Promise<void> => {
   if (typeof window === "undefined" || revoking) return;
   revoking = true;
   try {
-    await auth.logout();
-  } catch {
-    // Intentionally ignored — see above.
+    // Stop push delivery to this device before the session cookie dies.
+    try {
+      const token = typeof localStorage !== "undefined" ? localStorage.getItem(FCM_TOKEN_KEY) : null;
+      if (token) {
+        await notificationService.unregisterDeviceToken(token);
+        localStorage.removeItem(FCM_TOKEN_KEY);
+      }
+    } catch {
+      // Best effort — the token can be re-registered/revoked on next login.
+    }
+    try {
+      await auth.logout();
+    } catch {
+      // Some deployments expose only the GET variant; try it before giving up.
+      try {
+        await auth.logoutGet();
+      } catch {
+        // Intentionally ignored — see above.
+      }
+    }
   } finally {
     revoking = false;
   }
