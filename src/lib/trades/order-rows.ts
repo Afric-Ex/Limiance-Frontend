@@ -24,6 +24,16 @@ export function filterOpenOrdersByType(
   if (!orders) return [];
   if (tab === "tpsl") return orders.filter((order) => hasConditional(order));
   if (tab === "oco") return orders.filter((order) => getOrderType(order) === "oco");
+  if (tab === "conditional") {
+    return orders.filter((order) => {
+      const type = getOrderType(order);
+      return (
+        type.includes("stop") ||
+        type.includes("conditional") ||
+        type.includes("trigger")
+      );
+    });
+  }
   return [...orders];
 }
 

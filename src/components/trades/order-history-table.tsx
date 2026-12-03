@@ -149,6 +149,11 @@ export function filterOrderHistoryRows(rows: readonly OrderHistoryRow[], f: Orde
     if (f.orderType === "limit_market" && !(row.type.includes("limit") || row.type.includes("market"))) return false;
     if (f.orderType === "tpsl" && !row.hasTpsl) return false;
     if (f.orderType === "oco" && !row.type.includes("oco")) return false;
+    if (
+      f.orderType === "conditional" &&
+      !(row.type.includes("stop") || row.type.includes("conditional") || row.type.includes("trigger"))
+    )
+      return false;
     if (f.status !== "all") {
       if (f.status === "closed") {
         if (!["FILLED", "CANCELLED", "CANCELED", "REJECTED", "EXPIRED", "CLOSED"].includes(row.status)) return false;

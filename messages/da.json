@@ -730,6 +730,7 @@
     "noTokenInfoFor": "Ingen tokenoplysninger tilgængelige for {base}.",
     "noTradesToAnalyse": "Ingen nylige handler at analysere endnu.",
     "oco": "OCO",
+    "ocoRequiresTpAndSl": "Indtast take profit og stop loss for en OCO-ordre.",
     "batchOrders": "Batch orders",
     "batchOrder": "Batch order",
     "addOrder": "Add order",

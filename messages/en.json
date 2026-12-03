@@ -730,6 +730,7 @@
     "noTokenInfoFor": "No token information available for {base}.",
     "noTradesToAnalyse": "No recent trades to analyse yet.",
     "oco": "OCO",
+    "ocoRequiresTpAndSl": "Enter both a take profit and stop loss price for an OCO order.",
     "batchOrders": "Batch orders",
     "batchOrder": "Batch order",
     "addOrder": "Add order",

@@ -730,6 +730,7 @@
     "noTokenInfoFor": "Aucune information disponible pour le jeton {base}.",
     "noTradesToAnalyse": "Aucune transaction récente à analyser pour l’instant.",
     "oco": "OCO",
+    "ocoRequiresTpAndSl": "Saisissez un take profit et un stop loss pour un ordre OCO.",
     "batchOrders": "Batch orders",
     "batchOrder": "Batch order",
     "addOrder": "Add order",
