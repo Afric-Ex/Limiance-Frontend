@@ -510,7 +510,15 @@ function MarginTrades() {
 
         {/* Desktop trading panel: Open Orders / Positions / Borrowings / ... (spans under chart + order book) */}
         <div className="hidden min-[1150px]:flex flex-col min-w-0 min-h-[260px] max-h-[420px] col-span-2 col-start-1 row-start-3">
-          <TradingPanel selectedPair={selectedPair} market="margin" className="flex-1 min-h-0" />
+          <TradingPanel
+            selectedPair={selectedPair}
+            market="margin"
+            className="flex-1 min-h-0"
+            marketPrice={effectiveMarketPrice ?? feed.price}
+            precision={feed.precision}
+            leverage={leverage}
+            marginMode={tradeMode}
+          />
         </div>
 
         {/* COL 3: Trade Form (Responsive) */}
@@ -700,7 +708,16 @@ function MarginTrades() {
             </div>
 
             {/* Mobile trading panel */}
-            <TradingPanel selectedPair={selectedPair} market="margin" mobile className="rounded mt-2 min-h-[420px]" />
+            <TradingPanel
+            selectedPair={selectedPair}
+            market="margin"
+            mobile
+            className="rounded mt-2 min-h-[420px]"
+            marketPrice={effectiveMarketPrice ?? feed.price}
+            precision={feed.precision}
+            leverage={leverage}
+            marginMode={tradeMode}
+          />
           </div>
         )}
       </div>

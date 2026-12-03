@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import { useTranslations } from "next-intl";
 import { MarginBorrowRepayModal } from "./margin-borrow-repay-modal";
 import { MarginTransferModal } from "./margin-transfer-modal";
+import { SpotBatchOrderForm } from "./spot-batch-order-form";
 import { openTradeOrderConfirmation, type TradeConfirmationRow } from "./trade-order-confirmation-modal";
 import { useTradeConfirmations, type TradeConfirmationKey } from "@/src/hooks/use-trade-confirmations";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
@@ -60,7 +61,7 @@ interface Props {
   }) => void;
 }
 
-type AdvancedTab = "tpsl" | "oco" | "conditional" | "trailing";
+type AdvancedTab = "tpsl" | "oco" | "conditional" | "trailing" | "batch";
 type AdvancedOption = { value: AdvancedTab; label: string; disabled?: boolean };
 
 const formatPct = (value: number): string => {
@@ -217,6 +218,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     { value: "conditional", label: t("conditional"), disabled: true },
     { value: "stop" as AdvancedTab, label: t("stopLimit") },
     ...(mode !== "spot" ? [{ value: "oco" as AdvancedTab, label: t("oco") }] : []),
+    ...(mode === "spot" ? [{ value: "batch" as AdvancedTab, label: t("batchOrder") }] : []),
   ];
 
   const selectedOrderType = effectiveTab;
@@ -227,7 +229,9 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         ? t("tpSl")
         : selectedOrderType === "oco"
           ? t("oco")
-          : t(selectedOrderType as "limit" | "market" | "conditional" | "trailing");
+          : selectedOrderType === "batch"
+            ? t("batchOrder")
+            : t(selectedOrderType as "limit" | "market" | "conditional" | "trailing");
 
   const queryClient = useQueryClient();
   const { isEnabled: isConfirmationEnabled } = useTradeConfirmations();
@@ -669,8 +673,87 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     return rows;
   };
 
-  const requestOrder = (side: "buy" | "sell") => {
-    if (!validateOrder(buildPayload(side))) return;
+  const formatQuote = (value: number) =>
+    Number.isFinite(value) && value > 0
+      ? `${value.toLocaleString("en-US", { maximumFractionDigits: rules.pricePrecision })} ${quote}`
+      : "—";
+
+  // Server-side pre-check (spot + margin): returns an authoritative fee/notional
+  // preview and can reject the order before we bother the user with a confirm.
+  // Failures here are non-blocking so the normal placement flow still works.
+  const preCheckRows = async (side: "buy" | "sell", payload: ReturnType<typeof buildPayload>) => {
+    if (activeTab === "oco") return [];
+    try {
+      const symbol = `${base}/${quote}`.toUpperCase();
+      const sideValue = side === "buy" ? "BUY" : "SELL";
+      const price =
+        activeTab === "market"
+          ? Number(marketPrice ?? payload.price ?? 0)
+          : Number(payload.price ?? 0);
+      const quantity = Number(payload.quantity);
+      const result =
+        mode === "spot"
+          ? await tradingService.preCheckSpotOrder({
+              symbol,
+              side: sideValue,
+              type:
+                activeTab === "market"
+                  ? "market"
+                  : activeTab === "stop"
+                    ? "stop"
+                    : "limit",
+              price,
+              quantity,
+            })
+          : await tradingService.preCheckMarginOrder({
+              symbol,
+              side: sideValue,
+              type: activeTab === "market" ? "market" : "limit",
+              price,
+              quantity,
+              leverage,
+            });
+      const data = result?.data ?? result;
+      if (data?.success === false || data?.valid === false) {
+        const message =
+          data?.message ?? data?.error ?? data?.reason ?? t("precheckFailed");
+        errorMessageHandler(new Error(String(message)));
+        return null;
+      }
+      const rows: TradeConfirmationRow[] = [];
+      const fee = Number(data?.estimatedFee ?? data?.fee);
+      const total = Number(
+        data?.estimatedTotal ?? data?.total ?? data?.orderValue
+      );
+      if (Number.isFinite(fee) && fee > 0) {
+        rows.push({ label: t("estimatedFee"), value: formatQuote(fee) });
+      }
+      if (Number.isFinite(total) && total > 0) {
+        rows.push({ label: t("estimatedTotal"), value: formatQuote(total) });
+      }
+      if (mode !== "spot") {
+        const margin = Number(
+          data?.requiredMargin ??
+            data?.marginRequired ??
+            data?.initialMargin ??
+            data?.margin
+        );
+        if (Number.isFinite(margin) && margin > 0) {
+          rows.push({ label: t("requiredMargin"), value: formatQuote(margin) });
+        }
+      }
+      return rows;
+    } catch {
+      return [];
+    }
+  };
+
+  const requestOrder = async (side: "buy" | "sell") => {
+    const payload = buildPayload(side);
+    if (!validateOrder(payload)) return;
+
+    const extraRows = await preCheckRows(side, payload);
+    if (extraRows === null) return;
 
     const submit = () => (side === "buy" ? placeBuy() : placeSell());
 
@@ -682,7 +765,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     openTradeOrderConfirmation({
       title: t("confirmOrderOfType", { type: selectedOrderTypeLabel }),
       description: t("reviewOrderDetailsBeforeSubmitting"),
-      rows: confirmationRows(side),
+      rows: [...confirmationRows(side), ...extraRows],
       warning:
         mode !== "spot"
           ? t("marginOrdersUseBorrowedFunds")
@@ -1110,7 +1193,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   return (
     <div className="flex flex-col gap-3">
       {/* Buy / Sell toggle (stacked layout only) */}
-      {sideToggle && (
+      {sideToggle && effectiveTab !== "batch" && (
         <div className="grid grid-cols-2 gap-1 rounded-lg bg-white/[0.05] p-1">
           {(["buy", "sell"] as const).map((side) => (
             <button
@@ -1258,7 +1341,9 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         </div>
       )}
 
-      {effectiveTab === "tpsl" ? (
+      {effectiveTab === "batch" ? (
+        <SpotBatchOrderForm pair={`${base}/${quote}`.toUpperCase()} marketPrice={marketPrice} rules={rules} />
+      ) : effectiveTab === "tpsl" ? (
         renderTpslForm()
       ) : sideToggle ? (
         renderStackedSide(activeSide)

@@ -40,6 +40,9 @@ export const fiatKeys = {
   ],
   /** Invalidation prefix — matches both `history` and `historyList` entries. */
   historyRoot: ["fiat", "history"] as const,
+  cngnBanks: ["fiat", "cngn", "banks"] as const,
+  cngnNetworks: ["fiat", "cngn", "networks"] as const,
+  cngnBalance: ["fiat", "cngn", "balance"] as const,
 } as const;
 
 export const fiatService = {
@@ -174,6 +177,62 @@ export const fiatService = {
     end_date?: string;
   }) => {
     const response = await api.get("wallet/fiat/history", { params });
+    return response.data;
+  },
+
+  /** Nigerian banks supported by the cNGN redemption rails. */
+  getCngnBanks: async () => {
+    const response = await api.get("wallet/fiat/cngn/banks");
+    return response.data;
+  },
+
+  /** Blockchain networks supported for cNGN mint/redemption. */
+  getCngnNetworks: async () => {
+    const response = await api.get("wallet/fiat/cngn/networks");
+    return response.data;
+  },
+
+  /** Current cNGN float balance across chains. */
+  getCngnBalance: async () => {
+    const response = await api.get("wallet/fiat/cngn/balance");
+    return response.data;
+  },
+
+  /** Resolve a Nigerian bank account before withdrawing via cNGN. */
+  verifyCngnAccount: async (data: { bank_code: string; account_number: string }) => {
+    const response = await api.post("wallet/fiat/cngn/account/verify", data);
+    return response.data;
+  },
+
+  /** Create a temporary virtual account for an NGN deposit via cNGN rails. */
+  createCngnDepositAccount: async (data: { amount: string | number; symbol?: string }) => {
+    const response = await api.post("wallet/fiat/cngn/deposit/account", {
+      amount: data.amount,
+      symbol: data.symbol ?? "CNGN",
+    });
+    return response.data;
+  },
+
+  /** Redeem cNGN balance to a Nigerian bank account. */
+  withdrawCngn: async (data: {
+    amount: string | number;
+    symbol?: string;
+    bank_code: string;
+    account_number: string;
+    account_name?: string;
+    totpCode?: string;
+  }) => {
+    const response = await api.post(
+      "wallet/fiat/cngn/withdraw",
+      {
+        amount: data.amount,
+        symbol: data.symbol ?? "CNGN",
+        bank_code: data.bank_code,
+        account_number: data.account_number,
+        account_name: data.account_name,
+      },
+      data.totpCode ? { headers: { "X-2FA-Code": data.totpCode } } : undefined
+    );
     return response.data;
   },
 };

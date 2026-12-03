@@ -252,6 +252,39 @@ export const useAuth = () => {
     },
   })();
 
+  const { mutate: loginSocial, isPending: socialLoading } = mutate(auth.loginSocial, {
+    onSuccess: async (data: LoginResponse) => {
+      const requiresSecondFactor = requiresLoginSecondFactor(data);
+      const challengeToken = getLoginChallengeToken(data);
+      if (data?.success !== true && requiresSecondFactor && challengeToken) {
+        setPendingLogin2FA(
+          getLoginChallengeUserId(data) || challengeToken,
+          false,
+          challengeToken,
+          getLoginSecondFactorMethod(data)
+        );
+        push("/auth/verify-2fa");
+        return;
+      }
+      if (data?.success !== true && requiresSecondFactor) {
+        errorNotification("Your login session could not be started. Please log in again.");
+        return;
+      }
+      await persistLoginSession(data);
+      successNotification("Login successful");
+      push("/dashboard");
+    },
+  })();
+
+  const submitSocialLogin = (token: string, id = "google") => {
+    loginSocial({
+      id,
+      token,
+      rememberMe: loginForm.values.rememberMe,
+      userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "Mozilla/5.0",
+    });
+  };
+
   const { mutate: verifyLogin2FA, isPending: verifyLogin2FALoading } = mutate(auth.verifyLogin2FA, {
     onSuccess: async (data) => {
       // success:true (or an issued wsToken) means the session cookie is live and
@@ -462,6 +495,9 @@ export const useAuth = () => {
     forgotLoading,
     resetLoading,
     verifyLogin2FALoading,
+    socialLoading,
+
+    submitSocialLogin,
 
     pending2FAUserId,
     pending2FAChallengeToken,
