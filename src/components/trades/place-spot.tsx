@@ -26,6 +26,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { tradingService } from "@/src/services/trading";
 import { placeSpotOrderWs, placeMarginOrderWs, placeMarginOcoOrderWs } from "@/src/lib/order-ws";
 import { usePortfolioWs } from "@/src/hooks/use-portfolio-ws";
+import { FeeRiskBanner } from "./fee-risk-banner";
 import { refreshActivePortfolioTopics } from "@/src/lib/portfolio-store";
 import { applyOrderPlaced } from "@/src/lib/trades/order-event-sync";
 import { successNotification } from "@/src/lib/notification-handler";
@@ -1720,6 +1721,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           )}
         </div>
       )}
+
+      <FeeRiskBanner market={mode === "spot" ? "spot" : "margin"} />
     </div>
   );
 };

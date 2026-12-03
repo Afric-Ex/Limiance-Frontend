@@ -524,7 +524,7 @@ function queryOrderHistory(
 
           const unsubscribe = wsClient.onAnyMessage((payload, raw) => {
             const type = String(raw?.type ?? "");
-            if (type !== responseType && type !== errorType) return;
+            if (type !== responseType && type !== errorType && type !== "order_history_error") return;
 
             const incomingRequestId = readRequestId(raw);
             if (incomingRequestId && incomingRequestId !== requestId) return;
@@ -581,32 +581,77 @@ export function getFuturesOrderHistoryWs(params?: OrderHistoryWsParams): Promise
   );
 }
 
-/**
- * get_spot_trades frame (doc §3.16). The master matrix (§2.1) routes the fills
- * reply onto the same `spot_order_history` channel as the order query.
- */
-export function getSpotTradesWs(params?: {
-  page?: number | string;
-  limit?: number | string;
-}): Promise<any> {
+/** get_spot_order_history / get_order_history WS query helpers */
+export function getUnifiedOrderHistoryWs(params?: OrderHistoryWsParams): Promise<any> {
   return queryOrderHistory(
-    "get_spot_trades",
-    SPOT_ORDER_HISTORY_RESPONSE,
-    SPOT_ORDER_HISTORY_ERROR,
+    "get_order_history",
+    "order_history",
+    "order_history_error",
     params
   );
 }
 
-/** get_margin_trades frame (doc §4.12); fills reply on `margin_order_history`. */
-export function getMarginTradesWs(params?: {
-  page?: number | string;
-  limit?: number | string;
+/** get_futures_position_mode frame -> `futures_position_mode` */
+export function getFuturesPositionModeWs(): Promise<any> {
+  return queryOrderHistory(
+    "get_futures_position_mode",
+    "futures_position_mode",
+    "position_mode_rejected"
+  );
+}
+
+/** set_futures_position_mode frame -> `futures_position_mode_updated` */
+export function setFuturesPositionModeWs(mode: "one_way" | "hedge"): Promise<any> {
+  return queryOrderHistory(
+    "set_futures_position_mode",
+    "futures_position_mode_updated",
+    "position_mode_rejected",
+    { mode } as any
+  );
+}
+
+/** get_unified_account frame -> `unified_account` */
+export function getUnifiedAccountWs(): Promise<any> {
+  return queryOrderHistory(
+    "get_unified_account",
+    "unified_account",
+    "unified_account_error"
+  );
+}
+
+/** update_unified_settings frame -> `unified_settings_updated` */
+export function updateUnifiedSettingsWs(params: {
+  unifiedMarginEnabled: boolean;
+  autoSweepEnabled: boolean;
 }): Promise<any> {
   return queryOrderHistory(
-    "get_margin_trades",
-    MARGIN_ORDER_HISTORY_RESPONSE,
-    MARGIN_ORDER_HISTORY_ERROR,
-    params
+    "update_unified_settings",
+    "unified_settings_updated",
+    "unified_account_error",
+    {
+      unifiedMarginEnabled: params.unifiedMarginEnabled,
+      autoSweepEnabled: params.autoSweepEnabled,
+    } as any
+  );
+}
+
+/** rebalance_unified_collateral frame -> `unified_collateral_rebalanced` */
+export function rebalanceUnifiedCollateralWs(params: {
+  asset: string;
+  fromAccount: string;
+  toAccount: string;
+  amount: string;
+}): Promise<any> {
+  return queryOrderHistory(
+    "rebalance_unified_collateral",
+    "unified_collateral_rebalanced",
+    "unified_rebalance_error",
+    {
+      asset: params.asset,
+      fromAccount: params.fromAccount,
+      toAccount: params.toAccount,
+      amount: params.amount,
+    } as any
   );
 }
 

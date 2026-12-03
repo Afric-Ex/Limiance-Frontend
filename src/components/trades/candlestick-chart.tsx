@@ -11,7 +11,12 @@ import type { OrderBookEntry } from "@/src/hooks/use-order-book";
 import { TokenOverview } from "@/src/components/trades/token-overview";
 import { TradeFlowPanel } from "@/src/components/trades/trade-flow-panel";
 import { userKeys, userService } from "@/src/services/user";
-import type { ChartType, ChartIndicators } from "@/src/components/trades/candlestick-chart-lwc";
+import type {
+  ChartExecutionMarker,
+  ChartIndicators,
+  ChartTimezone,
+  ChartType,
+} from "@/src/components/trades/candlestick-chart-lwc";
 import { DEFAULT_INDICATORS } from "@/src/components/trades/candlestick-chart-lwc";
 
 // Lightweight Charts is the only renderer. Kept code-split with ssr:false
@@ -31,12 +36,10 @@ const QUICK_INTERVALS = [
   { value: "4h", label: "4h" },
   { value: "1d", label: "1D" },
   { value: "1w", label: "1W" },
-  { value: "1mn", label: "1M" },
+  { value: "1M", label: "1M" },
 ] as const;
 const MORE_INTERVALS = [
   { value: "3m", label: "3m" },
-  { value: "6mh", label: "6M" },
-  { value: "1y", label: "1Y" },
 ] as const;
 // Phones keep the four most-used intraday intervals visible and route the
 // rest into the More menu so the strip never needs horizontal scrolling.
@@ -47,6 +50,31 @@ const _INTERVALS = [
 ] as const;
 type Interval = (typeof _INTERVALS)[number];
 type View = "chart" | "depth" | "overview" | "data";
+
+const CHART_PREFS_KEY = "limiance.chart.prefs.v1";
+
+type PersistedChartPrefs = {
+  interval?: Interval;
+  chartType?: ChartType;
+  indicators?: Partial<ChartIndicators>;
+  priceScaleMode?: "normal" | "log" | "percent";
+  timezone?: ChartTimezone;
+  showOrdersOverlay?: boolean;
+  showMarkersOverlay?: boolean;
+};
+
+function readChartPrefs(): PersistedChartPrefs {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem(CHART_PREFS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as PersistedChartPrefs & { interval?: string };
+    if (String(parsed.interval ?? "") === "1mn") parsed.interval = "1M";
+    return parsed;
+  } catch {
+    return {};
+  }
+}
 
 interface Props {
   symbol?: string;
@@ -60,6 +88,9 @@ interface Props {
   // checkbox on the chart tab. Off = the original Chart / Depth tabs.
   insightTabs?: boolean;
   recentTrades?: readonly Record<string, unknown>[];
+  pricePrecision?: number;
+  tickSize?: number;
+  executionMarkers?: readonly ChartExecutionMarker[];
 }
 
 export type { ChartMarket } from "@/src/components/trades/use-candle-feed";
@@ -418,10 +449,31 @@ const DepthPanel = memo(function DepthPanel({
 // Lightweight Charts is the only renderer. `priceRange` is kept on the public
 // props because all three trade pages pass it, but no renderer consumes it now
 // that the canvas engine (which drew the 24h band) is gone.
-export default function TradingViewChart({ symbol = "BTC/USDT", market = "spot", orderBook, orderLevels = [], lastPrice = null, onLastPriceChange, insightTabs = false, recentTrades = [] }: Props) {
-  const [interval, setIntervalVal] = useState<Interval>("15m");
+export default function TradingViewChart({
+  symbol = "BTC/USDT",
+  market = "spot",
+  orderBook,
+  orderLevels = [],
+  lastPrice = null,
+  onLastPriceChange,
+  insightTabs = false,
+  recentTrades = [],
+  pricePrecision,
+  tickSize,
+  executionMarkers = [],
+}: Props) {
+  const initialPrefs = useMemo(() => readChartPrefs(), []);
+  const [interval, setIntervalVal] = useState<Interval>(() =>
+    initialPrefs.interval && _INTERVALS.includes(initialPrefs.interval) ? initialPrefs.interval : "15m"
+  );
   const [view, setView] = useState<View>("chart");
   const [showDepth, setShowDepth] = useState(false);
+  const [showOrdersOverlay, setShowOrdersOverlay] = useState<boolean>(
+    () => initialPrefs.showOrdersOverlay ?? true
+  );
+  const [showMarkersOverlay, setShowMarkersOverlay] = useState<boolean>(
+    () => initialPrefs.showMarkersOverlay ?? true
+  );
   const [base = "", quote = ""] = symbol.split("/");
   const tabs: readonly View[] = insightTabs ? ["chart", "overview", "data"] : ["chart", "depth"];
   const TAB_LABELS: Record<View, string> = { chart: "Chart", depth: "Depth", overview: "Overview", data: "Data" };
@@ -445,9 +497,17 @@ export default function TradingViewChart({ symbol = "BTC/USDT", market = "spot",
   const bids = orderBook?.buyOrders ?? [];
   const asks = orderBook?.sellOrders ?? [];
 
-  const [chartType, setChartType] = useState<ChartType>("candles");
-  const [indicators, setIndicators] = useState<ChartIndicators>(DEFAULT_INDICATORS);
-  const [priceScaleMode, setPriceScaleMode] = useState<"normal" | "log" | "percent">("normal");
+  const [chartType, setChartType] = useState<ChartType>(() => initialPrefs.chartType ?? "candles");
+  const [indicators, setIndicators] = useState<ChartIndicators>(() => ({
+    ...DEFAULT_INDICATORS,
+    ...(initialPrefs.indicators ?? {}),
+  }));
+  const [priceScaleMode, setPriceScaleMode] = useState<"normal" | "log" | "percent">(
+    () => initialPrefs.priceScaleMode ?? "normal"
+  );
+  const [timezone, setTimezone] = useState<ChartTimezone>(() => initialPrefs.timezone ?? "UTC");
+  const [autoScaleRequestSeq, setAutoScaleRequestSeq] = useState(0);
+  const [visibleRangeRequest, setVisibleRangeRequest] = useState<{ id: number; seconds: number } | null>(null);
   const [showChartTypeDropdown, setShowChartTypeDropdown] = useState(false);
   const [showIndicatorsModal, setShowIndicatorsModal] = useState(false);
   const isDesktop = useMediaQuery("(min-width: 1150px)", true);
@@ -461,16 +521,47 @@ export default function TradingViewChart({ symbol = "BTC/USDT", market = "spot",
         ...MORE_INTERVALS,
       ];
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem(
+        CHART_PREFS_KEY,
+        JSON.stringify({
+          interval,
+          chartType,
+          indicators,
+          priceScaleMode,
+          timezone,
+          showOrdersOverlay,
+          showMarkersOverlay,
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [interval, chartType, indicators, priceScaleMode, timezone, showOrdersOverlay, showMarkersOverlay]);
+
   const [utcTime, setUtcTime] = useState("");
   useEffect(() => {
     const updateTime = () => {
       const now = new Date();
-      setUtcTime(now.toISOString().slice(11, 19));
+      if (timezone === "UTC") {
+        setUtcTime(`${now.toISOString().slice(11, 19)} UTC`);
+      } else {
+        setUtcTime(
+          now.toLocaleTimeString("en-US", {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: false,
+          })
+        );
+      }
     };
     updateTime();
     const timer = setInterval(updateTime, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [timezone]);
 
   const exitFullscreen = useCallback(async () => {
     const root = chartRootRef.current;
@@ -636,6 +727,28 @@ export default function TradingViewChart({ symbol = "BTC/USDT", market = "spot",
               {bookLive ? "Live" : "Reconnecting"}
             </span>
           </div>
+          {view === "chart" && (
+            <div className="hidden sm:flex items-center gap-2.5 text-xs font-semibold text-white/60">
+              <label className="flex cursor-pointer items-center gap-1 hover:text-white" title="Toggle open order & TP/SL lines">
+                <input
+                  type="checkbox"
+                  checked={showOrdersOverlay}
+                  onChange={() => setShowOrdersOverlay((v) => !v)}
+                  className="h-3 w-3 cursor-pointer accent-primary"
+                />
+                Orders
+              </label>
+              <label className="flex cursor-pointer items-center gap-1 hover:text-white" title="Toggle execution markers on bars">
+                <input
+                  type="checkbox"
+                  checked={showMarkersOverlay}
+                  onChange={() => setShowMarkersOverlay((v) => !v)}
+                  className="h-3 w-3 cursor-pointer accent-primary"
+                />
+                Fills
+              </label>
+            </div>
+          )}
           {insightTabs && view === "chart" && (
             <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-white/60 transition-colors hover:text-white">
               <input
@@ -960,6 +1073,94 @@ export default function TradingViewChart({ symbol = "BTC/USDT", market = "spot",
                       Volume SMA (9)
                     </label>
                   </div>
+
+                  {/* EMA 12 & EMA 26 */}
+                  <div className="flex items-center justify-between border-t border-white/[0.06] pt-2">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-white/90">
+                      <input
+                        type="checkbox"
+                        checked={indicators.showEma12}
+                        onChange={(e) => setIndicators((prev) => ({ ...prev, showEma12: e.target.checked }))}
+                        className="h-3.5 w-3.5 rounded accent-[#FB923C]"
+                      />
+                      <span className="h-2 w-2 rounded-full bg-[#FB923C]" />
+                      EMA 1
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={indicators.ema12Period}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10);
+                        if (!isNaN(val) && val > 0) setIndicators((prev) => ({ ...prev, ema12Period: val }));
+                      }}
+                      className="h-6 w-14 rounded border border-white/15 bg-white/[0.04] px-1 text-center font-mono text-xs text-white outline-none focus:border-primary"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-white/90">
+                      <input
+                        type="checkbox"
+                        checked={indicators.showEma26}
+                        onChange={(e) => setIndicators((prev) => ({ ...prev, showEma26: e.target.checked }))}
+                        className="h-3.5 w-3.5 rounded accent-[#38BDF8]"
+                      />
+                      <span className="h-2 w-2 rounded-full bg-[#38BDF8]" />
+                      EMA 2
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={indicators.ema26Period}
+                      onChange={(e) => {
+                        const val = parseInt(e.target.value, 10);
+                        if (!isNaN(val) && val > 0) setIndicators((prev) => ({ ...prev, ema26Period: val }));
+                      }}
+                      className="h-6 w-14 rounded border border-white/15 bg-white/[0.04] px-1 text-center font-mono text-xs text-white outline-none focus:border-primary"
+                    />
+                  </div>
+
+                  {/* Bollinger Bands */}
+                  <div className="flex items-center justify-between">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-white/90">
+                      <input
+                        type="checkbox"
+                        checked={indicators.showBoll}
+                        onChange={(e) => setIndicators((prev) => ({ ...prev, showBoll: e.target.checked }))}
+                        className="h-3.5 w-3.5 rounded accent-[#A855F7]"
+                      />
+                      <span className="h-2 w-2 rounded-full bg-[#A855F7]" />
+                      Bollinger ({indicators.bollPeriod}, {indicators.bollStdDev})
+                    </label>
+                  </div>
+
+                  {/* Oscillator Sub-panes */}
+                  <div className="flex items-center justify-between border-t border-white/[0.06] pt-2">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-white/90">
+                      <input
+                        type="checkbox"
+                        checked={indicators.showRsi}
+                        onChange={(e) => setIndicators((prev) => ({ ...prev, showRsi: e.target.checked }))}
+                        className="h-3.5 w-3.5 rounded accent-[#A855F7]"
+                      />
+                      <span className="h-2 w-2 rounded-full bg-[#A855F7]" />
+                      RSI ({indicators.rsiPeriod})
+                    </label>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-white/90">
+                      <input
+                        type="checkbox"
+                        checked={indicators.showMacd}
+                        onChange={(e) => setIndicators((prev) => ({ ...prev, showMacd: e.target.checked }))}
+                        className="h-3.5 w-3.5 rounded accent-[#3B82F6]"
+                      />
+                      <span className="h-2 w-2 rounded-full bg-[#3B82F6]" />
+                      MACD (12, 26, 9)
+                    </label>
+                  </div>
               </Popover.Dropdown>
             </Popover>
           </div>
@@ -981,6 +1182,15 @@ export default function TradingViewChart({ symbol = "BTC/USDT", market = "spot",
                 indicators={indicators}
                 priceScaleMode={priceScaleMode}
                 chartColor={chartColor}
+                pricePrecision={pricePrecision}
+                tickSize={tickSize}
+                timezone={timezone}
+                autoScaleRequestSeq={autoScaleRequestSeq}
+                visibleRangeRequest={visibleRangeRequest}
+                recentTrades={recentTrades}
+                executionMarkers={executionMarkers}
+                showOrdersOverlay={showOrdersOverlay}
+                showMarkersOverlay={showMarkersOverlay}
               />
             </div>
             {insightTabs && showDepth && (
@@ -996,22 +1206,25 @@ export default function TradingViewChart({ symbol = "BTC/USDT", market = "spot",
             )}
           </div>
 
-          {/* Bybit-style bottom bar: time range shortcuts, UTC clock, %/log/auto toggles */}
+          {/* Bybit-style bottom bar: time range shortcuts, timezone clock, %/log/auto toggles */}
           <div className="flex h-7 shrink-0 items-center justify-between border-t border-white/[0.06] bg-[#181a20] px-2.5 text-[11px] font-mono select-none">
             {/* Quick Range shortcuts */}
             <div className="flex items-center gap-2 text-white/45">
               {[
-                { label: "1D", targetInterval: "5m" },
-                { label: "5D", targetInterval: "15m" },
-                { label: "1M", targetInterval: "1h" },
-                { label: "3M", targetInterval: "4h" },
-                { label: "6M", targetInterval: "1d" },
-                { label: "1Y", targetInterval: "1d" },
-              ].map(({ label, targetInterval }) => (
+                { label: "1D", targetInterval: "5m", seconds: 86_400 },
+                { label: "5D", targetInterval: "15m", seconds: 5 * 86_400 },
+                { label: "1M", targetInterval: "1h", seconds: 30 * 86_400 },
+                { label: "3M", targetInterval: "4h", seconds: 90 * 86_400 },
+                { label: "6M", targetInterval: "1d", seconds: 180 * 86_400 },
+                { label: "1Y", targetInterval: "1d", seconds: 365 * 86_400 },
+              ].map(({ label, targetInterval, seconds }) => (
                 <button
                   key={label}
                   type="button"
-                  onClick={() => setIntervalVal(targetInterval as Interval)}
+                  onClick={() => {
+                    setIntervalVal(targetInterval as Interval);
+                    setVisibleRangeRequest({ id: Date.now(), seconds });
+                  }}
                   className="hover:text-white transition-colors px-1"
                 >
                   {label}
@@ -1019,10 +1232,15 @@ export default function TradingViewChart({ symbol = "BTC/USDT", market = "spot",
               ))}
             </div>
 
-            {/* Real-time UTC clock */}
-            <div className="hidden sm:block text-white/40">
-              {utcTime} UTC
-            </div>
+            {/* Real-time toggleable UTC / Local clock */}
+            <button
+              type="button"
+              onClick={() => setTimezone((tz) => (tz === "UTC" ? "local" : "UTC"))}
+              title="Toggle UTC / Local chart timezone"
+              className="hidden sm:block text-white/45 hover:text-white transition-colors"
+            >
+              {utcTime}
+            </button>
 
             {/* Scale toggles: %, log, auto */}
             <div className="flex items-center gap-2 font-semibold">
@@ -1052,6 +1270,7 @@ export default function TradingViewChart({ symbol = "BTC/USDT", market = "spot",
                 type="button"
                 onClick={() => {
                   setPriceScaleMode("normal");
+                  setAutoScaleRequestSeq((seq) => seq + 1);
                 }}
                 className={clsx(
                   "px-1.5 py-0.5 rounded transition-colors",

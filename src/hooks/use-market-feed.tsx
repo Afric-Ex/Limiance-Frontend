@@ -198,10 +198,16 @@ export const useMarketFeed = (
 
       try {
         const endpoint = market === "futures" ? "trading/futures/markets" : "trading/24_hours_movers";
-        const res = await api.get(endpoint, { params: { limit: 100 } });
+        const [res, fundingRes] = await Promise.all([
+          api.get(endpoint, { params: { limit: 100 } }),
+          market === "futures"
+            ? api.get("trading/futures/funding_rate", { params: { pair: canonicalPair(pair) } }).catch(() => null)
+            : Promise.resolve(null),
+        ]);
         const extracted = extractMarketPayload(res.data);
         const items: any[] = extracted.items;
         const match = findMarket(items, pair);
+        const fundingPayload = fundingRes?.data?.data ?? fundingRes?.data;
 
         if (market === "futures" && items.length > 0) {
           setFuturesMetaByKey((prev) => ({ ...prev, ...buildMetaIndex(items) }));
@@ -226,12 +232,25 @@ export const useMarketFeed = (
           low24h: match ? positiveOrPrev(match.low_24h ?? match.lowPrice ?? match.low24h, prev.low24h) : prev.low24h,
           volume24h: match ? Number(match.volume_24h ?? match.volume ?? match.volume24h ?? prev.volume24h ?? 0) : prev.volume24h,
           fundingRate:
-            market === "futures" && match
-              ? Number(match.funding_rate ?? match.fundingRate ?? prev.fundingRate ?? 0)
+            market === "futures"
+              ? (() => {
+                  const candidate =
+                    match?.funding_rate ??
+                    match?.fundingRate ??
+                    fundingPayload?.rate ??
+                    fundingPayload?.funding_rate ??
+                    fundingPayload?.fundingRate;
+                  const parsed = Number(candidate);
+                  return Number.isFinite(parsed) ? parsed : prev.fundingRate;
+                })()
               : prev.fundingRate,
           nextFundingTime:
-            market === "futures" && match
-              ? match.next_funding_time ?? match.nextFundingTime ?? prev.nextFundingTime
+            market === "futures"
+              ? (match?.next_funding_time ??
+                match?.nextFundingTime ??
+                fundingPayload?.nextFundingTime ??
+                fundingPayload?.next_funding_time ??
+                prev.nextFundingTime)
               : prev.nextFundingTime,
           lastUpdated: new Date(),
           markets:
