@@ -31,18 +31,10 @@ export const RegisterForm = () => {
   const storePhone = useAuthStore((state) => state.phone);
 
   const loginWithGoogle = useGoogleLogin({
-    onSuccess: async (response) => {
-      // The access token is a bearer credential — keep it in memory only.
+    onSuccess: (response) => {
       const token = response.access_token;
       if (!token) return;
-      try {
-        const profile = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-          headers: { Authorization: `Bearer ${token}` },
-        }).then((res) => (res.ok ? res.json() : null));
-        submitSocialLogin(token, String(profile?.sub ?? "google"));
-      } catch {
-        submitSocialLogin(token);
-      }
+      submitSocialLogin(token);
     },
     onError: () => {
       // Login failed; no action taken.
