@@ -875,7 +875,6 @@
     "totalOf": "I alt({base})",
     "tp": "TP",
     "tpSlFor": "TP/SL · {pair}",
-    "tpslOrdersComingSoon": "TP/SL-ordrer kommer snart. Brug indtil videre TP/SL-afkrydsningsfeltet på en Limit- eller Markedsordre.",
     "tradeFlow": "Handelsflow",
     "tradesCount": "Handler",
     "transfer": "Overfør",

@@ -2,7 +2,6 @@
 
 import { Slider, Loader, Popover } from "@mantine/core";
 import { modals } from "@mantine/modals";
-import toast from "react-hot-toast";
 import { useTranslations } from "next-intl";
 import { MarginBorrowRepayModal } from "./margin-borrow-repay-modal";
 import { MarginTransferModal } from "./margin-transfer-modal";
@@ -1144,10 +1143,6 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     const total = refPrice * parseNum(amount);
     const sliderStyle = STACKED_SLIDER[tone];
 
-    const showTpslToast = () => {
-      toast(t("tpslOrdersComingSoon"));
-    };
-
     return (
       <div className="flex flex-col gap-3">
         {!sideToggle && (
@@ -1296,14 +1291,14 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
 
         <button
           type="button"
-          onClick={() => (effectiveTab === "conditional" ? placeConditional(activeSide) : showTpslToast())}
-          disabled={effectiveTab === "conditional" && conditionalLoading}
+          onClick={() => placeConditional(activeSide)}
+          disabled={conditionalLoading}
           className={clsx(
             "flex w-full items-center justify-center gap-2 rounded-lg py-3 text-sm font-bold text-white transition-all active:scale-95 disabled:opacity-50",
             isBuy ? "bg-buy hover:bg-buy/90" : "bg-sell hover:bg-sell/90"
           )}
         >
-          {effectiveTab === "conditional" && conditionalLoading && <Loader size={13} color="white" />}
+          {conditionalLoading && <Loader size={13} color="white" />}
           {isBuy ? t("buy") : t("sell")} {base}
         </button>
       </div>

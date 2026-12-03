@@ -875,7 +875,6 @@
     "totalOf": "Total({base})",
     "tp": "TP",
     "tpSlFor": "TP/SL · {pair}",
-    "tpslOrdersComingSoon": "Les ordres TP/SL arrivent bientôt. Utilisez pour l’instant la case TP/SL sur un ordre Limite ou Marché.",
     "tradeFlow": "Flux de transactions",
     "tradesCount": "Transactions",
     "transfer": "Transférer",

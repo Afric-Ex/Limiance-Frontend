@@ -875,7 +875,6 @@
     "totalOf": "Total({base})",
     "tp": "TP",
     "tpSlFor": "TP/SL · {pair}",
-    "tpslOrdersComingSoon": "TP/SL orders coming soon. Use the TP/SL checkbox on a Limit or Market order for now.",
     "tradeFlow": "Trade flow",
     "tradesCount": "Trades",
     "transfer": "Transfer",

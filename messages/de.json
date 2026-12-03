@@ -875,7 +875,6 @@
     "totalOf": "Gesamt({base})",
     "tp": "TP",
     "tpSlFor": "TP/SL · {pair}",
-    "tpslOrdersComingSoon": "TP/SL-Orders folgen in Kürze. Verwenden Sie vorerst das TP/SL-Kästchen bei einer Limit- oder Market-Order.",
     "tradeFlow": "Handelsfluss",
     "tradesCount": "Trades",
     "transfer": "Übertragen",
