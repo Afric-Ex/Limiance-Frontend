@@ -56,9 +56,11 @@ import {
   mergeLiveOpenOrders,
   removeOpenOrder,
 } from "@/src/lib/trades/order-event-sync";
-import { Loader, Checkbox, NumberInput, Popover, PopoverTarget, PopoverDropdown, TextInput } from "@mantine/core";
+import { Loader, Checkbox, NumberInput, Popover, PopoverTarget, PopoverDropdown, TextInput, Modal } from "@mantine/core";
 import { modals } from "@mantine/modals";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
+import { PnlShare } from "@/src/components/snapshot/pnl-share";
+import { getPnlPairDetails, type PnlHistoryRecord } from "@/src/lib/trades/pnl-history";
 import { MarginBorrowRepayModal } from "@/src/components/trades/margin-borrow-repay-modal";
 import { MarginTransferModal } from "@/src/components/trades/margin-transfer-modal";
 import {
@@ -1870,6 +1872,7 @@ function ToolsPanel({ selectedPair, market }: { selectedPair: string; market: Tr
 
 function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; market?: TradingMarket }) {
   const tp = useTranslations("Trading");
+  const [selectedRow, setSelectedRow] = useState<PnlHistoryRecord | null>(null);
   const { data: pnlData = [], isLoading } = useQuery({
     queryKey:
       market === "futures"
@@ -1912,6 +1915,7 @@ function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; ma
   }
 
   return (
+    <>
     <div className="overflow-x-auto">
       <table className="w-full min-w-[1120px] text-left text-xs">
         <thead className="border-b border-white/[0.06] bg-white/[0.02]">
@@ -1931,29 +1935,36 @@ function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; ma
         </thead>
         <tbody className="divide-y divide-white/[0.04]">
           {pnlData.map((row: any, i: number) => {
+            const pairDetails = getPnlPairDetails(row);
             const rawPnl = row.closedPnl ?? row.pnl ?? row.realizedPnl ?? row.profit;
             const parsedPnl = rawPnl === null || rawPnl === undefined || rawPnl === "" ? NaN : Number(rawPnl);
             const pnl = Number.isFinite(parsedPnl) ? parsedPnl : null;
             const isProfit = (pnl ?? 0) >= 0;
             const date = parseDate(row.createdAt ?? row.updatedAt ?? row.time);
-            const pair = row.pair || row.symbol || (row.base && row.quote ? `${row.base}/${row.quote}` : "—");
+            const { pair, base, quote } = pairDetails;
             const entryPrice = row.avgEntryPrice ?? row.entryPrice;
             const exitPrice = row.avgExitPrice ?? row.avgPrice ?? row.price;
             const closedQuantity = row.closedSize ?? row.cumExecQty ?? row.quantity ?? row.amount;
             const entryValue = row.cumEntryValue;
             const exitValue = row.cumExitValue ?? row.cumExecValue;
             const fee = row.cumExecFee ?? row.fee;
-            const feeCurrency = row.feeCurrency || row.quote || "";
+            const feeCurrency = String(row.feeCurrency || quote || "").trim();
             const status = row.orderStatus || row.status || row.execType || "—";
-            const formatNumber = (value: unknown, digits = 6) => {
-              if (value === null || value === undefined || value === "") return "—";
-              const number = Number(value);
-              return Number.isFinite(number)
-                ? number.toLocaleString(undefined, { maximumFractionDigits: digits })
-                : "—";
-            };
             return (
-              <tr key={row.id ?? i} className="hover:bg-white/[0.02]">
+              <tr
+                key={row.id ?? i}
+                role="button"
+                tabIndex={0}
+                aria-label={`${pair} ${tp("realizedPnl")}`}
+                onClick={() => setSelectedRow(row)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    setSelectedRow(row);
+                  }
+                }}
+                className="cursor-pointer hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary-strong"
+              >
                 <td className="whitespace-nowrap px-3 py-2 text-white/50">
                   {date ? date.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—"}
                 </td>
@@ -1961,23 +1972,23 @@ function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; ma
                 <td className={clsx("px-3 py-2 font-bold", String(row.side ?? "").toUpperCase() === "BUY" ? "text-buy" : "text-sell")}>
                   {String(row.side ?? "—").toUpperCase()}
                 </td>
-                <td className="px-3 py-2 text-right font-mono text-white/90">{formatNumber(entryPrice, 2)}</td>
-                <td className="px-3 py-2 text-right font-mono text-white/90">{formatNumber(exitPrice, 2)}</td>
+                <td className="px-3 py-2 text-right font-mono text-white/90">{formatPnlNumber(entryPrice, 2)}</td>
+                <td className="px-3 py-2 text-right font-mono text-white/90">{formatPnlNumber(exitPrice, 2)}</td>
                 <td className="px-3 py-2 text-right font-mono text-white/90">
-                  {formatNumber(closedQuantity)} <span className="text-white/40">{row.base || ""}</span>
+                  {formatPnlNumber(closedQuantity)} <span className="text-white/40">{base}</span>
                 </td>
                 <td className="px-3 py-2 text-right font-mono text-white/90">
-                  {formatNumber(entryValue, 2)} <span className="text-white/40">{row.quote || ""}</span>
+                  {formatPnlNumber(entryValue, 2)} <span className="text-white/40">{quote}</span>
                 </td>
                 <td className="px-3 py-2 text-right font-mono text-white/90">
-                  {formatNumber(exitValue, 2)} <span className="text-white/40">{row.quote || ""}</span>
+                  {formatPnlNumber(exitValue, 2)} <span className="text-white/40">{quote}</span>
                 </td>
                 <td className="px-3 py-2 text-right font-mono text-white/70">
-                  {formatNumber(fee, 8)} <span className="text-white/40">{feeCurrency}</span>
+                  {formatPnlNumber(fee, 8)} <span className="text-white/40">{feeCurrency}</span>
                 </td>
                 <td className={clsx("whitespace-nowrap px-3 py-2 text-right font-mono font-bold", pnl === null ? "text-white/50" : isProfit ? "text-buy" : "text-sell")}>
-                  {pnl === null ? "—" : `${isProfit ? "+" : ""}${formatNumber(pnl)}`}
-                  {pnl !== null && <span className="ml-1 text-white/40">{row.quote || ""}</span>}
+                  {pnl === null ? "—" : `${isProfit ? "+" : ""}${formatPnlNumber(pnl)}`}
+                  {pnl !== null && <span className="ml-1 text-white/40">{quote}</span>}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 text-white/60">{status}</td>
               </tr>
@@ -1986,7 +1997,91 @@ function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; ma
         </tbody>
       </table>
     </div>
+    <PnlDetailsModal row={selectedRow} market={market} onClose={() => setSelectedRow(null)} />
+    </>
   );
+}
+
+function PnlDetailsModal({
+  row,
+  market,
+  onClose,
+}: {
+  row: PnlHistoryRecord | null;
+  market: TradingMarket;
+  onClose: () => void;
+}) {
+  const tp = useTranslations("Trading");
+  if (!row) return null;
+
+  const { pair, base, quote } = getPnlPairDetails(row);
+  const rawPnl = row.closedPnl ?? row.pnl ?? row.realizedPnl ?? row.profit;
+  const parsedPnl = rawPnl === null || rawPnl === undefined || rawPnl === "" ? NaN : Number(rawPnl);
+  const pnl = Number.isFinite(parsedPnl) ? parsedPnl : null;
+  const isProfit = (pnl ?? 0) >= 0;
+  const side = String(row.side ?? "—").toUpperCase();
+  const date = parseDate(row.createdAt ?? row.updatedAt ?? row.time);
+  const quantity = row.closedSize ?? row.cumExecQty ?? row.quantity ?? row.amount;
+  const feeCurrency = String(row.feeCurrency || quote || "").trim();
+  const leverageValue = String(row.leverageValue ?? "").trim();
+  const marketTitle = market === "futures" ? tp("futures") : market === "margin" ? tp("margin") : tp("spot");
+  const details: [string, string][] = [
+    [tp("market"), marketTitle],
+    [tp("side"), side],
+    [tp("date"), date ? date.toLocaleString() : "—"],
+    [tp("entryPrice"), formatPnlNumber(row.avgEntryPrice ?? row.entryPrice, 2)],
+    [tp("exitPrice"), formatPnlNumber(row.avgExitPrice ?? row.avgPrice ?? row.price, 2)],
+    [tp("closedQty"), `${formatPnlNumber(quantity)}${base ? ` ${base}` : ""}`],
+    [tp("entryValue"), `${formatPnlNumber(row.cumEntryValue, 2)}${quote ? ` ${quote}` : ""}`],
+    [tp("exitValue"), `${formatPnlNumber(row.cumExitValue ?? row.cumExecValue, 2)}${quote ? ` ${quote}` : ""}`],
+    [tp("fee"), `${formatPnlNumber(row.cumExecFee ?? row.fee, 8)}${feeCurrency ? ` ${feeCurrency}` : ""}`],
+    [tp("leverage"), leverageValue ? `${leverageValue}x` : "—"],
+    [tp("status"), String(row.orderStatus || row.status || row.execType || "—")],
+  ];
+
+  return (
+    <Modal
+      opened
+      onClose={onClose}
+      title={`${tp("pnlTab")} · ${pair}`}
+      centered
+      size="lg"
+      styles={{
+        content: { backgroundColor: "#181a20", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "16px", color: "white" },
+        header: { backgroundColor: "#181a20", color: "white" },
+        body: { backgroundColor: "#181a20", padding: "16px 20px 20px" },
+      }}
+    >
+      <div className="space-y-5">
+        <div className="flex items-start justify-between gap-4 rounded-xl border border-white/[0.08] bg-white/[0.03] p-4">
+          <div>
+            <p className="text-xs text-white/50">{tp("realizedPnl")}</p>
+            <p className={clsx("mt-1 font-mono text-2xl font-bold", pnl === null ? "text-white/50" : isProfit ? "text-buy" : "text-sell")}>
+              {pnl === null ? "—" : `${isProfit ? "+" : ""}${formatPnlNumber(pnl)}${quote ? ` ${quote}` : ""}`}
+            </p>
+            <p className="mt-1 text-xs text-white/50">{side}</p>
+          </div>
+          <PnlShare row={row} market={market} />
+        </div>
+        <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {details.map(([label, value]) => (
+            <div key={label} className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2">
+              <dt className="text-[11px] text-white/45">{label}</dt>
+              <dd className="mt-1 break-words text-sm font-medium text-white/90">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </Modal>
+  );
+}
+
+function formatPnlNumber(value: unknown, digits = 6) {
+  if (value === null || value === undefined || value === "") return "—";
+  const number = Number(value);
+  return Number.isFinite(number)
+    ? number.toLocaleString(undefined, { maximumFractionDigits: digits })
+    : "—";
 }
 
 function TableHeader({ children, align = "left" }: { children: React.ReactNode; align?: "left" | "right" | "center" }) {
