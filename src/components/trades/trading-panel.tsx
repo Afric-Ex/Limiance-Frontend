@@ -69,6 +69,7 @@ import {
 } from "@/src/components/trades/fee-risk-banner";
 import { botKeys, botService } from "@/src/services/bot";
 import { SpotOcoPanel } from "@/src/components/trades/spot-oco-panel";
+import { MarginConditionalOrdersPanel } from "@/src/components/trades/margin-conditional-orders";
 import { FuturesToolsPanel } from "@/src/components/trades/futures-tools-panel";
 import { MarginToolsPanel } from "@/src/components/trades/margin-tools-panel";
 import {
@@ -790,17 +791,8 @@ export function TradingPanel({
             <SubTab active={activeOrderTypeTab === "tpsl"} onClick={() => setActiveOrderTypeTab("tpsl")}>
               {t("tpSl")}
             </SubTab>
-            <SubTab active={activeOrderTypeTab === "trailing_stop"} onClick={() => setActiveOrderTypeTab("trailing_stop")} disabled>
-              {t("trailingStop")}
-            </SubTab>
             <SubTab active={activeOrderTypeTab === "oco"} onClick={() => setActiveOrderTypeTab("oco")}>
               {t("oco")}
-            </SubTab>
-            <SubTab active={activeOrderTypeTab === "mmr_close"} onClick={() => setActiveOrderTypeTab("mmr_close")} disabled>
-              {t("mmrClose")}
-            </SubTab>
-            <SubTab active={activeOrderTypeTab === "spread_trading"} onClick={() => setActiveOrderTypeTab("spread_trading")} disabled>
-              {t("spreadTrading")}
             </SubTab>
           </div>
           <div className="ml-3 flex shrink-0 items-center gap-2">
@@ -971,6 +963,12 @@ export function TradingPanel({
       <div className="flex-1 overflow-auto min-h-0">
         {activeMainTab === "open_orders" && activeOrderTypeTab === "oco" && selectedMarket === "spot" ? (
           <SpotOcoPanel pair={hideOtherPairs ? selectedPair : undefined} mobile={mobile} />
+        ) : activeMainTab === "open_orders" && selectedMarket === "margin" && activeOrderTypeTab !== "limit_market" ? (
+          <MarginConditionalOrdersPanel
+            pair={hideOtherPairs ? selectedPair : undefined}
+            mobile={mobile}
+            kind={activeOrderTypeTab as "conditional" | "tpsl" | "oco"}
+          />
         ) : activeMainTab === "open_orders" ? (
           <OpenOrdersTable
             orders={filteredOrders}

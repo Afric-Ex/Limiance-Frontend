@@ -32,7 +32,7 @@ export function filterOpenOrdersByType(
     return orders.filter(
       (order) =>
         order?._source === "margin_conditional" ||
-        /stop|tp|sl|conditional/i.test(getOrderType(order)) ||
+        /stop|tp|sl|conditional|trigger/i.test(getOrderType(order)) ||
         hasConditional(order)
     );
   }

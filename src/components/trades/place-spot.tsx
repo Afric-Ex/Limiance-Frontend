@@ -202,23 +202,31 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   const [buyOcoPrice, setBuyOcoPrice] = useState<number | string>("");
   const [buyOcoStop, setBuyOcoStop] = useState<number | string>("");
   const [buyOcoLimit, setBuyOcoLimit] = useState<number | string>("");
+  const [buyOcoTpLimit, setBuyOcoTpLimit] = useState<number | string>("");
   const [sellOcoPrice, setSellOcoPrice] = useState<number | string>("");
   const [sellOcoStop, setSellOcoStop] = useState<number | string>("");
   const [sellOcoLimit, setSellOcoLimit] = useState<number | string>("");
+  const [sellOcoTpLimit, setSellOcoTpLimit] = useState<number | string>("");
   const [buyStopPrice, setBuyStopPrice] = useState<number | string>("");
   const [sellStopPrice, setSellStopPrice] = useState<number | string>("");
   const [postOnly, setPostOnly] = useState(false);
   const [timeInForce, setTimeInForce] = useState<"GTC" | "IOC" | "FOK">("GTC");
+  const [conditionalLoading, setConditionalLoading] = useState(false);
 
   const effectiveTab = advancedTab ?? activeTab;
+
+  // TP/SL can be attached to Limit and Stop orders only. Market (and OCO)
+  // orders never offer it — use the dedicated TP/SL order type instead.
+  const tpslAvailable = effectiveTab === "limit" || effectiveTab === "stop";
+  const tpslVisible = tpslAvailable && tpslEnabled;
 
   const orderTypeOptions: AdvancedOption[] = [
     { value: "limit" as AdvancedTab, label: t("limit") },
     { value: "market" as AdvancedTab, label: t("market") },
     { value: "tpsl", label: t("tpSl") },
-    { value: "conditional", label: t("conditional"), disabled: true },
+    { value: "conditional", label: t("conditional") },
     { value: "stop" as AdvancedTab, label: t("stopLimit") },
-    ...(mode !== "spot" ? [{ value: "oco" as AdvancedTab, label: t("oco") }] : []),
+    { value: "oco" as AdvancedTab, label: t("oco") },
     ...(mode === "spot" ? [{ value: "batch" as AdvancedTab, label: t("batchOrder") }] : []),
   ];
 
@@ -281,7 +289,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
       const n = parseFloat(String(value));
       return Number.isFinite(n) && n > 0 ? n : undefined;
     };
-    if (!tpslEnabled) {
+    if (!tpslVisible) {
       onTpslChange?.({});
       return;
     }
@@ -291,7 +299,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
       sellTp: valid(sellTp),
       sellSl: valid(sellSl),
     });
-  }, [tpslEnabled, buyTp, buySl, sellTp, sellSl, onTpslChange]);
+  }, [tpslVisible, buyTp, buySl, sellTp, sellSl, onTpslChange]);
 
   const [base, quote] = splitPair(pair);
 
@@ -375,7 +383,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   // TP/SL are attached to the entry order (`takeProfit` / `stopLoss`),
   // per WEBSOCKET_MESSAGES.md §3.5 / §4.5, rather than placed as separate orders.
   const buildTpslPayload = (side: "buy" | "sell") => {
-    if (!tpslEnabled) return {};
+    if (!tpslVisible) return {};
     const takeProfit = parseNum(side === "buy" ? buyTp : sellTp);
     const stopLoss = parseNum(side === "buy" ? buySl : sellSl);
     return {
@@ -439,15 +447,32 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     }
 
     if (activeTab === "oco") {
-      const rawOcoLimit = isBuy ? buyOcoLimit : sellOcoLimit;
-      const ocoErr = validateOrderPrecision({
-        rules,
-        price: rawOcoLimit,
-        priceLabel: t("limit"),
-      });
-      if (ocoErr) {
-        errorMessageHandler(new Error(ocoErr));
+      const ocoTp = parseNum(isBuy ? buyOcoPrice : sellOcoPrice);
+      const ocoSl = parseNum(isBuy ? buyOcoStop : sellOcoStop);
+      if (!(ocoTp > 0) || !(ocoSl > 0)) {
+        errorMessageHandler(new Error(t("ocoRequiresTpAndSl")));
         return false;
+      }
+      // Spot OCO only accepts takeProfit/stopLoss; margin OCO also takes a
+      // limit price for each leg.
+      if (mode !== "spot") {
+        const ocoTpLimit = isBuy ? buyOcoTpLimit : sellOcoTpLimit;
+        const ocoSlLimit = isBuy ? buyOcoLimit : sellOcoLimit;
+        if (!(parseNum(ocoTpLimit) > 0) || !(parseNum(ocoSlLimit) > 0)) {
+          errorMessageHandler(new Error(t("ocoRequiresTpAndSl")));
+          return false;
+        }
+        const ocoLimitChecks = [
+          { value: ocoTpLimit, label: t("limitPrice") },
+          { value: ocoSlLimit, label: t("stopLimit") },
+        ];
+        for (const { value, label } of ocoLimitChecks) {
+          const ocoErr = validateOrderPrecision({ rules, price: value, priceLabel: label });
+          if (ocoErr) {
+            errorMessageHandler(new Error(ocoErr));
+            return false;
+          }
+        }
       }
     }
 
@@ -503,11 +528,11 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
       return placeMarginOcoOrderWs({
         symbol: `${base}/${quote}`.toUpperCase(),
         order_side: side.toUpperCase(),
-        tp_trigger_price: String(payload.price), // simplified map for OCO payload
+        tp_trigger_price: String(side === "buy" ? buyOcoPrice : sellOcoPrice),
+        tp_limit_price: String(side === "buy" ? buyOcoTpLimit : sellOcoTpLimit),
         sl_trigger_price: String(side === "buy" ? buyOcoStop : sellOcoStop),
-        quantity: String(payload.quantity),
-        tp_limit_price: String(payload.price),
         sl_limit_price: String(side === "buy" ? buyOcoLimit : sellOcoLimit),
+        quantity: String(payload.quantity),
       });
     }
     return placeMarginOrderWs({
@@ -549,8 +574,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           side: "buy",
           price: effectivePrice,
           quantity: +p.quantity,
-          takeProfit: parseNum(buyTp) || undefined,
-          stopLoss: parseNum(buySl) || undefined,
+          takeProfit: tpslVisible ? parseNum(buyTp) || undefined : undefined,
+          stopLoss: tpslVisible ? parseNum(buySl) || undefined : undefined,
         });
       }
       successNotification(t("buyOrderPlaced"));
@@ -563,7 +588,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
       });
       refreshTradingBalances();
       setBuyPrice(""); setBuyAmount(""); setBuyTp(""); setBuySl(""); setBuyPct(0);
-      setBuyOcoPrice(""); setBuyOcoStop(""); setBuyOcoLimit(""); setBuyStopPrice("");
+      setBuyOcoPrice(""); setBuyOcoStop(""); setBuyOcoLimit(""); setBuyOcoTpLimit(""); setBuyStopPrice("");
     },
     onError: (e) => errorMessageHandler(e),
   });
@@ -591,8 +616,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           side: "sell",
           price: effectivePrice,
           quantity: +p.quantity,
-          takeProfit: parseNum(sellTp) || undefined,
-          stopLoss: parseNum(sellSl) || undefined,
+          takeProfit: tpslVisible ? parseNum(sellTp) || undefined : undefined,
+          stopLoss: tpslVisible ? parseNum(sellSl) || undefined : undefined,
         });
       }
       successNotification(t("sellOrderPlaced"));
@@ -605,7 +630,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
       });
       refreshTradingBalances();
       setSellPrice(""); setSellAmount(""); setSellTp(""); setSellSl(""); setSellPct(0);
-      setSellOcoPrice(""); setSellOcoStop(""); setSellOcoLimit(""); setSellStopPrice("");
+      setSellOcoPrice(""); setSellOcoStop(""); setSellOcoLimit(""); setSellOcoTpLimit(""); setSellStopPrice("");
     },
     onError: (e) => errorMessageHandler(e),
   });
@@ -633,11 +658,19 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     ];
 
     if (activeTab === "oco") {
-      rows.push(
-        { label: t("entryPrice"), value: fmtPrice(parseNum(isBuy ? buyOcoPrice : sellOcoPrice)) },
-        { label: t("stopTrigger"), value: fmtPrice(parseNum(isBuy ? buyOcoStop : sellOcoStop)) },
-        { label: t("stopLimit"), value: fmtPrice(parseNum(isBuy ? buyOcoLimit : sellOcoLimit)) }
-      );
+      if (mode === "spot") {
+        rows.push(
+          { label: t("takeProfit"), value: fmtPrice(parseNum(isBuy ? buyOcoPrice : sellOcoPrice)) },
+          { label: t("stopLoss"), value: fmtPrice(parseNum(isBuy ? buyOcoStop : sellOcoStop)) }
+        );
+      } else {
+        rows.push(
+          { label: t("takeProfitPrice"), value: fmtPrice(parseNum(isBuy ? buyOcoPrice : sellOcoPrice)) },
+          { label: t("limitPrice"), value: fmtPrice(parseNum(isBuy ? buyOcoTpLimit : sellOcoTpLimit)) },
+          { label: t("stopTrigger"), value: fmtPrice(parseNum(isBuy ? buyOcoStop : sellOcoStop)) },
+          { label: t("stopLimit"), value: fmtPrice(parseNum(isBuy ? buyOcoLimit : sellOcoLimit)) }
+        );
+      }
     } else if (activeTab === "stop") {
       rows.push(
         { label: t("triggerPrice"), value: fmtPrice(parseNum(payload.stopPrice)) },
@@ -859,14 +892,25 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         </div>
 
         {effectiveTab === "oco" ? (
-          <>
-            <FieldRow floating maxDecimals={rules.pricePrecision} label={t("price")} value={isBuy ? buyOcoPrice : sellOcoPrice} onChange={(v) => {
-              if (isBuy) { setBuyOcoPrice(v); setBuyPct(calcPct("buy", parseNum(v), parseNum(buyAmount))); }
-              else { setSellOcoPrice(v); setSellPct(calcPct("sell", parseNum(v), parseNum(sellAmount))); }
-            }} unit={quote} color={tone} />
-            <FieldRow floating maxDecimals={rules.pricePrecision} label={t("stop")} value={isBuy ? buyOcoStop : sellOcoStop} onChange={isBuy ? setBuyOcoStop : setSellOcoStop} unit={quote} color={tone} />
-            <FieldRow floating maxDecimals={rules.pricePrecision} label={t("limit")} value={isBuy ? buyOcoLimit : sellOcoLimit} onChange={isBuy ? setBuyOcoLimit : setSellOcoLimit} unit={quote} color={tone} />
-          </>
+          mode === "spot" ? (
+            <>
+              <FieldRow floating maxDecimals={rules.pricePrecision} label={t("takeProfit")} value={isBuy ? buyOcoPrice : sellOcoPrice} onChange={(v) => {
+                if (isBuy) { setBuyOcoPrice(v); setBuyPct(calcPct("buy", parseNum(v), parseNum(buyAmount))); }
+                else { setSellOcoPrice(v); setSellPct(calcPct("sell", parseNum(v), parseNum(sellAmount))); }
+              }} unit={quote} color={tone} />
+              <FieldRow floating maxDecimals={rules.pricePrecision} label={t("stopLoss")} value={isBuy ? buyOcoStop : sellOcoStop} onChange={isBuy ? setBuyOcoStop : setSellOcoStop} unit={quote} color={tone} />
+            </>
+          ) : (
+            <>
+              <FieldRow floating maxDecimals={rules.pricePrecision} label={t("takeProfitPrice")} value={isBuy ? buyOcoPrice : sellOcoPrice} onChange={(v) => {
+                if (isBuy) { setBuyOcoPrice(v); setBuyPct(calcPct("buy", parseNum(v), parseNum(buyAmount))); }
+                else { setSellOcoPrice(v); setSellPct(calcPct("sell", parseNum(v), parseNum(sellAmount))); }
+              }} unit={quote} color={tone} />
+              <FieldRow floating maxDecimals={rules.pricePrecision} label={t("limitPrice")} value={isBuy ? buyOcoTpLimit : sellOcoTpLimit} onChange={isBuy ? setBuyOcoTpLimit : setSellOcoTpLimit} unit={quote} color={tone} />
+              <FieldRow floating maxDecimals={rules.pricePrecision} label={t("stopTrigger")} value={isBuy ? buyOcoStop : sellOcoStop} onChange={isBuy ? setBuyOcoStop : setSellOcoStop} unit={quote} color={tone} />
+              <FieldRow floating maxDecimals={rules.pricePrecision} label={t("stopLimit")} value={isBuy ? buyOcoLimit : sellOcoLimit} onChange={isBuy ? setBuyOcoLimit : setSellOcoLimit} unit={quote} color={tone} />
+            </>
+          )
         ) : effectiveTab === "stop" ? (
           <>
             <FieldRow floating maxDecimals={rules.pricePrecision} label={t("stopPrice")} value={isBuy ? buyStopPrice : sellStopPrice} onChange={isBuy ? setBuyStopPrice : setSellStopPrice} unit={quote} color={tone} />
@@ -941,16 +985,18 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           <span className="font-semibold text-white/90">{formatAmount(maxAmount, rules.quantityPrecision)} {base}</span>
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2 self-start text-xs font-semibold text-white/70">
-          <input
-            type="checkbox"
-            checked={tpslEnabled}
-            onChange={() => setTpslEnabled((v) => !v)}
-            className="h-3.5 w-3.5 cursor-pointer accent-primary"
-          />
-          TP/SL
-        </label>
-        {tpslEnabled && (
+        {tpslAvailable && (
+          <label className="flex cursor-pointer items-center gap-2 self-start text-xs font-semibold text-white/70">
+            <input
+              type="checkbox"
+              checked={tpslEnabled}
+              onChange={() => setTpslEnabled((v) => !v)}
+              className="h-3.5 w-3.5 cursor-pointer accent-primary"
+            />
+            TP/SL
+          </label>
+        )}
+        {tpslVisible && (
           <>
             <FieldRow floating maxDecimals={rules.pricePrecision} label={t("takeProfit")} value={isBuy ? buyTp : sellTp} onChange={isBuy ? setBuyTp : setSellTp} unit={quote} color={tone} />
             <FieldRow floating maxDecimals={rules.pricePrecision} label={t("stopLoss")} value={isBuy ? buySl : sellSl} onChange={isBuy ? setBuySl : setSellSl} unit={quote} color={tone} />
@@ -1008,6 +1054,77 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         </button>
       </div>
     );
+  };
+
+  // Conditional order: a buy/sell that only activates once price crosses the
+  // trigger, then executes as a market or limit order. Uses the stop order
+  // endpoints/frames for both spot and margin.
+  const placeConditional = async (side: "buy" | "sell") => {
+    const isBuy = side === "buy";
+    const trigger = parseNum(isBuy ? buyTpslTrigger : sellTpslTrigger);
+    const amount = parseNum(isBuy ? buyTpslAmount : sellTpslAmount);
+    const limitPrice = parseNum(isBuy ? buyTpslPrice : sellTpslPrice);
+    if (!(amount > 0)) {
+      errorMessageHandler(new Error(t("quantityMustBeGreaterThanZero")));
+      return;
+    }
+    if (!(trigger > 0)) {
+      errorMessageHandler(new Error(t("stopTriggerPriceMustBeGreaterThanZero")));
+      return;
+    }
+    const execPrice = tpslExecType === "limit" ? limitPrice : trigger;
+    if (tpslExecType === "limit" && !(execPrice > 0)) {
+      errorMessageHandler(new Error(t("priceMustBeGreaterThanZero")));
+      return;
+    }
+    const precisionErr = validateOrderPrecision({ rules, stopPrice: trigger, price: execPrice, quantity: amount });
+    if (precisionErr) {
+      errorMessageHandler(new Error(precisionErr));
+      return;
+    }
+
+    const symbol = `${base}/${quote}`.toUpperCase();
+    setConditionalLoading(true);
+    try {
+      const res =
+        mode === "spot"
+          ? await placeSpotOrderWs({
+              symbol,
+              side,
+              type: "stop",
+              quantity: amount,
+              price: execPrice,
+              stopPrice: trigger,
+            })
+          : await placeMarginOrderWs({
+              base,
+              quote,
+              side,
+              type: isBuy ? "buy_stop" : "sell_stop",
+              quantity: amount,
+              price: execPrice,
+              stopPrice: trigger,
+              leverage,
+            });
+      successNotification(t("success"));
+      applyOrderPlaced(queryClient, res, {
+        market: mode === "spot" ? "spot" : "margin",
+        pair: symbol,
+        type: "conditional",
+        side,
+        quantity: amount,
+      });
+      refreshTradingBalances();
+      if (isBuy) {
+        setBuyTpslTrigger(""); setBuyTpslPrice(""); setBuyTpslAmount(""); setBuyTpslPct(0);
+      } else {
+        setSellTpslTrigger(""); setSellTpslPrice(""); setSellTpslAmount(""); setSellTpslPct(0);
+      }
+    } catch (error) {
+      errorMessageHandler(error);
+    } finally {
+      setConditionalLoading(false);
+    }
   };
 
   const renderTpslForm = () => {
@@ -1179,12 +1296,14 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
 
         <button
           type="button"
-          onClick={showTpslToast}
+          onClick={() => (effectiveTab === "conditional" ? placeConditional(activeSide) : showTpslToast())}
+          disabled={effectiveTab === "conditional" && conditionalLoading}
           className={clsx(
-            "flex w-full items-center justify-center gap-2 rounded-lg py-3 text-sm font-bold text-white transition-all active:scale-95",
+            "flex w-full items-center justify-center gap-2 rounded-lg py-3 text-sm font-bold text-white transition-all active:scale-95 disabled:opacity-50",
             isBuy ? "bg-buy hover:bg-buy/90" : "bg-sell hover:bg-sell/90"
           )}
         >
+          {effectiveTab === "conditional" && conditionalLoading && <Loader size={13} color="white" />}
           {isBuy ? t("buy") : t("sell")} {base}
         </button>
       </div>
@@ -1344,7 +1463,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
 
       {effectiveTab === "batch" ? (
         <SpotBatchOrderForm pair={`${base}/${quote}`.toUpperCase()} marketPrice={marketPrice} rules={rules} />
-      ) : effectiveTab === "tpsl" ? (
+      ) : effectiveTab === "tpsl" || effectiveTab === "conditional" ? (
         renderTpslForm()
       ) : sideToggle ? (
         renderStackedSide(activeSide)
@@ -1370,14 +1489,25 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           </div>
 
           {effectiveTab === "oco" ? (
-            <>
-              <FieldRow maxDecimals={rules.pricePrecision} label={t("price")} value={buyOcoPrice} onChange={(v) => {
-                setBuyOcoPrice(v);
-                setBuyPct(calcPct("buy", parseNum(v), parseNum(buyAmount)));
-              }} unit={quote} color="buy" />
-              <FieldRow maxDecimals={rules.pricePrecision} label={t("stop")} value={buyOcoStop} onChange={setBuyOcoStop} unit={quote} color="buy" />
-              <FieldRow maxDecimals={rules.pricePrecision} label={t("limit")} value={buyOcoLimit} onChange={setBuyOcoLimit} unit={quote} color="buy" />
-            </>
+            mode === "spot" ? (
+              <>
+                <FieldRow maxDecimals={rules.pricePrecision} label={t("takeProfit")} value={buyOcoPrice} onChange={(v) => {
+                  setBuyOcoPrice(v);
+                  setBuyPct(calcPct("buy", parseNum(v), parseNum(buyAmount)));
+                }} unit={quote} color="buy" />
+                <FieldRow maxDecimals={rules.pricePrecision} label={t("stopLoss")} value={buyOcoStop} onChange={setBuyOcoStop} unit={quote} color="buy" />
+              </>
+            ) : (
+              <>
+                <FieldRow maxDecimals={rules.pricePrecision} label={t("takeProfitPrice")} value={buyOcoPrice} onChange={(v) => {
+                  setBuyOcoPrice(v);
+                  setBuyPct(calcPct("buy", parseNum(v), parseNum(buyAmount)));
+                }} unit={quote} color="buy" />
+                <FieldRow maxDecimals={rules.pricePrecision} label={t("limitPrice")} value={buyOcoTpLimit} onChange={setBuyOcoTpLimit} unit={quote} color="buy" />
+                <FieldRow maxDecimals={rules.pricePrecision} label={t("stopTrigger")} value={buyOcoStop} onChange={setBuyOcoStop} unit={quote} color="buy" />
+                <FieldRow maxDecimals={rules.pricePrecision} label={t("stopLimit")} value={buyOcoLimit} onChange={setBuyOcoLimit} unit={quote} color="buy" />
+              </>
+            )
           ) : effectiveTab === "stop" ? (
             <>
               <FieldRow maxDecimals={rules.pricePrecision} label={t("stop")} value={buyStopPrice} onChange={setBuyStopPrice} unit={quote} color="buy" />
@@ -1420,7 +1550,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           <FieldRow label={t("total")} value={buyTotal || ""} unit={quote} readOnly />
 
           {/* TP/SL section */}
-          {tpslEnabled && (
+          {tpslVisible && (
             <>
               <FieldRow maxDecimals={rules.pricePrecision} label={t("tp")} value={buyTp} onChange={setBuyTp} unit={quote} color="buy" />
               <FieldRow maxDecimals={rules.pricePrecision} label={t("sl")} value={buySl} onChange={setBuySl} unit={quote} color="buy" />
@@ -1464,14 +1594,25 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           </div>
 
           {effectiveTab === "oco" ? (
-            <>
-              <FieldRow maxDecimals={rules.pricePrecision} label={t("price")} value={sellOcoPrice} onChange={(v) => {
-                setSellOcoPrice(v);
-                setSellPct(calcPct("sell", parseNum(v), parseNum(sellAmount)));
-              }} unit={quote} color="sell" />
-              <FieldRow maxDecimals={rules.pricePrecision} label={t("stop")} value={sellOcoStop} onChange={setSellOcoStop} unit={quote} color="sell" />
-              <FieldRow maxDecimals={rules.pricePrecision} label={t("limit")} value={sellOcoLimit} onChange={setSellOcoLimit} unit={quote} color="sell" />
-            </>
+            mode === "spot" ? (
+              <>
+                <FieldRow maxDecimals={rules.pricePrecision} label={t("takeProfit")} value={sellOcoPrice} onChange={(v) => {
+                  setSellOcoPrice(v);
+                  setSellPct(calcPct("sell", parseNum(v), parseNum(sellAmount)));
+                }} unit={quote} color="sell" />
+                <FieldRow maxDecimals={rules.pricePrecision} label={t("stopLoss")} value={sellOcoStop} onChange={setSellOcoStop} unit={quote} color="sell" />
+              </>
+            ) : (
+              <>
+                <FieldRow maxDecimals={rules.pricePrecision} label={t("takeProfitPrice")} value={sellOcoPrice} onChange={(v) => {
+                  setSellOcoPrice(v);
+                  setSellPct(calcPct("sell", parseNum(v), parseNum(sellAmount)));
+                }} unit={quote} color="sell" />
+                <FieldRow maxDecimals={rules.pricePrecision} label={t("limitPrice")} value={sellOcoTpLimit} onChange={setSellOcoTpLimit} unit={quote} color="sell" />
+                <FieldRow maxDecimals={rules.pricePrecision} label={t("stopTrigger")} value={sellOcoStop} onChange={setSellOcoStop} unit={quote} color="sell" />
+                <FieldRow maxDecimals={rules.pricePrecision} label={t("stopLimit")} value={sellOcoLimit} onChange={setSellOcoLimit} unit={quote} color="sell" />
+              </>
+            )
           ) : effectiveTab === "stop" ? (
             <>
               <FieldRow maxDecimals={rules.pricePrecision} label={t("stop")} value={sellStopPrice} onChange={setSellStopPrice} unit={quote} color="sell" />
@@ -1512,7 +1653,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
 
           <FieldRow label={t("total")} value={sellTotal || ""} unit={quote} readOnly />
 
-          {tpslEnabled && (
+          {tpslVisible && (
             <>
               <FieldRow maxDecimals={rules.pricePrecision} label={t("tp")} value={sellTp} onChange={setSellTp} unit={quote} color="sell" />
               <FieldRow maxDecimals={rules.pricePrecision} label={t("sl")} value={sellSl} onChange={setSellSl} unit={quote} color="sell" />
@@ -1537,8 +1678,9 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
       </div>
       )}
 
-      {/* TP/SL toggle (split layout; the stacked layout has its own checkbox) */}
-      {!sideToggle && (
+      {/* TP/SL toggle (split layout; only Limit/Stop offer it, and the stacked
+          layout has its own checkbox) */}
+      {!sideToggle && tpslAvailable && (
         <div className="flex items-center justify-between mt-1">
           <button
             onClick={() => setTpslEnabled((v) => !v)}
