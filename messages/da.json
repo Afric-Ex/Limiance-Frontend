@@ -2553,7 +2553,8 @@
       "walletFutures": "Del futureskonto",
       "assetsOverview": "Del aktivoversigt",
       "earn": "Del Earn",
-      "transaction": "Del transaktion"
+      "transaction": "Del transaktion",
+      "pnl": "Del PnL"
     },
     "save": "Gem",
     "copy": "Kopiér",

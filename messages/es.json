@@ -2553,7 +2553,8 @@
       "walletFutures": "Compartir cuenta de futuros",
       "assetsOverview": "Compartir resumen de activos",
       "earn": "Compartir Earn",
-      "transaction": "Compartir transacción"
+      "transaction": "Compartir transacción",
+      "pnl": "Compartir PnL"
     },
     "save": "Guardar",
     "copy": "Copiar",

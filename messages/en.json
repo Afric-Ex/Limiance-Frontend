@@ -2553,7 +2553,8 @@
       "walletFutures": "Share futures account",
       "assetsOverview": "Share assets overview",
       "earn": "Share earn",
-      "transaction": "Share transaction"
+      "transaction": "Share transaction",
+      "pnl": "Share P&L"
     },
     "save": "Save",
     "copy": "Copy",
