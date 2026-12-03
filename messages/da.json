@@ -693,6 +693,7 @@
     "liqPrice": "Likv.pris",
     "liquidationHistory": "Likvidationshistorik",
     "liquidationRisk": "Likvidationsrisiko",
+    "liquidated": "Likvideret",
     "live": "Live",
     "loadingTokenInfo": "Indlæser tokenoplysninger…",
     "loadingTrades": "Indlæser handler...",
