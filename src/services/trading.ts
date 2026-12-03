@@ -226,7 +226,7 @@ export const tradingService = {
   },
 
   tradeHistory: async (market: TradingMarketFilter, params?: { symbol?: string; page?: number; limit?: number }) => {
-    const response = await api.get("trading/history", { params: { market, type: market, ...params } });
+    const response = await api.get("trading/history", { params: { market_type: market, ...params } });
     return response.data;
   },
 
