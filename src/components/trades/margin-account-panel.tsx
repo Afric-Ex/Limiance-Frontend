@@ -1,11 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { modals } from "@mantine/modals";
-import { Checkbox, Table, TableTh, TableTr, TableTd } from "@mantine/core";
+import { Checkbox, Switch, Table, TableTh, TableTr, TableTd } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { tradingKeys, tradingService } from "@/src/services/trading";
+import { readList } from "@/src/lib/api-response";
+import { successNotification } from "@/src/lib/notification-handler";
+import { errorMessageHandler } from "@/src/lib/error-handler";
+import { openUnifiedAccountModal } from "./fee-risk-banner";
 import { mergeLiveOpenOrders } from "@/src/lib/trades/order-event-sync";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
 import { MarginBorrowRepayModal } from "./margin-borrow-repay-modal";
@@ -107,12 +111,59 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
     throwOnError: false,
   });
 
+  const queryClient = useQueryClient();
+
   const { data: liquidationHistory, isLoading: liquidationLoading } = useQuery({
     queryKey: tradingKeys.marginLiquidationHistory,
     queryFn: () => tradingService.marginLiquidationHistory(),
     select: (res: any) => Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []),
     retry: false,
     throwOnError: false,
+  });
+
+  const { data: marginSettings } = useQuery({
+    queryKey: tradingKeys.marginSettings,
+    queryFn: () => tradingService.marginSettings(),
+    select: (res: any) => res?.data ?? res,
+    retry: false,
+    throwOnError: false,
+  });
+
+  const { mutate: saveMarginSettings, isPending: savingSettings } = useMutation({
+    mutationFn: (data: { auto_borrow_enabled: boolean; auto_repay_enabled: boolean }) =>
+      tradingService.updateMarginSettings(data),
+    onSuccess: () => {
+      successNotification("Margin preferences updated");
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginSettings });
+    },
+    onError: (err) => errorMessageHandler(err),
+  });
+
+  const { data: collateralRows = [], isLoading: collateralLoading } = useQuery({
+    queryKey: tradingKeys.marginCollateral,
+    queryFn: () => tradingService.marginCollateral(),
+    select: (res: any) => readList<Record<string, any>>(res),
+    enabled: panelTab === "collateral",
+    retry: false,
+    throwOnError: false,
+  });
+
+  const { data: conditionalRows = [], isLoading: conditionalLoading } = useQuery({
+    queryKey: tradingKeys.marginConditionalOrders,
+    queryFn: () => tradingService.marginConditionalOrders(),
+    select: (res: any) => readList<Record<string, any>>(res),
+    enabled: panelTab === "conditional",
+    retry: false,
+    throwOnError: false,
+  });
+
+  const { mutate: cancelConditional, isPending: cancellingConditional } = useMutation({
+    mutationFn: (orderId: string) => tradingService.cancelMarginConditionalOrder(orderId),
+    onSuccess: () => {
+      successNotification("Conditional order cancelled");
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginConditionalOrders });
+    },
+    onError: (err) => errorMessageHandler(err),
   });
 
   // ── Derived numbers ────────────────────────────────────────────────────────
@@ -198,7 +249,44 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
           onChange={(m) => onTradeModeChange(m as "cross" | "isolated")}
         />
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {marginSettings && (
+            <div className="flex items-center gap-3 rounded-[var(--radius-md)] border border-white/[0.08] bg-white/[0.02] px-3 py-1.5 text-xs text-white/75">
+              <Switch
+                size="xs"
+                color="yellow"
+                label="Auto-Borrow"
+                checked={Boolean(marginSettings.auto_borrow_enabled ?? marginSettings.autoBorrowEnabled)}
+                disabled={savingSettings}
+                onChange={(e) =>
+                  saveMarginSettings({
+                    auto_borrow_enabled: e.currentTarget.checked,
+                    auto_repay_enabled: Boolean(marginSettings.auto_repay_enabled ?? marginSettings.autoRepayEnabled),
+                  })
+                }
+              />
+              <Switch
+                size="xs"
+                color="yellow"
+                label="Auto-Repay"
+                checked={Boolean(marginSettings.auto_repay_enabled ?? marginSettings.autoRepayEnabled)}
+                disabled={savingSettings}
+                onChange={(e) =>
+                  saveMarginSettings({
+                    auto_borrow_enabled: Boolean(marginSettings.auto_borrow_enabled ?? marginSettings.autoBorrowEnabled),
+                    auto_repay_enabled: e.currentTarget.checked,
+                  })
+                }
+              />
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => openUnifiedAccountModal()}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] border border-line bg-transparent px-3 text-xs font-semibold text-white/80 transition-all hover:bg-muted"
+          >
+            Unified Account
+          </button>
           <button
             onClick={() => openBorrow("borrow")}
             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] bg-primary px-4 text-sm font-semibold text-white transition-all hover:bg-primary/90 active:scale-[0.98]"
@@ -349,6 +437,8 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
               {[
                 { value: "funds", labelKey: "funds" },
                 { value: "positions", labelKey: "positions" },
+                { value: "collateral", label: "Collateral" },
+                { value: "conditional", label: "Conditional Orders" },
                 { value: "borrow_history", labelKey: "borrowHistory" },
                 { value: "liquidation_history", labelKey: "liquidationHistory" },
               ].map((t2) => (
@@ -362,7 +452,7 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
                       : "text-white/40 hover:text-white/70"
                   )}
                 >
-                  {t(t2.labelKey)}
+                  {t2.label ?? t(t2.labelKey!)}
                   {panelTab === t2.value && (
                     <span className="absolute inset-x-3 bottom-0 h-[2px] rounded-full bg-primary" />
                   )}
@@ -628,6 +718,104 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
                     </TableTr>
                     );
                    })
+                )}
+              </tbody>
+            </Table>
+          </div>
+        )}
+
+        {/* Collateral Tab */}
+        {panelTab === "collateral" && (
+          <div className="overflow-x-auto">
+            <Table classNames={tableClassNames}>
+              <thead>
+                <TableTr>
+                  <TableTh>Asset</TableTh>
+                  <TableTh>Net Balance</TableTh>
+                  <TableTh>Haircut / Weight</TableTh>
+                  <TableTh>Collateral USD</TableTh>
+                </TableTr>
+              </thead>
+              <tbody>
+                {collateralLoading ? (
+                  <TableTr><TableTd colSpan={4}><div className="py-8 flex justify-center"><Skeleton variant="table-row" count={3} columns={4} className="w-full" /></div></TableTd></TableTr>
+                ) : collateralRows.length === 0 ? (
+                  <TableTr>
+                    <TableTd colSpan={4}>
+                      <div className="py-10 flex items-center justify-center">
+                        <p className="text-xs text-white/30">No collateral balances found</p>
+                      </div>
+                    </TableTd>
+                  </TableTr>
+                ) : (
+                  collateralRows.map((c: any, idx: number) => (
+                    <TableTr key={c.asset ?? c.coin ?? idx}>
+                      <TableTd><span className="font-semibold text-white">{c.asset ?? c.coin ?? c.symbol ?? "—"}</span></TableTd>
+                      <TableTd><span className="font-mono text-white/90">{hideBalances ? "****" : parseNum(c.net_balance ?? c.netBalance ?? c.balance).toLocaleString("en-US", { maximumFractionDigits: 6 })}</span></TableTd>
+                      <TableTd><span className="font-mono text-white/60">{c.collateral_weight ?? c.weight ?? "1.0"}</span></TableTd>
+                      <TableTd><span className="font-mono text-white/90">{hideBalances ? "****" : `$${parseNum(c.usd_value ?? c.usdValue ?? c.valuation_usd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</span></TableTd>
+                    </TableTr>
+                  ))
+                )}
+              </tbody>
+            </Table>
+          </div>
+        )}
+
+        {/* Conditional Orders Tab */}
+        {panelTab === "conditional" && (
+          <div className="overflow-x-auto">
+            <Table classNames={tableClassNames}>
+              <thead>
+                <TableTr>
+                  <TableTh>Pair</TableTh>
+                  <TableTh>Type / Side</TableTh>
+                  <TableTh>Trigger Price</TableTh>
+                  <TableTh>Limit Price</TableTh>
+                  <TableTh>Qty</TableTh>
+                  <TableTh>Status</TableTh>
+                  <TableTh>{t("action")}</TableTh>
+                </TableTr>
+              </thead>
+              <tbody>
+                {conditionalLoading ? (
+                  <TableTr><TableTd colSpan={7}><div className="py-8 flex justify-center"><Skeleton variant="table-row" count={3} columns={7} className="w-full" /></div></TableTd></TableTr>
+                ) : conditionalRows.length === 0 ? (
+                  <TableTr>
+                    <TableTd colSpan={7}>
+                      <div className="py-10 flex items-center justify-center">
+                        <p className="text-xs text-white/30">No active margin conditional / TP-SL orders</p>
+                      </div>
+                    </TableTd>
+                  </TableTr>
+                ) : (
+                  conditionalRows.map((o: any, idx: number) => {
+                    const oid = String(o.id ?? o.order_id ?? o.orderId ?? "");
+                    return (
+                      <TableTr key={oid || idx}>
+                        <TableTd><span className="font-semibold text-white">{pairLabel(o)}</span></TableTd>
+                        <TableTd>
+                          <span className="text-xs font-semibold uppercase text-white/80">
+                            {String(o.order_type ?? o.type ?? "TP/SL")} · {String(o.order_side ?? o.side ?? "—")}
+                          </span>
+                        </TableTd>
+                        <TableTd><span className="font-mono text-white/90">{parseNum(o.trigger_price ?? o.triggerPrice).toLocaleString()}</span></TableTd>
+                        <TableTd><span className="font-mono text-white/60">{o.limit_price ? parseNum(o.limit_price).toLocaleString() : "Market"}</span></TableTd>
+                        <TableTd><span className="font-mono text-white/90">{parseNum(o.quantity).toLocaleString()}</span></TableTd>
+                        <TableTd><span className="text-xs capitalize text-white/70">{o.status ?? "open"}</span></TableTd>
+                        <TableTd>
+                          <button
+                            type="button"
+                            disabled={!oid || cancellingConditional}
+                            onClick={() => cancelConditional(oid)}
+                            className="text-xs font-semibold text-error-1 hover:underline disabled:opacity-40"
+                          >
+                            Cancel
+                          </button>
+                        </TableTd>
+                      </TableTr>
+                    );
+                  })
                 )}
               </tbody>
             </Table>

@@ -28,6 +28,7 @@ type TokenRow = {
   image?: string;
   category?: string;
   leverage?: string;
+  fundingRate?: number;
   sparkline?: number[];
 };
 
@@ -180,7 +181,8 @@ function MarketsPageInner() {
   const t = useTranslations("Markets");
   const router = useRouter();
   const [search, setSearch] = useState("");
-  const feed = useMarketFeed("BTC/USDT");
+  const feed = useMarketFeed("BTC/USDT", "spot");
+  const futuresFeed = useMarketFeed("BTC/USDT", "futures");
   const queryClient = useQueryClient();
   const [mainTab, setMainTab] = useState<"favorites" | "spot" | "margin" | "futures" | "derivatives" | "tradfi" | "newly-listed">("spot");
   const [spotQuoteTab, setSpotQuoteTab] = useState<string>("All");
@@ -198,6 +200,22 @@ function MarketsPageInner() {
     queryKey: tradingKeys.listedTokens({ limit: 1000 }),
     queryFn: () => tradingService.listedTokens({ limit: 1000 }),
     staleTime: 10 * 60_000, // Cache for 10 minutes
+  });
+
+  const { data: newListingsData } = useQuery({
+    queryKey: tradingKeys.newListings(),
+    queryFn: () => tradingService.newListings(),
+    staleTime: 60_000,
+    retry: false,
+    throwOnError: false,
+  });
+
+  const { data: gainersLosersData } = useQuery({
+    queryKey: tradingKeys.gainersLosers,
+    queryFn: () => tradingService.gainersLosers(),
+    staleTime: 60_000,
+    retry: false,
+    throwOnError: false,
   });
 
   const listedTokens = useMemo(() => listedTokensData?.data ?? [], [listedTokensData?.data]);
@@ -300,6 +318,9 @@ function MarketsPageInner() {
       low24h: Number(m.low_24h ?? m.lowPrice ?? m.low24h ?? 0),
       category: String(m.category ?? ""),
       leverage: String(m.max_leverage ?? m.leverage ?? ""),
+      fundingRate: Number.isFinite(Number(m.funding_rate ?? m.fundingRate))
+        ? Number(m.funding_rate ?? m.fundingRate)
+        : undefined,
       sparkline: Array.isArray(m.sparkline) ? m.sparkline.map((v: any) => Number(v)).filter(Number.isFinite) : [],
       image: tokenLogos[base] ?? m.image ?? m.logo ?? m.icon ?? getCryptoIcon(base),
     };
@@ -319,6 +340,40 @@ function MarketsPageInner() {
     });
     return list;
   }, [feed.markets, normaliseRow]);
+
+  const futuresTokens = useMemo((): TokenRow[] => {
+    const list: TokenRow[] = [];
+    (futuresFeed.markets || []).forEach((m: any) => {
+      const row = normaliseRow(m);
+      if (row.pair && isValidPair(row.pair)) list.push(row);
+    });
+    return list;
+  }, [futuresFeed.markets, normaliseRow]);
+
+  const newListingTokens = useMemo((): TokenRow[] => {
+    const raw = (newListingsData as any)?.data ?? newListingsData;
+    const arr = Array.isArray(raw) ? raw : [];
+    const list: TokenRow[] = [];
+    arr.forEach((m: any) => {
+      const row = normaliseRow(m);
+      if (row.pair && isValidPair(row.pair)) list.push(row);
+    });
+    return list;
+  }, [newListingsData, normaliseRow]);
+
+  const topMovers = useMemo((): TokenRow[] => {
+    const raw = (gainersLosersData as any)?.data ?? gainersLosersData;
+    const items = Array.isArray(raw)
+      ? raw
+      : [
+          ...(Array.isArray(raw?.gainers) ? raw.gainers : []),
+          ...(Array.isArray(raw?.losers) ? raw.losers : []),
+        ];
+    return items
+      .map(normaliseRow)
+      .filter((r: TokenRow) => r.pair && isValidPair(r.pair) && r.price > 0)
+      .slice(0, 4);
+  }, [gainersLosersData, normaliseRow]);
 
   // Search placeholder cycles through the live spot_margin_markets pairs.
   const trendingPairs = useMemo(
@@ -353,10 +408,12 @@ function MarketsPageInner() {
       } else {
         list = spotTokens.filter(t => t.symbol === spotQuoteTab);
       }
-    } else if (mainTab === "margin" || mainTab === "futures") {
-      // Margin / Futures tabs list the same pairs as Spot; only the trade
-      // destination differs (see goTrade below).
+    } else if (mainTab === "margin") {
       list = spotTokens;
+    } else if (mainTab === "futures") {
+      list = futuresTokens.length > 0 ? futuresTokens : spotTokens;
+    } else if (mainTab === "newly-listed") {
+      list = newListingTokens.length > 0 ? newListingTokens : spotTokens.filter(t => matchesCategory(mainTab, t.category));
     } else {
       list = spotTokens.filter(t => matchesCategory(mainTab, t.category));
     }
@@ -368,7 +425,7 @@ function MarketsPageInner() {
     }
 
     return list;
-  }, [mainTab, spotQuoteTab, spotTokens, isFavoritePair, search]);
+  }, [mainTab, spotQuoteTab, spotTokens, futuresTokens, newListingTokens, isFavoritePair, search]);
 
   const totalPages = Math.ceil(activeRows.length / ITEMS_PER_PAGE) || 1;
   const paginatedRows = useMemo(() => {
@@ -428,6 +485,36 @@ function MarketsPageInner() {
           )}
         </div>
       </div>
+
+      {/* 24h Top Movers Strip */}
+      {topMovers.length > 0 && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {topMovers.map((mover) => {
+            const isUp = mover.change >= 0;
+            return (
+              <button
+                key={mover.pair}
+                type="button"
+                onClick={() => goTrade(mover.pair)}
+                className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-[#13151c] px-4 py-3 text-left hover:border-white/15 transition-colors"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <MarketTokenIcon symbol={mover.symbol} image={mover.image} className="h-7 w-7 text-xs" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white truncate">{mover.pair}</div>
+                    <div className="text-[11px] font-mono text-white/60 tabular-nums">
+                      ${mover.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: mover.price > 100 ? 2 : 6 })}
+                    </div>
+                  </div>
+                </div>
+                <span className={clsx("text-xs font-bold tabular-nums", isUp ? "text-success-2" : "text-error-1")}>
+                  {isUp ? "+" : ""}{mover.change.toFixed(2)}%
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* ─── Premium Redesigned Tabs Navigation ─── */}
       <div className="flex flex-col gap-4 bg-[#13151c] border border-white/[0.05] rounded-2xl p-4 min-[1150px]:p-6">
@@ -561,6 +648,11 @@ function MarketsPageInner() {
                             {hasData && token.leverage && (
                               <span className="text-2xs font-bold px-1.5 py-0.5 bg-primary/15 text-primary rounded-md uppercase shrink-0 border border-primary/30">
                                 {token.leverage}
+                              </span>
+                            )}
+                            {mainTab === "futures" && token.fundingRate !== undefined && (
+                              <span className="text-[10px] font-mono text-primary/90 bg-primary/10 px-1.5 py-0.5 rounded shrink-0">
+                                FR {(token.fundingRate * 100).toFixed(4)}%
                               </span>
                             )}
                           </div>

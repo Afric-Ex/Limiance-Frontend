@@ -17,8 +17,17 @@ import { mergeLiveOpenOrders } from '@/src/lib/trades/order-event-sync';
 import { errorMessageHandler } from '@/src/lib/error-handler';
 import { successNotification, loadingNotification, dismissNotification } from '@/src/lib/notification-handler';
 import { useUserStore } from '@/src/stores/user-store';
-import { tradingService } from '@/src/services/trading';
-import { placeFuturesOrderWs } from '@/src/lib/order-ws';
+import { tradingKeys, tradingService } from '@/src/services/trading';
+import {
+  placeFuturesOrderWs,
+  getFuturesPositionModeWs,
+  setFuturesPositionModeWs,
+} from '@/src/lib/order-ws';
+import {
+  FeeRiskBanner,
+  openFuturesRiskSpecsModal,
+  openUnifiedAccountModal,
+} from '@/src/components/trades/fee-risk-banner';
 import { openTradeOrderConfirmation, type TradeConfirmationRow } from '@/src/components/trades/trade-order-confirmation-modal';
 import { useTradeConfirmations, type TradeConfirmationKey } from '@/src/hooks/use-trade-confirmations';
 import { DEFAULT_MODAL_SETTINGS } from '@/src/utils/constants';
@@ -151,7 +160,7 @@ function FuturesTradesInner() {
     futures: true,
   });
 
-  const { refetch: refetchOpenOrders } = useQuery({
+  const { data: openOrders = [], refetch: refetchOpenOrders } = useQuery({
     queryKey: ['futures-open-orders', selectedPair],
     queryFn: () => tradingService.fetchFuturesOpenOrders({ pair: selectedPair }),
     select: (res: unknown) =>
@@ -322,6 +331,45 @@ function FuturesTradesInner() {
   }, [portfolio, futuresQuoteAsset]);
 
   const hasFuturesAccount = user?.isFuturesAccepted;
+
+  const { data: positionModeData, refetch: refetchPositionMode } = useQuery({
+    queryKey: tradingKeys.futuresPositionMode,
+    queryFn: async () => {
+      try {
+        return await getFuturesPositionModeWs();
+      } catch {
+        return await tradingService.futuresPositionMode();
+      }
+    },
+    enabled: Boolean(hasFuturesAccount),
+    select: (res: any) => {
+      const raw = res?.data?.mode ?? res?.mode ?? res?.data?.position_mode ?? res?.position_mode;
+      return raw === 'hedge' ? ('hedge' as const) : ('one_way' as const);
+    },
+    retry: false,
+    throwOnError: false,
+  });
+  const positionMode = positionModeData ?? 'one_way';
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+
+  const { mutate: handleSetPositionMode, isPending: updatingPositionMode } = useMutation({
+    mutationFn: async (nextMode: 'one_way' | 'hedge') => {
+      try {
+        return await setFuturesPositionModeWs(nextMode);
+      } catch {
+        return await tradingService.setFuturesPositionMode(nextMode);
+      }
+    },
+    onSuccess: (_, nextMode) => {
+      successNotification(
+        `Position mode set to ${nextMode === 'hedge' ? 'Hedge Mode' : 'One-Way Mode'}`
+      );
+      void refetchPositionMode();
+    },
+    onError: (err: any) => {
+      errorMessageHandler(err);
+    },
+  });
 
   useEffect(() => {
     if (!hydrated || user === null) return;
@@ -509,6 +557,31 @@ function FuturesTradesInner() {
       });
   positionLevels.forEach((level) => chartOrderLevels.push(level));
 
+  // Open futures orders — draw Entry/TP/SL lines alongside open positions
+  (openOrders ?? []).forEach((order: any) => {
+    const entry = Number(order.price ?? order.entryPrice);
+    const tp = Number(order.takeProfit ?? order.take_profit ?? order.take_profit_price ?? 0);
+    const sl = Number(order.stopLoss ?? order.stop_loss ?? order.stop_loss_price ?? 0);
+    const side = String(order.side ?? '').toUpperCase();
+    const qty = Number(order.quantity ?? order.amount ?? 0);
+    const id = String(order.id ?? order.orderId ?? `${side}-${entry}-${qty}`);
+    if (Number.isFinite(entry) && entry > 0) {
+      chartOrderLevels.push({
+        id: `forder-${id}-entry`,
+        label: 'Order',
+        price: entry,
+        color: 'entry',
+        detail: `${side || 'ORDER'}${qty ? ` ${qty}` : ''}`,
+      });
+    }
+    if (Number.isFinite(tp) && tp > 0) {
+      chartOrderLevels.push({ id: `forder-${id}-tp`, label: 'TP', price: tp, color: 'tp' });
+    }
+    if (Number.isFinite(sl) && sl > 0) {
+      chartOrderLevels.push({ id: `forder-${id}-sl`, label: 'SL', price: sl, color: 'sl' });
+    }
+  });
+
   // Orange tag for the trade the user just placed
   if (placedFill && Number.isFinite(placedFill.price) && placedFill.price > 0) {
     chartOrderLevels.push({
@@ -545,9 +618,11 @@ function FuturesTradesInner() {
     return marketPair.toLowerCase().includes(needle);
   });
 
-  // Close both dropdowns and clear the search so the next open starts clean.
+  // Close both dropdowns, update selected pair, and keep ?pair= in URL synced.
   const handleSelectPair = (base: string, quote: string) => {
-    setSelectedPair(`${base}/${quote}`);
+    const nextPair = `${base}/${quote}`;
+    setSelectedPair(nextPair);
+    router.replace(`/trades/futures?pair=${encodeURIComponent(nextPair)}`, { scroll: false });
     setPairSearch('');
     setPairMenuOpen(false);
     setPairMenuDesktopOpen(false);
@@ -1071,6 +1146,7 @@ function FuturesTradesInner() {
               {orderValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT
             </span>
           </div>
+          <FeeRiskBanner market="futures" />
         </div>
 
         <div className="grid grid-cols-2 gap-2 mt-2">
@@ -1230,6 +1306,8 @@ function FuturesTradesInner() {
               priceRange={{ min: feed.low24h, max: feed.high24h }}
               lastPrice={lastTradedPrice}
               onLastPriceChange={setChartLastPrice}
+              pricePrecision={feed.precision.pricePrecision}
+              tickSize={feed.precision.tickSize}
               insightTabs
               recentTrades={recentTrades}
             />
@@ -1324,7 +1402,73 @@ function FuturesTradesInner() {
 
               {leverageControl}
             </div>
-            <MdMoreVert className="text-white/50 hover:text-white cursor-pointer" />
+            <Popover
+              opened={moreMenuOpen}
+              onChange={setMoreMenuOpen}
+              position="bottom-end"
+              width={230}
+              classNames={{ dropdown: '!bg-[#181a20] !border-white/[0.08] !p-2' }}
+            >
+              <PopoverTarget>
+                <button
+                  type="button"
+                  aria-label="Futures preferences & specs"
+                  onClick={() => setMoreMenuOpen((v) => !v)}
+                  className="rounded p-1 text-white/50 hover:bg-white/5 hover:text-white transition-colors"
+                >
+                  <MdMoreVert size={16} />
+                </button>
+              </PopoverTarget>
+              <PopoverDropdown>
+                <div className="flex flex-col gap-1.5 text-xs">
+                  <div className="px-2 py-1 text-[11px] font-semibold text-white/40">
+                    Position Mode
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 px-1">
+                    {(['one_way', 'hedge'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        disabled={updatingPositionMode}
+                        onClick={() => {
+                          if (positionMode !== m) handleSetPositionMode(m);
+                          setMoreMenuOpen(false);
+                        }}
+                        className={clsx(
+                          'rounded px-2 py-1.5 text-[11px] font-semibold transition-colors',
+                          positionMode === m
+                            ? 'bg-primary/20 text-primary'
+                            : 'bg-white/[0.04] text-white/60 hover:text-white'
+                        )}
+                      >
+                        {m === 'one_way' ? 'One-Way' : 'Hedge'}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="my-1 border-t border-white/[0.06]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      openFuturesRiskSpecsModal(selectedPair);
+                    }}
+                    className="rounded px-2 py-1.5 text-left text-white/80 hover:bg-white/5 transition-colors"
+                  >
+                    Risk Limits, Insurance & ADL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      openUnifiedAccountModal();
+                    }}
+                    className="rounded px-2 py-1.5 text-left text-white/80 hover:bg-white/5 transition-colors"
+                  >
+                    Unified Collateral Account
+                  </button>
+                </div>
+              </PopoverDropdown>
+            </Popover>
           </div>
 
           <Tabs
@@ -1389,6 +1533,9 @@ function FuturesTradesInner() {
                 priceRange={{ min: feed.low24h, max: feed.high24h }}
                 lastPrice={lastTradedPrice}
                 onLastPriceChange={setChartLastPrice}
+                pricePrecision={feed.precision.pricePrecision}
+                tickSize={feed.precision.tickSize}
+                recentTrades={recentTrades}
               />
             </div>
 

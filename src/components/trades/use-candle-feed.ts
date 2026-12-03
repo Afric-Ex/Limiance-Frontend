@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { tradingKeys, tradingService } from "@/src/services/trading";
 import { wsClient } from "@/src/lib/websocket-client";
@@ -12,9 +12,16 @@ const pairKey = (v: string) => String(v ?? "").replace(/[/\\\-_:\s]/g, "").toUpp
 
 const canonicalPair = (value: string) => {
   const raw = String(value ?? "").trim().toUpperCase();
-  const parts = raw.split(/[\/\-_:\s]+/).filter(Boolean);
+  const parts = raw.split(/[/\-_:\s]+/).filter(Boolean);
   return parts.length === 2 ? `${parts[0]}/${parts[1]}` : raw;
 };
+
+import {
+  canonicalCandleInterval,
+  intervalDurationMs,
+} from "./candle-intervals";
+
+export { canonicalCandleInterval, intervalDurationMs };
 
 // Backend WS candle stream request types per market.
 const MARKET_CANDLE_REQUEST: Partial<Record<ChartMarket, string>> = {
@@ -23,10 +30,6 @@ const MARKET_CANDLE_REQUEST: Partial<Record<ChartMarket, string>> = {
   futures: "get_futures_candles",
 };
 
-// The pair string each market's WS candle stream expects to receive:
-//   spot    → "BTC/USDT"
-//   margin  → "BTC/USDT"
-//   futures → "BTC/USDT"
 const MARKET_WS_PAIR: Record<ChartMarket, (symbol: string) => string> = {
   spot: (s) => canonicalPair(s),
   margin: (s) => canonicalPair(s),
@@ -67,8 +70,6 @@ function toLiveCandle(c: any): LiveCandle | null {
 }
 
 // ── Backend kline normalisation ──────────────────────────────────────────────
-// Accepts response envelopes of {Data:[...]}, {data:[...]}, {result:[...]} or raw arrays,
-// and candles as either objects ({t,o,c,h,l,v} / {time,open,high,low,close,volume}) or Binance-style arrays.
 const SLICE_VARIANTS = ["Data", "data", "result", "payload", "kline", "candle", "klines", "candles"] as const;
 
 function looksLikeCandleArray(value: unknown): value is unknown[] {
@@ -106,7 +107,7 @@ function normalizeKlines(raw: any): KlineCandle[] {
     .map((c: any): KlineCandle | null => {
       if (Array.isArray(c)) {
         const [time, open, high, low, close, volume] = c;
-        if (typeof open === "string" && open.includes(":")) return null; // header row guard
+        if (typeof open === "string" && open.includes(":")) return null;
         if (!Number.isFinite(Number(open))) return null;
         return {
           time: Number(time ?? 0) * (Number(time) < 1e12 ? 1000 : 1),
@@ -172,42 +173,42 @@ export interface CandleFeed {
 }
 
 /**
- * REST history for the klines plus the incremental WS candle stream, merged.
- * Shared by every chart engine so a visual A/B compares rendering only.
+ * REST history for klines + incremental WS candle stream + live intra-bar trade tick overlay.
  */
-export function useCandleFeed(symbol: string, interval: string, market: ChartMarket): CandleFeed {
+export function useCandleFeed(
+  symbol: string,
+  interval: string,
+  market: ChartMarket,
+  recentTrades?: readonly Record<string, unknown>[]
+): CandleFeed {
+  const apiInterval = canonicalCandleInterval(interval);
   const candleRequest = MARKET_CANDLE_REQUEST[market];
 
   const [wsReady, setWsReady] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
   const [restFallback, setRestFallback] = useState(false);
+  const prevConnectedRef = useRef(false);
 
   const {
     data: historyCandles,
     isLoading,
     isError,
     isFetched: historyFetched,
+    refetch,
   } = useQuery({
-    queryKey: tradingKeys.klineData(symbol, interval, market),
-    queryFn: () => tradingService.klineData({ symbol, interval, limit: 1000, market }),
+    queryKey: tradingKeys.klineData(symbol, apiInterval, market),
+    queryFn: () => tradingService.klineData({ symbol, interval: apiInterval, limit: 1000, market }),
     select: (res) => normalizeKlines(res),
     staleTime: 60_000,
     retry: 1,
     throwOnError: false,
-    // History must always come from REST: the WS candle stream only carries
-    // live updates. Gating this on the socket used to leave charts with just
-    // the current candle whenever the stream connected before/while the
-    // history request was in flight.
   });
 
-  // liveCandles only tracks the incremental WS updates; history is merged in
-  // at render time so it always appears regardless of arrival order.
   const [liveCandles, setLiveCandles] = useState<KlineCandle[] | null>(null);
   const [prependedCandles, setPrependedCandles] = useState<KlineCandle[]>([]);
   const [hasMoreHistory, setHasMoreHistory] = useState(true);
   const [isLoadingMoreHistory, setIsLoadingMoreHistory] = useState(false);
 
-  // Reset the live buffer and prepended historical bars whenever the pair, interval, or market changes
   useEffect(() => {
     setLiveCandles(null);
     setPrependedCandles([]);
@@ -215,17 +216,19 @@ export function useCandleFeed(symbol: string, interval: string, market: ChartMar
     setIsLoadingMoreHistory(false);
     setWsReady(false);
     setRestFallback(false);
-  }, [symbol, interval, market]);
+  }, [symbol, apiInterval, market]);
 
-  // Track whether the shared socket is up. Only while this chart is mounted —
-  // the status listener used to be permanent, so a closed chart still held the
-  // connection open.
-  useEffect(() => wsClient.onStatusChange(setWsConnected), []);
+  // Silent REST backfill on WebSocket reconnect (false -> true) to close missed bar gaps.
+  useEffect(() => {
+    return wsClient.onStatusChange((connected) => {
+      setWsConnected(connected);
+      if (connected && !prevConnectedRef.current) {
+        void refetch();
+      }
+      prevConnectedRef.current = connected;
+    });
+  }, [refetch]);
 
-  // Fall back to HTTP whenever the socket is not connected, and while it is
-  // connected wait briefly for the candle stream; if it never answers, use
-  // HTTP so the chart still has history. Markets with no candle WS stream
-  // (futures) always go through REST.
   useEffect(() => {
     if (!candleRequest) {
       setRestFallback(true);
@@ -236,7 +239,6 @@ export function useCandleFeed(symbol: string, interval: string, market: ChartMar
       return;
     }
     if (!wsConnected) {
-      // Not connected yet is not the same as failed: give the socket a moment first.
       const graceTimer = setTimeout(() => setRestFallback(true), 4000);
       return () => clearTimeout(graceTimer);
     }
@@ -250,17 +252,17 @@ export function useCandleFeed(symbol: string, interval: string, market: ChartMar
 
   useEffect(() => {
     if (!candleRequest) return;
-    const payload = { type: candleRequest, data: { pair: wsPair, interval } };
-    const unsubscribe = wsClient.subscribe("candle", payload, (data) => {
+    const payload = { type: candleRequest, data: { pair: wsPair, interval: apiInterval } };
+    const unsubCandle = wsClient.subscribe("candle", payload, (data) => {
       const rawCandles = extractLiveCandles(data);
       const incoming = rawCandles.map(toLiveCandle).filter((c): c is LiveCandle => c !== null);
       if (incoming.length === 0) return;
-      // Candles tagged with a different pair/interval belong to another subscription.
-      const matched = incoming.filter(
-        (c) =>
-          (!c.symbol || pairKey(c.symbol) === requestedPairKey) &&
-          (!c.interval || String(c.interval).toLowerCase() === interval.toLowerCase())
-      );
+      // Case-sensitive compare for "1M" vs "1m" so monthly bars never collide with 1-minute bars.
+      const matched = incoming.filter((c) => {
+        if (c.symbol && pairKey(c.symbol) !== requestedPairKey) return false;
+        if (!c.interval) return true;
+        return canonicalCandleInterval(c.interval) === apiInterval;
+      });
       if (matched.length === 0) return;
       setWsReady(true);
       setRestFallback(false);
@@ -275,8 +277,17 @@ export function useCandleFeed(symbol: string, interval: string, market: ChartMar
         return next.sort((a, b) => a.time - b.time);
       });
     });
-    return unsubscribe;
-  }, [candleRequest, wsPair, interval, symbol, requestedPairKey]);
+
+    const unsubErr = wsClient.subscribe("spot_candles_error", null, () => {
+      setRestFallback(true);
+      void refetch();
+    });
+
+    return () => {
+      unsubCandle();
+      unsubErr();
+    };
+  }, [candleRequest, wsPair, apiInterval, symbol, requestedPairKey, refetch]);
 
   const combinedHistory = useMemo(() => {
     const base = historyCandles ?? [];
@@ -303,7 +314,7 @@ export function useCandleFeed(symbol: string, interval: string, market: ChartMar
       const endTime = Math.floor(oldestTime - 1);
       const res = await tradingService.klineData({
         symbol,
-        interval,
+        interval: apiInterval,
         limit: 500,
         endTime,
         market,
@@ -329,27 +340,63 @@ export function useCandleFeed(symbol: string, interval: string, market: ChartMar
     } finally {
       setIsLoadingMoreHistory(false);
     }
-  }, [hasMoreHistory, isLoadingMoreHistory, isLoading, combinedHistory, symbol, interval, market]);
+  }, [hasMoreHistory, isLoadingMoreHistory, isLoading, combinedHistory, symbol, apiInterval, market]);
 
   const candles = useMemo(() => {
     const base = combinedHistory;
-    if (!liveCandles || liveCandles.length === 0) return base;
-    if (base.length === 0) return liveCandles;
-
-    // Fast-path: if liveCandles only contains recent bars at or after base's last candle
-    const lastBaseTime = base[base.length - 1].time;
-    const firstLiveTime = liveCandles[0].time;
-
-    if (firstLiveTime >= lastBaseTime) {
-      // Overwrite/extend the end of base without full Map rehashing
-      const sliceEnd = firstLiveTime === lastBaseTime ? base.length - 1 : base.length;
-      return [...base.slice(0, sliceEnd), ...liveCandles];
+    let merged: KlineCandle[];
+    if (!liveCandles || liveCandles.length === 0) {
+      merged = base;
+    } else if (base.length === 0) {
+      merged = liveCandles;
+    } else {
+      const lastBaseTime = base[base.length - 1].time;
+      const firstLiveTime = liveCandles[0].time;
+      if (firstLiveTime >= lastBaseTime) {
+        const sliceEnd = firstLiveTime === lastBaseTime ? base.length - 1 : base.length;
+        merged = [...base.slice(0, sliceEnd), ...liveCandles];
+      } else {
+        const byTime = new Map(base.map((c) => [c.time, c]));
+        for (const c of liveCandles) byTime.set(c.time, c);
+        merged = [...byTime.values()].sort((a, b) => a.time - b.time);
+      }
     }
 
-    const byTime = new Map(base.map((c) => [c.time, c]));
-    for (const c of liveCandles) byTime.set(c.time, c);
-    return [...byTime.values()].sort((a, b) => a.time - b.time);
-  }, [combinedHistory, liveCandles]);
+    // Sub-second intra-bar continuity: project the latest matching trade price onto the active bar
+    if (merged.length > 0 && recentTrades && recentTrades.length > 0) {
+      const latestTrade = recentTrades[0];
+      const tickPrice = Number(latestTrade?.price ?? 0);
+      const rawTradeTs = Number(
+        latestTrade?.time ??
+          latestTrade?.ts ??
+          latestTrade?.timestamp ??
+          (typeof latestTrade?.createdAt === "string"
+            ? Date.parse(latestTrade.createdAt)
+            : latestTrade?.createdAt) ??
+          0
+      );
+      const tradeMs = rawTradeTs > 0 && rawTradeTs < 1e12 ? rawTradeTs * 1000 : rawTradeTs;
+      const lastBar = merged[merged.length - 1];
+      const bucketMs = intervalDurationMs(apiInterval);
+      if (
+        Number.isFinite(tickPrice) &&
+        tickPrice > 0 &&
+        Number.isFinite(tradeMs) &&
+        tradeMs >= lastBar.time &&
+        tradeMs < lastBar.time + bucketMs
+      ) {
+        const updatedLast: KlineCandle = {
+          ...lastBar,
+          close: tickPrice,
+          high: Math.max(lastBar.high, tickPrice),
+          low: Math.min(lastBar.low, tickPrice),
+        };
+        return [...merged.slice(0, -1), updatedLast];
+      }
+    }
+
+    return merged;
+  }, [combinedHistory, liveCandles, recentTrades, apiInterval]);
 
   return {
     candles,
