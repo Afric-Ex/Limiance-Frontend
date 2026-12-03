@@ -1056,8 +1056,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   };
 
   // Conditional order: a buy/sell that only activates once price crosses the
-  // trigger, then executes as a market or limit order. Uses the stop order
-  // endpoints/frames for both spot and margin.
+  // trigger, then executes as a market or limit order. Stop orders use the
+  // REST endpoints because their trigger field names differ by market.
   const placeConditional = async (side: "buy" | "sell") => {
     const isBuy = side === "buy";
     const trigger = parseNum(isBuy ? buyTpslTrigger : sellTpslTrigger);
@@ -1087,23 +1087,24 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     try {
       const res =
         mode === "spot"
-          ? await placeSpotOrderWs({
-              symbol,
+          ? await tradingService.placeStopOrder({
               side,
-              type: "stop",
-              quantity: amount,
-              price: execPrice,
-              stopPrice: trigger,
-            })
-          : await placeMarginOrderWs({
               base,
               quote,
+              type: isBuy ? "buy_stop" : "sell_stop",
+              stopPrice: trigger,
+              quantity: amount,
+              stopOrderType: tpslExecType,
+              ...(tpslExecType === "limit" ? { price: limitPrice } : {}),
+            })
+          : await tradingService.placeMarginStopOrder({
               side,
               type: isBuy ? "buy_stop" : "sell_stop",
-              quantity: amount,
-              price: execPrice,
+              base,
+              quote,
               stopPrice: trigger,
-              leverage,
+              quantity: amount,
+              ...(tpslExecType === "limit" ? { limitPrice } : {}),
             });
       successNotification(t("success"));
       applyOrderPlaced(queryClient, res, {
