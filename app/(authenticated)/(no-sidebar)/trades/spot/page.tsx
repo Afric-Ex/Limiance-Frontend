@@ -430,6 +430,8 @@ function SpotTrades() {
               priceRange={{ min: feed.low24h, max: feed.high24h }}
               lastPrice={lastTradedPrice}
               onLastPriceChange={setChartLastPrice}
+              pricePrecision={feed.precision.pricePrecision}
+              tickSize={feed.precision.tickSize}
               insightTabs
               recentTrades={recentTrades}
             />
@@ -482,8 +484,14 @@ function SpotTrades() {
             onChange={(v) => {
               const m = (v ?? "spot") as TradeMode;
               setTradeMode(m);
-              if (m === "spot") setLeverage(1);
-              else if (m === "cross" && leverage > 10) setLeverage(10);
+              if (m === "spot") {
+                setLeverage(1);
+                return;
+              }
+              const nextLev = m === "cross" && leverage > 10 ? 10 : Math.max(1, leverage);
+              if (nextLev !== leverage) setLeverage(nextLev);
+              void tradingService.setMarginMode(m).catch(() => {});
+              void tradingService.setMarginLeverage(nextLev).catch(() => {});
             }}
           >
             <div className="px-4 pt-3 text-base font-bold text-white">Trade</div>
@@ -503,6 +511,7 @@ function SpotTrades() {
                 sideToggle
                 leverage={leverage}
                 onLeverageChange={setLeverage}
+                onLeverageChangeEnd={(val) => { void tradingService.setMarginLeverage(val).catch(() => {}); }}
                 marketPrice={effectiveMarketPrice}
                 clickedPrice={clickedPrice}
                 marketPrecision={feed.precision}
@@ -517,6 +526,7 @@ function SpotTrades() {
                 sideToggle
                 leverage={leverage}
                 onLeverageChange={setLeverage}
+                onLeverageChangeEnd={(val) => { void tradingService.setMarginLeverage(val).catch(() => {}); }}
                 marketPrice={effectiveMarketPrice}
                 clickedPrice={clickedPrice}
                 marketPrecision={feed.precision}
@@ -571,6 +581,9 @@ function SpotTrades() {
                 priceRange={{ min: feed.low24h, max: feed.high24h }}
                 lastPrice={lastTradedPrice}
                 onLastPriceChange={setChartLastPrice}
+                pricePrecision={feed.precision.pricePrecision}
+                tickSize={feed.precision.tickSize}
+                recentTrades={recentTrades}
               />
             </div>
             

@@ -21,9 +21,17 @@ export const CapitalFlow = () => {
   const t = useTranslations("Orders");
   const [filter, setFilter] = useState("Capital Flow");
 
+  const [coinSearch, setCoinSearch] = useState("");
+  const flowType = filter === "Transfer" ? "transfer" : "all";
+
   const { data: records, isLoading } = useQuery({
-    queryKey: tradingKeys.marginBorrowHistory,
-    queryFn: () => tradingService.marginBorrowHistory(),
+    queryKey: tradingKeys.marginCapitalFlow(flowType, coinSearch),
+    queryFn: () =>
+      tradingService.marginCapitalFlow({
+        type: flowType,
+        coin: coinSearch.trim() || undefined,
+        limit: 50,
+      }),
     select: (res) => res?.data ?? [],
   });
 
@@ -50,11 +58,16 @@ export const CapitalFlow = () => {
           <TextInput
             classNames={searchInputClass}
             placeholder={t("searchCoin")}
+            value={coinSearch}
+            onChange={(e) => setCoinSearch(e.currentTarget.value)}
             leftSection={<Search width={16} height={16} fill="white" className="opacity-40" />}
           />
           <button
             className="text-sm font-semibold text-white/40 hover:text-white transition-colors cursor-pointer px-2"
-            onClick={() => setFilter("Capital Flow")}
+            onClick={() => {
+              setFilter("Capital Flow");
+              setCoinSearch("");
+            }}
           >
             {t("reset")}
           </button>

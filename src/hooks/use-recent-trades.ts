@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { wsClient } from "@/src/lib/websocket-client";
+import { tradingService } from "@/src/services/trading";
 import { filterRecentTradesByPair } from "@/src/lib/recent-trades";
 import type { OrderBookMarket } from "@/src/hooks/use-order-book";
 
@@ -9,6 +10,28 @@ export type RecentTrade = Record<string, unknown>;
 
 const normalizePair = (pair: string) =>
   pair.replace(/[/\\\-_\s]/g, "").toUpperCase();
+
+const WS_RECENT_TRADES_EVENT: Record<OrderBookMarket, string> = {
+  spot: "get_spot_recent_trades",
+  margin: "get_margin_recent_trades",
+  futures: "get_futures_recent_trades",
+};
+
+function dedupeTrades(trades: RecentTrade[]): RecentTrade[] {
+  const seen = new Set<string>();
+  return trades
+    .filter((trade) => {
+      const record = trade as Record<string, unknown>;
+      const id = record.id ?? record.tradeId ?? record.trade_id;
+      const key = id == null
+        ? `${record.timestamp ?? record.time ?? record.createdAt ?? ""}:${record.price ?? ""}:${record.quantity ?? record.qty ?? ""}:${record.side ?? record.direction ?? ""}`
+        : String(id);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 100);
+}
 
 function readTrades(payload: any): RecentTrade[] {
   const values =
@@ -41,73 +64,74 @@ export function useRecentTrades(pair: string, market: OrderBookMarket) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+    let receivedWsSnapshot = false;
     setTrades([]);
     setIsLoading(true);
 
     const symbol = normalizePair(pair);
+    const slashParts = String(pair ?? "").trim().toUpperCase().split(/[/\-_:\s]+/).filter(Boolean);
+    const slashedPair = slashParts.length === 2 ? `${slashParts[0]}/${slashParts[1]}` : pair;
     const request = {
-      type: "get_recent_trades",
-      data: { pair, symbol, market },
+      type: WS_RECENT_TRADES_EVENT[market] ?? "get_recent_trades",
+      data: { pair: slashedPair, symbol, market, limit: "100" },
     };
 
-    // The request is sent once on the primary response topic. The other topics
-    // are aliases documented in WEBSOCKET_MESSAGES.md §6.4/§11: the snapshot
-    // arrives on `recent_trades` and each live fill on `trade` (older backends
-    // answer on `trades`). Passing `null` for them avoids re-sending the
-    // request frame once per alias.
+    const loadRestFallback = async () => {
+      try {
+        const res =
+          market === "futures"
+            ? await tradingService.futuresRecentTrades({ symbol: slashedPair, limit: 100 })
+            : market === "margin"
+              ? await tradingService.marginRecentTrades({ symbol: slashedPair, limit: 100 })
+              : await tradingService.spotRecentTrades({ symbol: slashedPair, limit: 100 });
+        if (!active || receivedWsSnapshot) return;
+        const updates = filterRecentTradesByPair(readTrades(res), pair);
+        if (updates.length > 0) {
+          setTrades((current) => dedupeTrades([...updates, ...current]));
+        }
+      } catch {
+        // Silent fallback — WS or empty state handles display
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+
+    const mergeIncoming = (payload: any, markSnapshot: boolean) => {
+      const updates = filterRecentTradesByPair(readTrades(payload), pair);
+      if (markSnapshot && Array.isArray(updates) && updates.length > 0) {
+        receivedWsSnapshot = true;
+      }
+      if (updates.length === 0) {
+        if (markSnapshot) setIsLoading(false);
+        return;
+      }
+      setTrades((current) => {
+        const combined =
+          updates.length === 1 && current.length > 0
+            ? [...updates, ...current]
+            : markSnapshot && updates.length > 1
+              ? updates
+              : [...updates, ...current];
+        return dedupeTrades(combined);
+      });
+      setIsLoading(false);
+    };
+
+    void loadRestFallback();
+
     const primaryUnsubscribe = wsClient.subscribe(
       "recent_trades",
       request,
-      (payload) => {
-        const updates = filterRecentTradesByPair(readTrades(payload), pair);
-        setTrades((current) => {
-          const combined =
-            updates.length === 1 && current.length > 0
-              ? [...updates, ...current]
-              : updates;
-          const seen = new Set<string>();
-          return combined
-            .filter((trade) => {
-              const record = trade as Record<string, unknown>;
-              const id = record.id ?? record.tradeId ?? record.trade_id;
-              const key = id == null
-                ? `${record.timestamp ?? record.time ?? record.createdAt ?? ""}:${record.price ?? ""}:${record.quantity ?? record.qty ?? ""}:${record.side ?? record.direction ?? ""}`
-                : String(id);
-              if (seen.has(key)) return false;
-              seen.add(key);
-              return true;
-            })
-            .slice(0, 100);
-        });
-        setIsLoading(false);
-      }
+      (payload) => mergeIncoming(payload, true)
     );
 
     const aliasUnsubscribes = ["trade", "trades"].map((topic) =>
-      wsClient.subscribe(topic, null, (payload) => {
-        const updates = filterRecentTradesByPair(readTrades(payload), pair);
-        if (updates.length === 0) return;
-        setTrades((current) => {
-          const combined = [...updates, ...current];
-          const seen = new Set<string>();
-          return combined
-            .filter((trade) => {
-              const record = trade as Record<string, unknown>;
-              const id = record.id ?? record.tradeId ?? record.trade_id;
-              const key = id == null
-                ? `${record.timestamp ?? record.time ?? record.createdAt ?? ""}:${record.price ?? ""}:${record.quantity ?? record.qty ?? ""}:${record.side ?? record.direction ?? ""}`
-                : String(id);
-              if (seen.has(key)) return false;
-              seen.add(key);
-              return true;
-            })
-            .slice(0, 100);
-        });
-        setIsLoading(false);
-      })
+      wsClient.subscribe(topic, null, (payload) => mergeIncoming(payload, false))
     );
 
     return () => {
+      active = false;
       primaryUnsubscribe();
       aliasUnsubscribes.forEach((unsubscribe) => unsubscribe());
     };

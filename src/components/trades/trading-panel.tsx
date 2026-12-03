@@ -13,8 +13,6 @@ import { parseDate } from "@/src/lib/parse-date";
 import {
   cancelSpotOrderWs,
   closeFuturesPositionWs,
-  getMarginTradesWs,
-  getSpotTradesWs,
   getOpenOrdersWs,
   getSpotOpenOrdersWs,
   getMarginOpenOrdersWs,
@@ -63,6 +61,13 @@ import { modals } from "@mantine/modals";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
 import { MarginBorrowRepayModal } from "@/src/components/trades/margin-borrow-repay-modal";
 import { MarginTransferModal } from "@/src/components/trades/margin-transfer-modal";
+import {
+  openOrderDetailModal,
+  openTradingPerformanceModal,
+  openUnifiedAccountModal,
+  openFuturesRiskSpecsModal,
+} from "@/src/components/trades/fee-risk-banner";
+import { botKeys, botService } from "@/src/services/bot";
 import { ResponsiveFilters } from "@/src/components/shared/responsive-filters";
 import clsx from "clsx";
 import { MdMoreVert, MdCalculate, MdInfo, MdContentCopy, MdEdit } from "react-icons/md";
@@ -221,6 +226,52 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
     retry: false,
   });
 
+  // Spot OCO orders & Margin Conditional / TP-SL orders for the OCO / Conditional sub-tabs
+  const { data: spotOcoOrders = [] } = useQuery({
+    queryKey: tradingKeys.spotOcos("open"),
+    queryFn: () => tradingService.fetchSpotOCOs({ status: "open" }),
+    select: (res: unknown) =>
+      readList<Record<string, any>>(res).map((o) => ({
+        ...o,
+        id: String(o.id ?? o.oco_id ?? o.orderId ?? ""),
+        pair: o.pair ?? o.symbol ?? (o.base && o.quote ? `${o.base}/${o.quote}` : ""),
+        market_type: "spot",
+        orderType: "oco",
+        takeProfit: o.takeProfit ?? o.take_profit ?? o.tp_trigger_price,
+        stopLoss: o.stopLoss ?? o.stop_loss ?? o.sl_trigger_price,
+        _source: "spot_oco",
+      })),
+    enabled:
+      activeMainTab === "open_orders" &&
+      (selectedMarket === "spot" || selectedMarket === "all") &&
+      (activeOrderTypeTab === "oco" || activeOrderTypeTab === "conditional" || activeOrderTypeTab === "tpsl"),
+    retry: false,
+    throwOnError: false,
+  });
+
+  const { data: marginConditionals = [] } = useQuery({
+    queryKey: tradingKeys.marginConditionalOrders,
+    queryFn: () => tradingService.marginConditionalOrders(),
+    select: (res: unknown) =>
+      readList<Record<string, any>>(res).map((c) => ({
+        ...c,
+        id: String(c.id ?? c.order_id ?? c.orderId ?? ""),
+        pair: c.symbol ?? c.pair ?? "",
+        side: c.order_side ?? c.side ?? "",
+        price: c.limit_price ?? c.trigger_price ?? c.price ?? 0,
+        quantity: c.quantity ?? 0,
+        market_type: "margin",
+        orderType: c.order_type ?? c.type ?? "conditional",
+        _source: "margin_conditional",
+      })),
+    enabled:
+      activeMainTab === "open_orders" &&
+      (selectedMarket === "margin" || selectedMarket === "all") &&
+      (activeOrderTypeTab === "conditional" || activeOrderTypeTab === "tpsl" || activeOrderTypeTab === "oco"),
+    retry: false,
+    throwOnError: false,
+  });
+
   // Order History: unified endpoint returns all markets or just this market based on the filter.
   const historyMarketType = selectedMarket;
   const historyDateWindow = useMemo(() => {
@@ -239,24 +290,48 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
   const allHistoryRows = useMemo(() => buildOrderHistoryRows(historyPages), [historyPages]);
   const historyTotalPages = historyPages[0]?.totalPages ?? 1;
 
-  // Trade History — WS fills first (§3.16 / §4.12) with the REST unified
-  // endpoint as fallback. Futures has no documented fills stream.
-  const { data: tradeHistory = [], isLoading: tradeHistoryLoading } = useQuery({
-    queryKey: tradingKeys.tradeHistory(market),
-    queryFn: async () => {
-      if (market === "spot" || market === "margin") {
-        try {
-          const wsRequest = market === "spot" ? getSpotTradesWs : getMarginTradesWs;
-          return await wsRequest({ page: 1, limit: 50 });
-        } catch {
-          // fall through to REST
-        }
-      }
-      return tradingService.tradeHistory(market);
-    },
+  // Trade History — query durable unified executions (`GET /trading/history`)
+  // plus Futures executions (`GET /trading/futures/executions`) when on futures.
+  const tradeHistoryMarketFilter: TradingMarketFilter = tradeHistoryAllMarkets ? "all" : market;
+  const { data: baseTradeHistory = [], isLoading: tradeHistoryLoading } = useQuery({
+    queryKey: tradingKeys.tradeHistory(tradeHistoryMarketFilter as TradingMarket),
+    queryFn: () => tradingService.tradeHistory(tradeHistoryMarketFilter),
     select: (res: unknown) => readList<Record<string, unknown>>(res),
     enabled: activeMainTab === "trade_history",
     retry: false,
+  });
+  const { data: futuresExecRows = [] } = useQuery({
+    queryKey: tradingKeys.futuresExecutions(tradeHistoryAllMarkets ? undefined : selectedPair),
+    queryFn: () =>
+      tradingService.futuresExecutions({
+        ...(tradeHistoryAllMarkets ? {} : { symbol: selectedPair }),
+        limit: 100,
+      }),
+    select: (res: unknown) =>
+      readList<Record<string, unknown>>(res).map((r) => ({ ...r, market: r.market ?? "futures" })),
+    enabled: activeMainTab === "trade_history" && (market === "futures" || tradeHistoryAllMarkets),
+    retry: false,
+    throwOnError: false,
+  });
+  const tradeHistory = useMemo(() => {
+    const merged = [...baseTradeHistory];
+    const seen = new Set(merged.map((t: any) => String(t.id ?? t.tradeId ?? t.execId ?? "")).filter(Boolean));
+    for (const row of futuresExecRows) {
+      const id = String((row as any).id ?? (row as any).execId ?? (row as any).tradeId ?? "");
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      merged.push(row);
+    }
+    return merged;
+  }, [baseTradeHistory, futuresExecRows]);
+
+  const botListMarket = market === "futures" ? "futures" : "spot";
+  const { data: activeToolsCount = 0 } = useQuery({
+    queryKey: botKeys.activeBots(botListMarket),
+    queryFn: () => botService.getActiveBots(botListMarket),
+    select: (res: unknown) => readList(res).length,
+    retry: false,
+    throwOnError: false,
   });
 
   const selectMainTab = (tab: MainTab) => {
@@ -301,8 +376,11 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
   const { coins: portfolioResponse } = usePortfolioWs({ coins: true });
 
   const { mutate: closeOrder, isPending: closeOrderPending } = useMutation({
-    mutationFn: (param: string | { id: string; market?: string }) => {
+    mutationFn: (param: string | { id: string; market?: string; source?: string }) => {
       const orderId = typeof param === "string" ? param : param.id;
+      const source = typeof param === "object" ? param.source : undefined;
+      if (source === "spot_oco") return tradingService.cancelSpotOCO(orderId);
+      if (source === "margin_conditional") return tradingService.cancelMarginConditionalOrder(orderId);
       const orderMarket = (typeof param === "object" && param.market ? param.market : market).toLowerCase();
       if (orderMarket === "futures") return tradingService.cancelFuturesOrder(orderId);
       if (orderMarket === "margin") return tradingService.closeMarginOrder(orderId);
@@ -312,6 +390,8 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
       successNotification(t("orderCancelled"));
       const orderId = typeof param === "string" ? param : param.id;
       removeOpenOrder(queryClient, orderId);
+      queryClient.invalidateQueries({ queryKey: tradingKeys.spotOcos("open") });
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginConditionalOrders });
       queryClient.invalidateQueries({ queryKey: [ORDER_HISTORY_QUERY_KEY] });
       refreshBalances();
     },
@@ -427,9 +507,37 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
     onError: (e) => errorMessageHandler(e),
   });
 
+  const { mutate: toggleAutoAddMargin } = useMutation({
+    mutationFn: (data: { positionId?: string; symbol?: string; enabled: boolean }) =>
+      tradingService.setFuturesAutoAddMargin(data),
+    onSuccess: (_res, vars) => {
+      successNotification(`Auto-add margin ${vars.enabled ? "enabled" : "disabled"}`);
+      refreshPositions();
+    },
+    onError: (e) => errorMessageHandler(e),
+  });
+
+  const { mutate: addManualMargin } = useMutation({
+    mutationFn: (data: { positionId: string; amount: string }) =>
+      tradingService.addFuturesManualMargin(data),
+    onSuccess: () => {
+      successNotification("Margin added to position");
+      refreshPositions();
+      refreshBalances();
+    },
+    onError: (e) => errorMessageHandler(e),
+  });
+
   const filteredOrders = useMemo(() => {
-    if (!openOrders) return [];
-    let filtered = [...openOrders];
+    const base = [...(openOrders ?? [])];
+    const seen = new Set(base.map((o: any) => String(o.id ?? "")).filter(Boolean));
+    for (const extra of [...spotOcoOrders, ...marginConditionals]) {
+      const id = String((extra as any).id ?? "");
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      base.push(extra);
+    }
+    let filtered = base;
 
     if (selectedMarket !== "all") {
       filtered = filtered.filter((order: any) => {
@@ -454,7 +562,7 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
     }
 
     return filtered;
-  }, [openOrders, selectedMarket, hideOtherPairs, selectedPair, selectedInstrument]);
+  }, [openOrders, spotOcoOrders, marginConditionals, selectedMarket, hideOtherPairs, selectedPair, selectedInstrument]);
 
   const openOrderCount = filteredOrders?.length ?? 0;
   const filteredPositions = useMemo(() => {
@@ -531,6 +639,25 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
     });
   };
 
+  const openAddMarginConditional = () => {
+    modals.open({
+      ...DEFAULT_MODAL_SETTINGS,
+      size: "sm",
+      centered: true,
+      styles: MARGIN_TOOL_MODAL_STYLES,
+      title: <span className="text-sm font-bold text-white">Place Margin TP / SL</span>,
+      children: (
+        <MarginTpSlQuickForm
+          pair={selectedPair}
+          onDone={() => {
+            queryClient.invalidateQueries({ queryKey: tradingKeys.marginConditionalOrders });
+            modals.closeAll();
+          }}
+        />
+      ),
+    });
+  };
+
   return (
     <div className={clsx("flex flex-col bg-[#181a20] rounded overflow-hidden", className)}>
       {/* Margin Trading Info Bar */}
@@ -582,7 +709,7 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
             </Tab>
           )}
           <Tab active={activeMainTab === "tools"} onClick={() => selectMainTab("tools")}>
-            {t("toolsTab")} <span className="text-white/40">(0)</span>
+            {t("toolsTab")} <span className="text-white/40">({activeToolsCount})</span>
           </Tab>
           <Tab active={activeMainTab === "pnl"} onClick={() => selectMainTab("pnl")}>
             {t("pnlTab")}
@@ -597,7 +724,7 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
             <SubTab active={activeOrderTypeTab === "limit_market"} onClick={() => setActiveOrderTypeTab("limit_market")}>
               {t("limitMarketOrders")}
             </SubTab>
-            <SubTab active={activeOrderTypeTab === "conditional"} onClick={() => setActiveOrderTypeTab("conditional")} disabled>
+            <SubTab active={activeOrderTypeTab === "conditional"} onClick={() => setActiveOrderTypeTab("conditional")}>
               {t("conditional")}
             </SubTab>
             <SubTab active={activeOrderTypeTab === "tpsl"} onClick={() => setActiveOrderTypeTab("tpsl")}>
@@ -637,6 +764,17 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
             ) : (
               <OpenOrdersShare orders={filteredOrders} />
             )}
+            {market === "margin" &&
+              activeMainTab === "open_orders" &&
+              (activeOrderTypeTab === "conditional" || activeOrderTypeTab === "tpsl") && (
+                <button
+                  type="button"
+                  onClick={openAddMarginConditional}
+                  className="rounded border border-primary/40 bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 transition-colors"
+                >
+                  + TP/SL
+                </button>
+              )}
           </div>
         </div>
       )}
@@ -742,7 +880,7 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
             <button
               type="button"
               className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 transition-colors font-semibold shrink-0"
-              onClick={() => {/* Trading Performance modal - stub */}}
+              onClick={() => openTradingPerformanceModal(market)}
             >
               {t("tradingPerformance")} <MdInfo size={13} className="opacity-60" />
             </button>
@@ -771,7 +909,21 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
 
       {/* Content Area */}
       <div className="flex-1 overflow-auto min-h-0">
-        {activeMainTab === "open_orders" && <OpenOrdersTable orders={filteredOrders} loading={openOrdersLoading} onCancel={closeOrder} cancelling={closeOrderPending} onEditOrderTpsl={handleEditOrderTpsl} orderType={activeOrderTypeTab} mobile={mobile} />}
+        {activeMainTab === "open_orders" && (
+          <OpenOrdersTable
+            orders={filteredOrders}
+            loading={openOrdersLoading}
+            onCancel={closeOrder}
+            cancelling={closeOrderPending}
+            onEditOrderTpsl={handleEditOrderTpsl}
+            onViewDetail={(id: string, orderMarket: string) => {
+              const m = orderMarket === "futures" ? "futures" : orderMarket === "margin" || orderMarket === "cross" || orderMarket === "isolated" ? "margin" : "spot";
+              openOrderDetailModal(id, m);
+            }}
+            orderType={activeOrderTypeTab}
+            mobile={mobile}
+          />
+        )}
         {activeMainTab === "positions" && (
           <PositionsTable
             rows={filteredPositions}
@@ -783,6 +935,10 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
             onUpdateTpsl={(positionId, take_profit_price, stop_loss_price) =>
               updatePositionTpsl({ positionId, take_profit_price, stop_loss_price })
             }
+            onAutoAddMargin={(row, enabled) =>
+              toggleAutoAddMargin({ positionId: row.id, symbol: row.pair, enabled })
+            }
+            onAddManualMargin={(positionId, amount) => addManualMargin({ positionId, amount })}
             mobile={mobile}
           />
         )}
@@ -806,11 +962,19 @@ export function TradingPanel({ selectedPair, market = "spot", className, mobile 
             allMarkets={tradeHistoryAllMarkets}
             instrument={tradeHistoryInstrument}
             selectedPair={selectedPair}
+            market={market}
           />
         )}
         {activeMainTab === "assets" && <AssetsTable assets={portfolioResponse} mobile={mobile} />}
-        {activeMainTab === "borrowings" && <BorrowingsTable borrowings={borrowings} loading={borrowingsLoading} mobile={mobile} />}
-        {activeMainTab === "tools" && <ToolsPanel />}
+        {activeMainTab === "borrowings" && (
+          <BorrowingsTable
+            borrowings={borrowings}
+            loading={borrowingsLoading}
+            onRepay={() => openBorrowRepay("repay")}
+            mobile={mobile}
+          />
+        )}
+        {activeMainTab === "tools" && <ToolsPanel selectedPair={selectedPair} market={market} />}
         {activeMainTab === "pnl" && <PnLPanel selectedPair={hideOtherPairs ? selectedPair : undefined} market={market} />}
       </div>
     </div>
@@ -904,7 +1068,7 @@ function TpslOrderModalForm({
 }
 
 // Table Components
-function OpenOrdersTable({ orders, loading, onCancel, cancelling, onEditOrderTpsl, orderType, mobile }: any) {
+function OpenOrdersTable({ orders, loading, onCancel, cancelling, onEditOrderTpsl, onViewDetail, orderType, mobile }: any) {
   const tp = useTranslations("Trading");
 
   const filteredOrders = filterOpenOrdersByType(orders, orderType);
@@ -932,7 +1096,7 @@ function OpenOrdersTable({ orders, loading, onCancel, cancelling, onEditOrderTps
                 <span className={clsx("text-xs font-bold uppercase", isBuySide(order.side) ? "text-success-5" : "text-error-1")}>{order.side}</span>
                 <span className="text-2xs text-white/40 capitalize bg-white/[0.06] px-1.5 py-0.5 rounded">{getOrderTypeLabel(order)}</span>
               </div>
-              <button onClick={() => onCancel({ id: order.id, market: getOrderMarket(order) })} disabled={cancelling || isPendingOrderId(order.id)} className="text-xs font-semibold text-white/40 active:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors">{tp("cancel")}</button>
+              <button onClick={() => onCancel({ id: order.id, market: getOrderMarket(order), source: order._source })} disabled={cancelling || isPendingOrderId(order.id)} className="text-xs font-semibold text-white/40 active:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors">{tp("cancel")}</button>
             </div>
             <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
               <MobileRow label={tp("price")} value={formatOrderNumber(getOrderPrice(order))} />
@@ -1037,11 +1201,22 @@ function OpenOrdersTable({ orders, loading, onCancel, cancelling, onEditOrderTps
               <td className="px-3 py-2.5 text-white/70">{formatStatus(getOrderStatus(order))}</td>
               <td className="px-3 py-2.5 text-white/70 font-mono">{formatOrderDate(order.createdAt)}</td>
               <td className="px-3 py-2.5 text-white/50 font-mono text-2xs">
-                {order.id ? String(order.id).slice(0, 8) + "..." : "—"}
+                {order.id ? (
+                  <button
+                    type="button"
+                    onClick={() => onViewDetail?.(String(order.id), getOrderMarket(order))}
+                    className="hover:text-primary underline decoration-white/20 underline-offset-2 transition-colors"
+                    title="Inspect full order details"
+                  >
+                    {String(order.id).slice(0, 8)}...
+                  </button>
+                ) : (
+                  "—"
+                )}
               </td>
               <td className="px-3 py-2.5 text-right">
                 <button
-                  onClick={() => onCancel({ id: order.id, market: getOrderMarket(order) })}
+                  onClick={() => onCancel({ id: order.id, market: getOrderMarket(order), source: order._source })}
                   disabled={cancelling || isPendingOrderId(order.id)}
                   className="text-xs font-semibold text-white/40 hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
@@ -1056,7 +1231,15 @@ function OpenOrdersTable({ orders, loading, onCancel, cancelling, onEditOrderTps
   );
 }
 
-function TradeHistoryTable({ trades, loading, mobile, days, instrument }: any) {
+function TradeHistoryTable({
+  trades,
+  loading,
+  mobile,
+  days,
+  allMarkets = true,
+  instrument,
+  market,
+}: any) {
   const tp = useTranslations("Trading");
   const fmt = (value: unknown, decimals = 6) => {
     const n = Number(value);
@@ -1077,6 +1260,10 @@ function TradeHistoryTable({ trades, loading, mobile, days, instrument }: any) {
     const timeStr = first(t, ["createdAt", "created_at", "executedAt", "timestamp", "time"]);
     const timeMs = parseDate(timeStr)?.getTime() ?? 0;
     if (timeMs && timeMs < cutoff) return false;
+    if (!allMarkets && market) {
+      const mkt = String(first(t, ["market", "market_type", "marketType"]) ?? "spot").toLowerCase();
+      if (mkt !== String(market).toLowerCase()) return false;
+    }
     if (instrument && instrument !== "all") {
       if (!getPair(t).includes(instrument)) return false;
     }
@@ -1292,7 +1479,7 @@ function AssetsTable({ assets, mobile }: any) {
   );
 }
 
-function BorrowingsTable({ borrowings, loading, mobile }: any) {
+function BorrowingsTable({ borrowings, loading, onRepay, mobile }: any) {
   const tp = useTranslations("Trading");
   if (loading) {
     return (
@@ -1326,7 +1513,9 @@ function BorrowingsTable({ borrowings, loading, mobile }: any) {
           <div key={borrow.id ?? idx} className="px-4 py-3 flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <span className="font-bold text-sm text-white">{assetOf(borrow)}</span>
-              <button className="text-xs font-semibold text-primary">{tp("repay")}</button>
+              <button type="button" onClick={() => onRepay?.()} className="text-xs font-semibold text-primary">
+                {tp("repay")}
+              </button>
             </div>
             <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
               <MobileRow label={tp("borrowed")} value={borrowedOf(borrow)} />
@@ -1364,7 +1553,9 @@ function BorrowingsTable({ borrowings, loading, mobile }: any) {
                 {borrow.createdAt ? new Date(borrow.createdAt).toLocaleString() : "—"}
               </td>
               <td className="px-3 py-2.5 text-right">
-                <button className="text-xs font-semibold text-white/40 hover:text-primary">{tp("repay")}</button>
+                <button type="button" onClick={() => onRepay?.()} className="text-xs font-semibold text-white/40 hover:text-primary">
+                  {tp("repay")}
+                </button>
               </td>
             </tr>
           ))}
@@ -1374,15 +1565,100 @@ function BorrowingsTable({ borrowings, loading, mobile }: any) {
   );
 }
 
-function ToolsPanel() {
+function ToolsPanel({ selectedPair, market }: { selectedPair: string; market: TradingMarket }) {
   const tp = useTranslations("Trading");
+  const qc = useQueryClient();
+  const botMarket = market === "futures" ? "futures" : "spot";
+  const { data: bots = [], isLoading } = useQuery({
+    queryKey: botKeys.activeBots(botMarket),
+    queryFn: () => botService.getActiveBots(botMarket),
+    select: (res: unknown) => readList<Record<string, any>>(res),
+    retry: false,
+    throwOnError: false,
+  });
+
+  const { mutate: stopBot, isPending: stopping } = useMutation({
+    mutationFn: (botId: string) => botService.stopBot(botId),
+    onSuccess: () => {
+      successNotification("Trading bot stopped");
+      qc.invalidateQueries({ queryKey: botKeys.activeBots(botMarket) });
+    },
+    onError: (err) => errorMessageHandler(err),
+  });
+
   return (
-    <div className="flex flex-col items-center justify-center py-12 gap-3">
-      <MdInfo size={32} className="text-white/20" />
-      <p className="text-xs text-white/40">{tp("noActiveTools")}</p>
-      <p className="text-xs text-white/30 max-w-md text-center">
-        {tp("toolsDescription")}
-      </p>
+    <div className="flex flex-col gap-3 p-4 text-xs text-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
+        <div className="text-white/60">Active automated strategies & account tools</div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openUnifiedAccountModal()}
+            className="rounded border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-white/85 hover:bg-white/[0.08]"
+          >
+            Unified Collateral
+          </button>
+          {market === "futures" && (
+            <button
+              type="button"
+              onClick={() => openFuturesRiskSpecsModal(selectedPair)}
+              className="rounded border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-white/85 hover:bg-white/[0.08]"
+            >
+              Risk Limits & ADL
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isLoading ? (
+        <div className="flex justify-center py-8">
+          <Loader size="sm" color="gray" />
+        </div>
+      ) : bots.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-8 gap-2">
+          <MdInfo size={28} className="text-white/20" />
+          <p className="text-xs text-white/40">{tp("noActiveTools")}</p>
+          <p className="text-xs text-white/30 max-w-md text-center">{tp("toolsDescription")}</p>
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-white/[0.06] text-white/40">
+              <tr>
+                <TableHeader>Strategy</TableHeader>
+                <TableHeader>Pair</TableHeader>
+                <TableHeader>Invested</TableHeader>
+                <TableHeader>PnL</TableHeader>
+                <TableHeader>Status</TableHeader>
+                <TableHeader align="right">{tp("action")}</TableHeader>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.04]">
+              {bots.map((bot: any, idx: number) => (
+                <tr key={bot.id ?? idx} className="hover:bg-white/[0.02]">
+                  <td className="px-3 py-2 font-semibold text-white capitalize">{bot.strategy ?? "Grid"}</td>
+                  <td className="px-3 py-2">{bot.pair ?? "—"}</td>
+                  <td className="px-3 py-2 font-mono">{bot.investmentAmount ?? 0} {bot.asset ?? ""}</td>
+                  <td className={clsx("px-3 py-2 font-mono font-semibold", Number(bot.pnl ?? 0) >= 0 ? "text-success-6" : "text-error-1")}>
+                    {Number(bot.pnl ?? 0) >= 0 ? "+" : ""}{Number(bot.pnl ?? 0).toFixed(2)}
+                  </td>
+                  <td className="px-3 py-2 capitalize text-white/70">{bot.status ?? "active"}</td>
+                  <td className="px-3 py-2 text-right">
+                    <button
+                      type="button"
+                      disabled={stopping || bot.status === "stopped"}
+                      onClick={() => stopBot(String(bot.id))}
+                      className="text-xs font-semibold text-white/50 hover:text-error-1 disabled:opacity-40"
+                    >
+                      Stop
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -1545,6 +1821,104 @@ function EmptyState({ message }: { message?: string }) {
         </defs>
       </svg>
       <span className="text-xs font-medium text-white/30">{message ?? tp("noAvailableData")}</span>
+    </div>
+  );
+}
+
+function MarginTpSlQuickForm({
+  pair,
+  onDone,
+}: {
+  pair: string;
+  onDone: () => void;
+}) {
+  const [kind, setKind] = useState<"tp" | "sl">("tp");
+  const [side, setSide] = useState<"sell" | "buy">("sell");
+  const [triggerPrice, setTriggerPrice] = useState("");
+  const [limitPrice, setLimitPrice] = useState("");
+  const [quantity, setQuantity] = useState("");
+
+  const { mutate, isPending } = useMutation({
+    mutationFn: () => {
+      const payload = {
+        symbol: pair,
+        order_side: side,
+        order_type: (limitPrice.trim() ? "limit" : "market") as "limit" | "market",
+        trigger_price: triggerPrice.trim(),
+        quantity: quantity.trim(),
+        ...(limitPrice.trim() ? { limit_price: limitPrice.trim() } : {}),
+      };
+      return kind === "tp"
+        ? tradingService.placeMarginTP(payload)
+        : tradingService.placeMarginSL(payload);
+    },
+    onSuccess: () => {
+      successNotification(`Margin ${kind.toUpperCase()} conditional order placed`);
+      onDone();
+    },
+    onError: (err) => errorMessageHandler(err),
+  });
+
+  const valid = Number(triggerPrice) > 0 && Number(quantity) > 0;
+
+  return (
+    <div className="flex flex-col gap-3 text-xs text-white">
+      <div className="grid grid-cols-2 gap-2">
+        {(["tp", "sl"] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setKind(k)}
+            className={clsx(
+              "rounded py-1.5 font-semibold",
+              kind === k ? "bg-primary/20 text-primary" : "bg-white/[0.05] text-white/60"
+            )}
+          >
+            {k === "tp" ? "Take Profit" : "Stop Loss"}
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {(["sell", "buy"] as const).map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => setSide(s)}
+            className={clsx(
+              "rounded py-1.5 font-semibold capitalize",
+              side === s ? "bg-white/15 text-white" : "bg-white/[0.04] text-white/50"
+            )}
+          >
+            {s}
+          </button>
+        ))}
+      </div>
+      <TextInput
+        label="Trigger Price"
+        placeholder="e.g. 95000"
+        value={triggerPrice}
+        onChange={(e) => setTriggerPrice(e.currentTarget.value)}
+      />
+      <TextInput
+        label="Limit Price (optional — Market if blank)"
+        placeholder="Optional limit price"
+        value={limitPrice}
+        onChange={(e) => setLimitPrice(e.currentTarget.value)}
+      />
+      <TextInput
+        label="Quantity"
+        placeholder="e.g. 0.01"
+        value={quantity}
+        onChange={(e) => setQuantity(e.currentTarget.value)}
+      />
+      <button
+        type="button"
+        disabled={!valid || isPending}
+        onClick={() => mutate()}
+        className="mt-1 h-9 rounded bg-primary text-xs font-bold text-white disabled:opacity-40"
+      >
+        {isPending ? "Submitting..." : `Place Margin ${kind.toUpperCase()}`}
+      </button>
     </div>
   );
 }

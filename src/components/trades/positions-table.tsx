@@ -40,6 +40,7 @@ export interface PositionRow {
   roe: number | null;
   takeProfit: number | null;
   stopLoss: number | null;
+  autoAddMargin: boolean;
 }
 
 const num = (value: unknown): number | null => {
@@ -114,6 +115,7 @@ function toRow(raw: any, market: "futures" | "margin", index: number): PositionR
     roe,
     takeProfit: positive(firstDefined(raw?.takeProfitPrice, raw?.take_profit_price, raw?.takeProfit, raw?.take_profit)),
     stopLoss: positive(firstDefined(raw?.stopLossPrice, raw?.stop_loss_price, raw?.stopLoss, raw?.stop_loss)),
+    autoAddMargin: Boolean(firstDefined(raw?.autoAddMargin, raw?.auto_add_margin) ?? false),
   };
 }
 
@@ -235,7 +237,49 @@ interface PositionsTableProps {
   onClose: (positionId: string) => void;
   onPartialClose: (positionId: string, quantity: string) => void;
   onUpdateTpsl: (positionId: string, takeProfit: string, stopLoss: string) => void;
+  onAutoAddMargin?: (row: PositionRow, enabled: boolean) => void;
+  onAddManualMargin?: (positionId: string, amount: string) => void;
   mobile?: boolean;
+}
+
+function AddManualMarginForm({
+  row,
+  onSubmit,
+}: {
+  row: PositionRow;
+  onSubmit: (amount: string) => void;
+}) {
+  const [amount, setAmount] = useState("");
+  const numAmount = Number(amount);
+  const valid = amount !== "" && Number.isFinite(numAmount) && numAmount > 0;
+  return (
+    <div className="flex min-w-[300px] flex-col gap-3">
+      <p className="text-xs text-white/60">
+        {row.pair} · Current Initial Margin:{" "}
+        <span className="font-mono font-semibold text-white">
+          {fmtMoney(row.initialMargin)} {row.quote}
+        </span>
+      </p>
+      <TextInput
+        label={`Additional Margin (${row.quote})`}
+        placeholder="e.g. 50"
+        value={amount}
+        onChange={(e) => setAmount(e.currentTarget.value)}
+        error={amount !== "" && !valid ? "Enter a positive amount" : undefined}
+      />
+      <button
+        type="button"
+        disabled={!valid}
+        onClick={() => {
+          onSubmit(amount.trim());
+          modals.closeAll();
+        }}
+        className="mt-1 h-10 w-full rounded bg-primary text-sm font-semibold text-white transition-opacity disabled:opacity-40"
+      >
+        Add Margin
+      </button>
+    </div>
+  );
 }
 
 export function PositionsTable({
@@ -246,6 +290,8 @@ export function PositionsTable({
   onClose,
   onPartialClose,
   onUpdateTpsl,
+  onAutoAddMargin,
+  onAddManualMargin,
   mobile = false,
 }: PositionsTableProps) {
   const t = useTranslations("Trading");
@@ -297,6 +343,17 @@ export function PositionsTable({
       children: <TpslForm row={row} onSubmit={(tp, sl) => onUpdateTpsl(row.id, tp, sl)} />,
     });
 
+  const openAddMargin = (row: PositionRow) => {
+    if (!onAddManualMargin) return;
+    modals.open({
+      ...DEFAULT_MODAL_SETTINGS,
+      size: "sm",
+      styles: MODAL_STYLES,
+      title: <span className="text-base font-bold text-white">Add Margin ({row.pair})</span>,
+      children: <AddManualMarginForm row={row} onSubmit={(amt) => onAddManualMargin(row.id, amt)} />,
+    });
+  };
+
   if (mobile) {
     return (
       <div className="flex flex-col divide-y divide-white/[0.04]">
@@ -346,13 +403,29 @@ export function PositionsTable({
               </div>
               {/* Actions */}
               {canManage && (
-                <div className="flex gap-2 pt-1">
+                <div className="flex flex-wrap gap-2 pt-1">
                   <button disabled={closing} onClick={() => confirmClose(row)} className="flex-1 py-1.5 rounded-lg bg-[#F6465D]/10 text-[#F6465D] text-xs font-semibold active:opacity-70 disabled:opacity-50">
                     {closing ? t("closing") : t("marketClose")}
                   </button>
                   <button disabled={closing} onClick={() => openPartialClose(row)} className="flex-1 py-1.5 rounded-lg bg-white/[0.06] text-white/80 text-xs font-semibold active:opacity-70 disabled:opacity-50">
                     {t("partialCloseAction")}
                   </button>
+                  {onAddManualMargin && (
+                    <button onClick={() => openAddMargin(row)} className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] text-white/80 text-xs font-semibold active:opacity-70">
+                      + Margin
+                    </button>
+                  )}
+                  {onAutoAddMargin && (
+                    <button
+                      onClick={() => onAutoAddMargin(row, !row.autoAddMargin)}
+                      className={clsx(
+                        "px-2.5 py-1.5 rounded-lg text-xs font-semibold",
+                        row.autoAddMargin ? "bg-primary/20 text-primary" : "bg-white/[0.06] text-white/60"
+                      )}
+                    >
+                      Auto-Margin {row.autoAddMargin ? "ON" : "OFF"}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -452,6 +525,31 @@ export function PositionsTable({
                     <PositionShare row={row} />
                     {canManage ? (
                       <>
+                        {onAutoAddMargin && (
+                          <button
+                            type="button"
+                            onClick={() => onAutoAddMargin(row, !row.autoAddMargin)}
+                            title="Toggle Auto-Add Margin"
+                            className={clsx(
+                              "rounded px-2 py-1 text-micro font-semibold transition-colors",
+                              row.autoAddMargin
+                                ? "bg-primary/20 text-primary"
+                                : "bg-white/[0.06] text-white/55 hover:text-white"
+                            )}
+                          >
+                            Auto
+                          </button>
+                        )}
+                        {onAddManualMargin && (
+                          <button
+                            type="button"
+                            onClick={() => openAddMargin(row)}
+                            title="Add Manual Margin"
+                            className="rounded bg-white/[0.06] px-2 py-1 text-micro font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+                          >
+                            +Margin
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={closing}

@@ -4,6 +4,7 @@ import { FiBarChart2, FiChevronsRight } from "react-icons/fi";
 import { FaXmark } from "react-icons/fa6";
 import {
   createChart,
+  createSeriesMarkers,
   CandlestickSeries,
   HistogramSeries,
   LineSeries,
@@ -16,7 +17,9 @@ import {
   type IChartApi,
   type IPriceLine,
   type ISeriesApi,
+  type ISeriesMarkersPluginApi,
   type MouseEventParams,
+  type SeriesMarker,
   type Time,
   type UTCTimestamp,
   type CandlestickData,
@@ -24,8 +27,16 @@ import {
   type LineData,
   type LogicalRange,
 } from "lightweight-charts";
-import { useCandleFeed } from "@/src/components/trades/use-candle-feed";
-import { calculateSMA, calculateSingleSMA } from "@/src/components/trades/indicators";
+import { intervalDurationMs, useCandleFeed } from "@/src/components/trades/use-candle-feed";
+import {
+  calculateBollingerBands,
+  calculateEMA,
+  calculateMACD,
+  calculateRSI,
+  calculateSMA,
+  calculateSingleSMA,
+} from "@/src/components/trades/indicators";
+import { countDecimalPlaces } from "@/src/utils/market-precision";
 import { useTranslations } from "next-intl";
 import {
   CLICKS_REQUIRED,
@@ -222,11 +233,14 @@ function pointFromParam(
   return snapped === price ? { time, price } : { time, price: snapped };
 }
 
-function styleFor(drawing: Drawing): DrawingStyle {
+function styleFor(
+  drawing: Drawing,
+  formatPriceFn: (price: number) => string = (p) => formatPriceWithDecimals(p, 2)
+): DrawingStyle {
   return {
     color: drawing.color ?? TOOL_COLORS[drawing.tool],
     background: APP_CHART_BACKGROUND,
-    formatPrice,
+    formatPrice: formatPriceFn,
   };
 }
 
@@ -253,22 +267,42 @@ export interface ChartIndicators {
   showMa7: boolean;
   showMa25: boolean;
   showMa99: boolean;
+  showEma12: boolean;
+  showEma26: boolean;
+  showBoll: boolean;
+  showRsi: boolean;
+  showMacd: boolean;
   showVolume: boolean;
   showVolumeSma: boolean;
   ma7Period: number;
   ma25Period: number;
   ma99Period: number;
+  ema12Period: number;
+  ema26Period: number;
+  bollPeriod: number;
+  bollStdDev: number;
+  rsiPeriod: number;
 }
 
 export const DEFAULT_INDICATORS: ChartIndicators = {
   showMa7: true,
   showMa25: true,
   showMa99: true,
+  showEma12: false,
+  showEma26: false,
+  showBoll: false,
+  showRsi: false,
+  showMacd: false,
   showVolume: true,
   showVolumeSma: true,
   ma7Period: 7,
   ma25Period: 25,
   ma99Period: 99,
+  ema12Period: 12,
+  ema26Period: 26,
+  bollPeriod: 20,
+  bollStdDev: 2,
+  rsiPeriod: 14,
 };
 
 // Lightweight Charts throws on unsorted or duplicate timestamps, so the feed is
@@ -344,31 +378,71 @@ function toVolumeSmaData(volume: HistogramData[], period = VOLUME_SMA_PERIOD): L
   return out;
 }
 
-const INTERVAL_LABELS: Record<string, string> = { "1d": "1D", "1w": "1W", "1mn": "1M", "6mh": "6M", "1y": "1Y" };
+function toSingleVolumeSmaPoint(candles: KlineCandle[], period = VOLUME_SMA_PERIOD): LineData | null {
+  if (candles.length < period) return null;
+  let sum = 0;
+  for (let i = candles.length - period; i < candles.length; i++) {
+    const vol = Number(candles[i]?.volume ?? 0);
+    if (!Number.isFinite(vol)) return null;
+    sum += vol;
+  }
+  const lastTime = candles[candles.length - 1]?.time;
+  if (!Number.isFinite(lastTime) || lastTime <= 0) return null;
+  return { time: Math.floor(lastTime / 1000) as UTCTimestamp, value: sum / period };
+}
+
+const INTERVAL_LABELS: Record<string, string> = { "1d": "1D", "1w": "1W", "1M": "1M", "1mn": "1M" };
+
+export type ChartTimezone = "UTC" | "local";
+
+export type ChartExecutionMarker = {
+  time: number;
+  side: "buy" | "sell";
+  price: number;
+  label?: string;
+};
 
 const formatVolume = (value: number) =>
   value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 
-const formatPrice = (value: number) => {
+const formatPriceWithDecimals = (value: number, explicitDecimals?: number) => {
   if (!Number.isFinite(value)) return "--";
-  const abs = Math.abs(value);
-  const decimals = abs >= 1 ? 2 : abs >= 0.01 ? 4 : 6;
+  const decimals =
+    typeof explicitDecimals === "number" && explicitDecimals >= 0
+      ? Math.min(8, Math.trunc(explicitDecimals))
+      : (() => {
+          const abs = Math.abs(value);
+          return abs >= 1 ? 2 : abs >= 0.01 ? 4 : 6;
+        })();
   return value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 };
 
-const formatStamp = (time: number, interval: string) => {
+const formatBarCountdown = (barOpenMs: number, interval: string, nowMs: number): string | null => {
+  const durationMs = intervalDurationMs(interval);
+  if (!Number.isFinite(barOpenMs) || barOpenMs <= 0 || durationMs <= 0) return null;
+  const remainingSec = Math.max(0, Math.floor((barOpenMs + durationMs - nowMs) / 1000));
+  const days = Math.floor(remainingSec / 86400);
+  const hours = Math.floor((remainingSec % 86400) / 3600);
+  const mins = Math.floor((remainingSec % 3600) / 60);
+  const secs = remainingSec % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (days > 0) return `${days}d ${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+  if (hours > 0) return `${pad(hours)}:${pad(mins)}:${pad(secs)}`;
+  return `${pad(mins)}:${pad(secs)}`;
+};
+
+const formatStamp = (time: number, interval: string, timezone: ChartTimezone = "UTC") => {
   const d = new Date(time * 1000);
-  if (["1d", "1w", "1mn", "6mh", "1y"].includes(interval)) {
-    if (interval === "1y") {
-      return d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
-    }
-    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const timeZone = timezone === "UTC" ? "UTC" : undefined;
+  if (["1d", "1w", "1M", "1mn"].includes(interval)) {
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone });
   }
   return d.toLocaleString("en-US", {
     hour: "2-digit",
     minute: "2-digit",
     ...(interval === "1s" ? { second: "2-digit" } : {}),
     hour12: false,
+    timeZone,
   });
 };
 
@@ -382,6 +456,15 @@ export function LwcCandlestickChart({
   indicators = DEFAULT_INDICATORS,
   priceScaleMode = "normal",
   chartColor = true,
+  pricePrecision,
+  tickSize,
+  timezone = "UTC",
+  autoScaleRequestSeq = 0,
+  visibleRangeRequest = null,
+  recentTrades,
+  executionMarkers = [],
+  showOrdersOverlay = true,
+  showMarkersOverlay = true,
 }: {
   symbol: string;
   interval: string;
@@ -393,8 +476,35 @@ export function LwcCandlestickChart({
   priceScaleMode?: "normal" | "log" | "percent";
   /** true = green up / red down, false = red up / green down. */
   chartColor?: boolean;
+  pricePrecision?: number;
+  tickSize?: number;
+  timezone?: ChartTimezone;
+  autoScaleRequestSeq?: number;
+  visibleRangeRequest?: { id: number; seconds: number } | null;
+  recentTrades?: readonly Record<string, unknown>[];
+  executionMarkers?: readonly ChartExecutionMarker[];
+  showOrdersOverlay?: boolean;
+  showMarkersOverlay?: boolean;
 }) {
   const t = useTranslations("Trading");
+  const effectiveDecimals = useMemo(() => {
+    if (typeof tickSize === "number" && tickSize > 0) {
+      return Math.min(8, Math.max(0, countDecimalPlaces(tickSize)));
+    }
+    if (typeof pricePrecision === "number" && Number.isFinite(pricePrecision) && pricePrecision >= 0) {
+      return Math.min(8, Math.trunc(pricePrecision));
+    }
+    return undefined;
+  }, [tickSize, pricePrecision]);
+  const effectiveMinMove = useMemo(() => {
+    if (typeof tickSize === "number" && tickSize > 0) return tickSize;
+    if (effectiveDecimals !== undefined) return Math.pow(10, -effectiveDecimals);
+    return 0.01;
+  }, [tickSize, effectiveDecimals]);
+  const formatPrice = useCallback(
+    (value: number) => formatPriceWithDecimals(value, effectiveDecimals),
+    [effectiveDecimals]
+  );
   const upColor = chartColor ? BULL_COLOR : BEAR_COLOR;
   const downColor = chartColor ? BEAR_COLOR : BULL_COLOR;
   const volumeUpColor = chartColor ? VOLUME_UP_COLOR : VOLUME_DOWN_COLOR;
@@ -404,11 +514,27 @@ export function LwcCandlestickChart({
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<any> | null>(null);
+  const markersPluginRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const volumeSmaSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const ma7SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const ma25SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const ma99SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const ema12SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const ema26SeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const bollUpperSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const bollMidSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const bollLowerSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const rsiSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const macdLineSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const macdSignalSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const macdHistSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
+  const indicatorsRef = useRef<ChartIndicators>(indicators);
+  indicatorsRef.current = indicators;
+  const priceScaleModeRef = useRef(priceScaleMode);
+  priceScaleModeRef.current = priceScaleMode;
+  const formatPriceRef = useRef(formatPrice);
+  formatPriceRef.current = formatPrice;
   const priceLinesRef = useRef<IPriceLine[]>([]);
   const orderLevelsRef = useRef<OrderLevel[]>(orderLevels);
   // Live primitive per drawing id, and a symbol-keyed store of drawings that the
@@ -449,7 +575,26 @@ export function LwcCandlestickChart({
   const loadingMoreRef = useRef(false);
   const hasMoreHistoryRef = useRef(true);
   const loadMoreHistoryRef = useRef<(() => Promise<number>) | undefined>(undefined);
-  const [legend, setLegend] = useState<{ o: number; h: number; l: number; c: number; v?: number; vsma?: number; ma7?: number; ma25?: number; ma99?: number } | null>(null);
+  const [legend, setLegend] = useState<{
+    o: number;
+    h: number;
+    l: number;
+    c: number;
+    v?: number;
+    vsma?: number;
+    ma7?: number;
+    ma25?: number;
+    ma99?: number;
+    ema12?: number;
+    ema26?: number;
+    rsi?: number;
+    macd?: number;
+  } | null>(null);
+  const [countdownNow, setCountdownNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setCountdownNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
   const [drawingsBySymbol, setDrawingsBySymbol] = useState<Record<string, Drawing[]>>(() =>
     readStoredDrawings(market)
   );
@@ -585,10 +730,10 @@ export function LwcCandlestickChart({
     for (const drawing of list) {
       const existing = live.get(drawing.id);
       if (existing) {
-        existing.setDrawing(drawing, styleFor(drawing));
+        existing.setDrawing(drawing, styleFor(drawing, formatPriceRef.current));
         existing.setSelected(drawing.id === selectedIdRef.current);
       } else {
-        const primitive = new DrawingPrimitive(drawing, styleFor(drawing));
+        const primitive = new DrawingPrimitive(drawing, styleFor(drawing, formatPriceRef.current));
         primitive.setSelected(drawing.id === selectedIdRef.current);
         series.attachPrimitive(primitive);
         live.set(drawing.id, primitive);
@@ -686,7 +831,7 @@ export function LwcCandlestickChart({
     wsPending,
     hasMoreHistory,
     loadMoreHistory,
-  } = useCandleFeed(symbol, interval, market);
+  } = useCandleFeed(symbol, interval, market, recentTrades);
   hasMoreHistoryRef.current = hasMoreHistory ?? false;
   loadMoreHistoryRef.current = loadMoreHistory;
   const n = candles.length;
@@ -742,8 +887,14 @@ export function LwcCandlestickChart({
     // cleanup can share this reference.
     const livePrimitives = primitivesRef.current;
 
-    const intraday = !["1d", "1w", "1mn", "6mh", "1y"].includes(interval);
+    const intraday = !["1d", "1w", "1M", "1mn"].includes(interval);
     const isMobile = window.matchMedia("(max-width: 640px)").matches;
+    const ind = indicatorsRef.current;
+    const activeScaleMode = priceScaleModeRef.current;
+    const seriesPriceFormat =
+      effectiveDecimals !== undefined
+        ? { type: "price" as const, precision: effectiveDecimals, minMove: effectiveMinMove }
+        : undefined;
     const chart = createChart(container, {
       autoSize: true,
       layout: {
@@ -751,7 +902,6 @@ export function LwcCandlestickChart({
         textColor: "rgba(255,255,255,0.45)",
         fontSize: 10,
         fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-        // The TradingView attribution logo is required by the Apache-2.0 licence.
         attributionLogo: true,
       },
       grid: {
@@ -760,9 +910,9 @@ export function LwcCandlestickChart({
       },
       rightPriceScale: {
         mode:
-          priceScaleMode === "log"
+          activeScaleMode === "log"
             ? PriceScaleMode.Logarithmic
-            : priceScaleMode === "percent"
+            : activeScaleMode === "percent"
             ? PriceScaleMode.Percentage
             : PriceScaleMode.Normal,
         borderColor: "rgba(255,255,255,0.06)",
@@ -777,7 +927,7 @@ export function LwcCandlestickChart({
         rightOffset: 4,
         tickMarkFormatter: (time) => {
           const seconds = chartTimeToSeconds(time);
-          return seconds === null ? null : formatStamp(seconds, interval);
+          return seconds === null ? null : formatStamp(seconds, interval, timezone);
         },
       },
       crosshair: {
@@ -785,13 +935,11 @@ export function LwcCandlestickChart({
         vertLine: { color: "rgba(255,255,255,0.25)", labelBackgroundColor: "#3b3f4a", style: LineStyle.Dashed },
         horzLine: { color: "rgba(255,255,255,0.25)", labelBackgroundColor: "#3b3f4a", style: LineStyle.Dashed },
       },
-      // Touch gestures come from the library: one-finger horizontal drag pans,
-      // two-finger pinch zooms. No hand-rolled pointer handling needed.
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
       localization: {
-        priceFormatter: formatPrice,
-        timeFormatter: (t: number) => formatStamp(t, interval),
+        priceFormatter: (v: number) => formatPriceRef.current(v),
+        timeFormatter: (t: number) => formatStamp(t, interval, timezone),
       },
     });
 
@@ -800,6 +948,7 @@ export function LwcCandlestickChart({
       candlesSeries = chart.addSeries(BarSeries, {
         upColor,
         downColor,
+        ...(seriesPriceFormat ? { priceFormat: seriesPriceFormat } : {}),
         lastValueVisible: true,
         priceLineVisible: true,
         priceLineStyle: LineStyle.Dotted,
@@ -809,6 +958,7 @@ export function LwcCandlestickChart({
       candlesSeries = chart.addSeries(LineSeries, {
         color: upColor,
         lineWidth: 2,
+        ...(seriesPriceFormat ? { priceFormat: seriesPriceFormat } : {}),
         lastValueVisible: true,
         priceLineVisible: true,
         priceLineStyle: LineStyle.Dotted,
@@ -820,6 +970,7 @@ export function LwcCandlestickChart({
         bottomColor: areaBottomColor,
         lineColor: upColor,
         lineWidth: 2,
+        ...(seriesPriceFormat ? { priceFormat: seriesPriceFormat } : {}),
         lastValueVisible: true,
         priceLineVisible: true,
         priceLineStyle: LineStyle.Dotted,
@@ -832,6 +983,7 @@ export function LwcCandlestickChart({
         wickUpColor: upColor,
         wickDownColor: downColor,
         borderVisible: false,
+        ...(seriesPriceFormat ? { priceFormat: seriesPriceFormat } : {}),
         lastValueVisible: true,
         priceLineVisible: true,
         priceLineStyle: LineStyle.Dotted,
@@ -841,15 +993,14 @@ export function LwcCandlestickChart({
 
     chartRef.current = chart;
     candleSeriesRef.current = candlesSeries;
+    markersPluginRef.current = createSeriesMarkers(candlesSeries, []);
 
-    // Histogram and its SMA line share one named overlay scale, so they use the
-    // same vertical axis in the bottom volume band.
     const volumeSeries = chart.addSeries(HistogramSeries, {
       priceScaleId: "volume",
       priceFormat: { type: "volume" },
       lastValueVisible: false,
       priceLineVisible: false,
-      visible: indicators.showVolume,
+      visible: ind.showVolume,
     });
     const volumeSmaSeries = chart.addSeries(LineSeries, {
       priceScaleId: "volume",
@@ -858,20 +1009,19 @@ export function LwcCandlestickChart({
       crosshairMarkerVisible: false,
       priceLineVisible: false,
       lastValueVisible: false,
-      visible: indicators.showVolume && indicators.showVolumeSma,
+      visible: ind.showVolume && ind.showVolumeSma,
     });
     chart.priceScale("volume").applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
     volumeSeriesRef.current = volumeSeries;
     volumeSmaSeriesRef.current = volumeSmaSeries;
 
-    // Moving average overlays with lastValueVisible: false to prevent axis clutter
     const ma7Series = chart.addSeries(LineSeries, {
       color: "#F0B90B",
       lineWidth: 1,
       crosshairMarkerVisible: false,
       priceLineVisible: false,
       lastValueVisible: false,
-      visible: indicators.showMa7,
+      visible: ind.showMa7,
     });
     const ma25Series = chart.addSeries(LineSeries, {
       color: "#E040FB",
@@ -879,7 +1029,7 @@ export function LwcCandlestickChart({
       crosshairMarkerVisible: false,
       priceLineVisible: false,
       lastValueVisible: false,
-      visible: indicators.showMa25,
+      visible: ind.showMa25,
     });
     const ma99Series = chart.addSeries(LineSeries, {
       color: "#00BCD4",
@@ -887,14 +1037,109 @@ export function LwcCandlestickChart({
       crosshairMarkerVisible: false,
       priceLineVisible: false,
       lastValueVisible: false,
-      visible: indicators.showMa99,
+      visible: ind.showMa99,
+    });
+    const ema12Series = chart.addSeries(LineSeries, {
+      color: "#FB923C",
+      lineWidth: 1,
+      crosshairMarkerVisible: false,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      visible: ind.showEma12,
+    });
+    const ema26Series = chart.addSeries(LineSeries, {
+      color: "#38BDF8",
+      lineWidth: 1,
+      crosshairMarkerVisible: false,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      visible: ind.showEma26,
+    });
+    const bollUpperSeries = chart.addSeries(LineSeries, {
+      color: "rgba(168,85,247,0.75)",
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      crosshairMarkerVisible: false,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      visible: ind.showBoll,
+    });
+    const bollMidSeries = chart.addSeries(LineSeries, {
+      color: "rgba(168,85,247,0.9)",
+      lineWidth: 1,
+      crosshairMarkerVisible: false,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      visible: ind.showBoll,
+    });
+    const bollLowerSeries = chart.addSeries(LineSeries, {
+      color: "rgba(168,85,247,0.75)",
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      crosshairMarkerVisible: false,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      visible: ind.showBoll,
     });
     ma7SeriesRef.current = ma7Series;
     ma25SeriesRef.current = ma25Series;
     ma99SeriesRef.current = ma99Series;
+    ema12SeriesRef.current = ema12Series;
+    ema26SeriesRef.current = ema26Series;
+    bollUpperSeriesRef.current = bollUpperSeries;
+    bollMidSeriesRef.current = bollMidSeries;
+    bollLowerSeriesRef.current = bollLowerSeries;
+
+    let nextPane = 1;
+    let rsiSeries: ISeriesApi<"Line"> | null = null;
+    if (indicators.showRsi) {
+      const rsiPane = nextPane++;
+      rsiSeries = chart.addSeries(
+        LineSeries,
+        {
+          color: "#A855F7",
+          lineWidth: 1,
+          priceLineVisible: false,
+          lastValueVisible: true,
+        },
+        rsiPane
+      );
+      rsiSeries.createPriceLine({ price: 70, color: "rgba(246,70,93,0.4)", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: "" });
+      rsiSeries.createPriceLine({ price: 30, color: "rgba(37,171,66,0.4)", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: "" });
+      chart.panes()[rsiPane]?.setHeight(92);
+    }
+    rsiSeriesRef.current = rsiSeries;
+
+    let macdLineSeries: ISeriesApi<"Line"> | null = null;
+    let macdSignalSeries: ISeriesApi<"Line"> | null = null;
+    let macdHistSeries: ISeriesApi<"Histogram"> | null = null;
+    if (indicators.showMacd) {
+      const macdPane = nextPane++;
+      macdHistSeries = chart.addSeries(
+        HistogramSeries,
+        { priceLineVisible: false, lastValueVisible: false },
+        macdPane
+      );
+      macdLineSeries = chart.addSeries(
+        LineSeries,
+        { color: "#3B82F6", lineWidth: 1, priceLineVisible: false, lastValueVisible: true },
+        macdPane
+      );
+      macdSignalSeries = chart.addSeries(
+        LineSeries,
+        { color: "#F59E0B", lineWidth: 1, priceLineVisible: false, lastValueVisible: true },
+        macdPane
+      );
+      chart.panes()[macdPane]?.setHeight(96);
+    }
+    macdLineSeriesRef.current = macdLineSeries;
+    macdSignalSeriesRef.current = macdSignalSeries;
+    macdHistSeriesRef.current = macdHistSeries;
 
     priceLinesRef.current = [];
-    syncPriceLines(candlesSeries, orderLevelsRef.current);
+    if (showOrdersOverlay) {
+      syncPriceLines(candlesSeries, orderLevelsRef.current);
+    }
 
     // Drawings are keyed by symbol in React state, so the rebuild re-attaches
     // them to the new series rather than inheriting anything from the old chart.
@@ -945,6 +1190,10 @@ export function LwcCandlestickChart({
       const ma7Bar = param.seriesData.get(ma7Series) as { value?: number } | undefined;
       const ma25Bar = param.seriesData.get(ma25Series) as { value?: number } | undefined;
       const ma99Bar = param.seriesData.get(ma99Series) as { value?: number } | undefined;
+      const ema12Bar = param.seriesData.get(ema12Series) as { value?: number } | undefined;
+      const ema26Bar = param.seriesData.get(ema26Series) as { value?: number } | undefined;
+      const rsiBar = rsiSeries ? (param.seriesData.get(rsiSeries) as { value?: number } | undefined) : undefined;
+      const macdBar = macdLineSeries ? (param.seriesData.get(macdLineSeries) as { value?: number } | undefined) : undefined;
       setLegend({
         o: bar.open, h: bar.high, l: bar.low, c: bar.close,
         v: volBar?.value,
@@ -952,6 +1201,10 @@ export function LwcCandlestickChart({
         ma7: ma7Bar?.value,
         ma25: ma25Bar?.value,
         ma99: ma99Bar?.value,
+        ema12: ema12Bar?.value,
+        ema26: ema26Bar?.value,
+        rsi: rsiBar?.value,
+        macd: macdBar?.value,
       });
     };
     chart.subscribeCrosshairMove(onCrosshair);
@@ -980,7 +1233,7 @@ export function LwcCandlestickChart({
         // extensions remain understandable before the final click.
         if (CLICKS_REQUIRED[activeTool] > 1) {
           const previewDrawing = createDrawing(activeTool, symbol, [point]);
-          const preview = new DrawingPrimitive(previewDrawing, styleFor(previewDrawing));
+          const preview = new DrawingPrimitive(previewDrawing, styleFor(previewDrawing, formatPriceRef.current));
           preview.setCursorStyle("crosshair");
           candlesSeries.attachPrimitive(preview);
           previewRef.current = preview;
@@ -1024,15 +1277,25 @@ export function LwcCandlestickChart({
       dragRef.current = null;
       overDrawingRef.current = false;
       candleSeriesRef.current = null;
+      markersPluginRef.current = null;
       volumeSeriesRef.current = null;
       volumeSmaSeriesRef.current = null;
       ma7SeriesRef.current = null;
       ma25SeriesRef.current = null;
       ma99SeriesRef.current = null;
+      ema12SeriesRef.current = null;
+      ema26SeriesRef.current = null;
+      bollUpperSeriesRef.current = null;
+      bollMidSeriesRef.current = null;
+      bollLowerSeriesRef.current = null;
+      rsiSeriesRef.current = null;
+      macdLineSeriesRef.current = null;
+      macdSignalSeriesRef.current = null;
+      macdHistSeriesRef.current = null;
       chartRef.current = null;
       chart.remove();
     };
-  }, [symbol, interval, chartType, indicators, priceScaleMode, chartColor, upColor, downColor, volumeUpColor, volumeDownColor, areaTopColor, areaBottomColor, addDrawing, detachPreview, setPending, setSelectedId, syncPanMode, syncPrimitives, syncPriceLines]);
+  }, [symbol, interval, chartType, chartColor, upColor, downColor, volumeUpColor, volumeDownColor, areaTopColor, areaBottomColor, effectiveDecimals, effectiveMinMove, timezone, indicators.showRsi, indicators.showMacd, showOrdersOverlay, addDrawing, detachPreview, setPending, setSelectedId, syncPanMode, syncPrimitives, syncPriceLines]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -1047,9 +1310,38 @@ export function LwcCandlestickChart({
   }, [priceScaleMode]);
 
   useEffect(() => {
+    if (!autoScaleRequestSeq) return;
+    const chart = chartRef.current;
+    if (!chart) return;
+    chart.priceScale("right").applyOptions({ mode: PriceScaleMode.Normal, autoScale: true });
+  }, [autoScaleRequestSeq]);
+
+  useEffect(() => {
+    if (!visibleRangeRequest || candles.length === 0) return;
+    const chart = chartRef.current;
+    if (!chart) return;
+    const firstSec = Math.floor(candles[0].time / 1000);
+    const lastSec = Math.floor(candles[candles.length - 1].time / 1000);
+    const barSec = Math.max(1, Math.floor(intervalDurationMs(interval) / 1000));
+    const toSec = lastSec + barSec * 2;
+    const fromSec = Math.max(firstSec, lastSec - visibleRangeRequest.seconds);
+    if (fromSec < toSec) {
+      chart.timeScale().setVisibleRange({
+        from: fromSec as UTCTimestamp,
+        to: toSec as UTCTimestamp,
+      });
+    }
+  }, [visibleRangeRequest, candles, interval]);
+
+  useEffect(() => {
     if (ma7SeriesRef.current) ma7SeriesRef.current.applyOptions({ visible: indicators.showMa7 });
     if (ma25SeriesRef.current) ma25SeriesRef.current.applyOptions({ visible: indicators.showMa25 });
     if (ma99SeriesRef.current) ma99SeriesRef.current.applyOptions({ visible: indicators.showMa99 });
+    if (ema12SeriesRef.current) ema12SeriesRef.current.applyOptions({ visible: indicators.showEma12 });
+    if (ema26SeriesRef.current) ema26SeriesRef.current.applyOptions({ visible: indicators.showEma26 });
+    if (bollUpperSeriesRef.current) bollUpperSeriesRef.current.applyOptions({ visible: indicators.showBoll });
+    if (bollMidSeriesRef.current) bollMidSeriesRef.current.applyOptions({ visible: indicators.showBoll });
+    if (bollLowerSeriesRef.current) bollLowerSeriesRef.current.applyOptions({ visible: indicators.showBoll });
     if (volumeSeriesRef.current) volumeSeriesRef.current.applyOptions({ visible: indicators.showVolume });
     if (volumeSmaSeriesRef.current) volumeSmaSeriesRef.current.applyOptions({ visible: indicators.showVolume && indicators.showVolumeSma });
   }, [indicators]);
@@ -1122,14 +1414,50 @@ export function LwcCandlestickChart({
         const pt = calculateSingleSMA(candleData, indicators.ma99Period);
         if (pt) ma99Series.update(pt);
       }
+      const volumeSmaSeries = volumeSmaSeriesRef.current;
+      if (volumeSmaSeries && indicators.showVolume && indicators.showVolumeSma) {
+        const volSmaPt = toSingleVolumeSmaPoint(candles);
+        if (volSmaPt) volumeSmaSeries.update(volSmaPt);
+      }
+      if (ema12SeriesRef.current && indicators.showEma12) {
+        const pts = calculateEMA(candleData, indicators.ema12Period);
+        if (pts.length) ema12SeriesRef.current.update(pts[pts.length - 1]);
+      }
+      if (ema26SeriesRef.current && indicators.showEma26) {
+        const pts = calculateEMA(candleData, indicators.ema26Period);
+        if (pts.length) ema26SeriesRef.current.update(pts[pts.length - 1]);
+      }
+      if (indicators.showBoll && bollUpperSeriesRef.current && bollMidSeriesRef.current && bollLowerSeriesRef.current) {
+        const bb = calculateBollingerBands(candleData, indicators.bollPeriod, indicators.bollStdDev);
+        if (bb.upper.length) {
+          bollUpperSeriesRef.current.update(bb.upper[bb.upper.length - 1]);
+          bollMidSeriesRef.current.update(bb.middle[bb.middle.length - 1]);
+          bollLowerSeriesRef.current.update(bb.lower[bb.lower.length - 1]);
+        }
+      }
+      if (rsiSeriesRef.current && indicators.showRsi) {
+        const pts = calculateRSI(candleData, indicators.rsiPeriod);
+        if (pts.length) rsiSeriesRef.current.update(pts[pts.length - 1]);
+      }
+      if (indicators.showMacd && macdLineSeriesRef.current && macdSignalSeriesRef.current && macdHistSeriesRef.current) {
+        const m = calculateMACD(candleData);
+        if (m.macd.length) macdLineSeriesRef.current.update(m.macd[m.macd.length - 1]);
+        if (m.signal.length) macdSignalSeriesRef.current.update(m.signal[m.signal.length - 1]);
+        if (m.histogram.length) macdHistSeriesRef.current.update(m.histogram[m.histogram.length - 1]);
+      }
     } else {
       const prevTotal = prevBarCountRef.current;
       candlesSeries.setData(mainData);
       const volumeSeries = volumeSeriesRef.current;
-      if (volumeSeries)
-        volumeSeries.setData(
-          indicators.showVolume ? toVolumeData(candles, volumeUpColor, volumeDownColor) : []
+      const volData = indicators.showVolume ? toVolumeData(candles, volumeUpColor, volumeDownColor) : [];
+      if (volumeSeries) {
+        volumeSeries.setData(volData);
+      }
+      if (volumeSmaSeriesRef.current) {
+        volumeSmaSeriesRef.current.setData(
+          indicators.showVolume && indicators.showVolumeSma ? toVolumeSmaData(volData) : []
         );
+      }
 
       const ma7Series = ma7SeriesRef.current;
       const ma25Series = ma25SeriesRef.current;
@@ -1143,6 +1471,39 @@ export function LwcCandlestickChart({
       if (ma99Series) {
         ma99Series.setData(indicators.showMa99 ? calculateSMA(candleData, indicators.ma99Period) : []);
       }
+      if (ema12SeriesRef.current) {
+        ema12SeriesRef.current.setData(indicators.showEma12 ? calculateEMA(candleData, indicators.ema12Period) : []);
+      }
+      if (ema26SeriesRef.current) {
+        ema26SeriesRef.current.setData(indicators.showEma26 ? calculateEMA(candleData, indicators.ema26Period) : []);
+      }
+      if (bollUpperSeriesRef.current && bollMidSeriesRef.current && bollLowerSeriesRef.current) {
+        if (indicators.showBoll) {
+          const bb = calculateBollingerBands(candleData, indicators.bollPeriod, indicators.bollStdDev);
+          bollUpperSeriesRef.current.setData(bb.upper);
+          bollMidSeriesRef.current.setData(bb.middle);
+          bollLowerSeriesRef.current.setData(bb.lower);
+        } else {
+          bollUpperSeriesRef.current.setData([]);
+          bollMidSeriesRef.current.setData([]);
+          bollLowerSeriesRef.current.setData([]);
+        }
+      }
+      if (rsiSeriesRef.current) {
+        rsiSeriesRef.current.setData(indicators.showRsi ? calculateRSI(candleData, indicators.rsiPeriod) : []);
+      }
+      if (macdLineSeriesRef.current && macdSignalSeriesRef.current && macdHistSeriesRef.current) {
+        if (indicators.showMacd) {
+          const m = calculateMACD(candleData);
+          macdLineSeriesRef.current.setData(m.macd);
+          macdSignalSeriesRef.current.setData(m.signal);
+          macdHistSeriesRef.current.setData(m.histogram);
+        } else {
+          macdLineSeriesRef.current.setData([]);
+          macdSignalSeriesRef.current.setData([]);
+          macdHistSeriesRef.current.setData([]);
+        }
+      }
 
       // If older bars were prepended, shift the visible logical range so the chart view stays pinned
       if (prevTotal > 0 && candleData.length > prevTotal && fittedRef.current === key) {
@@ -1155,14 +1516,6 @@ export function LwcCandlestickChart({
           });
         }
       }
-    }
-    const volumeSmaSeries = volumeSmaSeriesRef.current;
-    if (volumeSmaSeries) {
-      volumeSmaSeries.setData(
-        indicators.showVolume && indicators.showVolumeSma
-          ? toVolumeSmaData(toVolumeData(candles, volumeUpColor, volumeDownColor))
-          : []
-      );
     }
     lastCandleRef.current = lastCandle;
     candleDataContextRef.current = key;
@@ -1191,8 +1544,33 @@ export function LwcCandlestickChart({
     orderLevelsRef.current = orderLevels;
     const series = candleSeriesRef.current;
     if (!series) return;
-    syncPriceLines(series, orderLevels);
-  }, [orderLevels, syncPriceLines]);
+    syncPriceLines(series, showOrdersOverlay ? orderLevels : []);
+  }, [orderLevels, showOrdersOverlay, syncPriceLines]);
+
+  useEffect(() => {
+    const plugin = markersPluginRef.current;
+    if (!plugin) return;
+    if (!showMarkersOverlay || !executionMarkers || executionMarkers.length === 0 || candles.length === 0) {
+      plugin.setMarkers([]);
+      return;
+    }
+    const barIntervalSec = Math.max(1, Math.floor(intervalDurationMs(interval) / 1000));
+    const formatted: SeriesMarker<Time>[] = executionMarkers
+      .map((m) => {
+        const rawSec = m.time < 1e12 ? m.time : Math.floor(m.time / 1000);
+        const bucketSec = (Math.floor(rawSec / barIntervalSec) * barIntervalSec) as UTCTimestamp;
+        const isBuy = m.side === "buy";
+        return {
+          time: bucketSec,
+          position: (isBuy ? "belowBar" : "aboveBar") as "belowBar" | "aboveBar",
+          color: isBuy ? upColor : downColor,
+          shape: (isBuy ? "arrowUp" : "arrowDown") as "arrowUp" | "arrowDown",
+          text: m.label ?? (isBuy ? "B" : "S"),
+        };
+      })
+      .sort((a, b) => Number(a.time) - Number(b.time));
+    plugin.setMarkers(formatted);
+  }, [executionMarkers, showMarkersOverlay, candles.length, interval, upColor, downColor]);
 
   // Drawings for the active symbol. This is the second of the two attach points:
   // the chart-build effect handles the teardown/rebuild, this one handles the
@@ -1501,9 +1879,10 @@ export function LwcCandlestickChart({
 
   const last = candles[candles.length - 1];
   const lastVolumeSma = useMemo(() => {
-    const points = toVolumeSmaData(toVolumeData(candles));
-    return points.length ? points[points.length - 1].value : undefined;
+    const pt = toSingleVolumeSmaPoint(candles);
+    return pt ? pt.value : undefined;
   }, [candles]);
+  const barCountdown = last ? formatBarCountdown(last.time, interval, countdownNow) : null;
 
   // Bybit-style legend: shows the hovered bar, or the latest bar when idle.
   const lastBar =
@@ -1563,6 +1942,11 @@ export function LwcCandlestickChart({
       {shown && (
         <div className="pointer-events-none absolute top-1 left-2 z-10 flex flex-wrap items-center gap-x-2 text-2xs font-mono">
           <span className="font-bold text-white/90">{legendTitle}</span>
+          {barCountdown && (
+            <span className="rounded bg-white/[0.06] px-1 py-0.5 text-[10px] text-primary">
+              {barCountdown}
+            </span>
+          )}
           <span className="flex flex-wrap gap-x-2 text-white/50">
             {isLineChart ? (
               <span>C <span className={barTone}>{formatPrice(shown.c)}</span></span>
@@ -1580,6 +1964,10 @@ export function LwcCandlestickChart({
             {indicators.showMa7 && legend?.ma7 !== undefined && <span style={{ color: "#F0B90B" }}>MA({indicators.ma7Period}) <span className="text-white/80">{formatPrice(legend.ma7)}</span></span>}
             {indicators.showMa25 && legend?.ma25 !== undefined && <span style={{ color: "#E040FB" }}>MA({indicators.ma25Period}) <span className="text-white/80">{formatPrice(legend.ma25)}</span></span>}
             {indicators.showMa99 && legend?.ma99 !== undefined && <span style={{ color: "#00BCD4" }}>MA({indicators.ma99Period}) <span className="text-white/80">{formatPrice(legend.ma99)}</span></span>}
+            {indicators.showEma12 && legend?.ema12 !== undefined && <span style={{ color: "#FB923C" }}>EMA({indicators.ema12Period}) <span className="text-white/80">{formatPrice(legend.ema12)}</span></span>}
+            {indicators.showEma26 && legend?.ema26 !== undefined && <span style={{ color: "#38BDF8" }}>EMA({indicators.ema26Period}) <span className="text-white/80">{formatPrice(legend.ema26)}</span></span>}
+            {indicators.showRsi && legend?.rsi !== undefined && <span style={{ color: "#A855F7" }}>RSI({indicators.rsiPeriod}) <span className="text-white/80">{legend.rsi.toFixed(2)}</span></span>}
+            {indicators.showMacd && legend?.macd !== undefined && <span style={{ color: "#3B82F6" }}>MACD <span className="text-white/80">{formatPrice(legend.macd)}</span></span>}
           </span>
         </div>
       )}

@@ -27,8 +27,8 @@ export const MarginRecords = () => {
   const [selectedTransaction, setSelectedTransaction] = useState<any | null>(null);
 
   const { data: records, isLoading } = useQuery({
-    queryKey: tradingKeys.marginOrderHistory,
-    queryFn: () => tradingService.marginOrderHistory(),
+    queryKey: tradingKeys.marginTransactions(1),
+    queryFn: () => tradingService.marginTransactions({ page: 1, limit: 50 }),
     select: (res) => res?.data ?? [],
   });
 

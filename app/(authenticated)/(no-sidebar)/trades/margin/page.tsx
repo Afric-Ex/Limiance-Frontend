@@ -472,6 +472,8 @@ function MarginTrades() {
               priceRange={{ min: feed.low24h, max: feed.high24h }}
               lastPrice={lastTradedPrice}
               onLastPriceChange={setChartLastPrice}
+              pricePrecision={feed.precision.pricePrecision}
+              tickSize={feed.precision.tickSize}
               insightTabs
               recentTrades={recentTrades}
             />
@@ -607,6 +609,9 @@ function MarginTrades() {
                 priceRange={{ min: feed.low24h, max: feed.high24h }}
                 lastPrice={lastTradedPrice}
                 onLastPriceChange={setChartLastPrice}
+                pricePrecision={feed.precision.pricePrecision}
+                tickSize={feed.precision.tickSize}
+                recentTrades={recentTrades}
               />
             </div>
 

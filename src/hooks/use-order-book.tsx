@@ -282,6 +282,9 @@ export const useOrderBook = (pair: string, market: OrderBookMarket = "spot"): Or
     const unsubscribeMessages = [
       wsClient.subscribe(primaryTopic, payload, handleBookMessage),
       ...aliasTopics.map((topic) => wsClient.subscribe(topic, null, handleBookMessage)),
+      wsClient.subscribe("order_book_error", null, () => {
+        if (market === "spot") void fetchHttpFallback();
+      }),
     ];
 
     // HTTP only if the socket stays down past the grace period (connecting != failed).
