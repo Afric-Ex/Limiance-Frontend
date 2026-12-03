@@ -26,14 +26,15 @@ const inputStyles = {
 export const RegisterForm = () => {
   const t = useTranslations("Auth");
   const [isAgreed, setIsAgreed] = useState(false);
-  const { handleRegister, registerLoading, registerForm: form } = useAuth();
+  const { handleRegister, registerLoading, registerForm: form, submitSocialLogin } = useAuth();
   const storeEmail = useAuthStore((state) => state.email);
   const storePhone = useAuthStore((state) => state.phone);
 
   const loginWithGoogle = useGoogleLogin({
-    onSuccess: () => {
-      // Stub: auth wiring is not implemented yet. The Google access token is a
-      // bearer credential - never log or persist it.
+    onSuccess: (response) => {
+      const token = response.access_token;
+      if (!token) return;
+      submitSocialLogin(token);
     },
     onError: () => {
       // Login failed; no action taken.

@@ -38,11 +38,12 @@ export const tradingKeys = {
   unifiedOrderHistory: (marketType?: string, page?: number) => ["unified-order-history", marketType, page],
   tradeHistory: (market?: TradingMarket, pair?: string) => ["trade-history", market, pair],
   spotRecentTrades: (symbol?: string) => ["spot-recent-trades", symbol],
+  spotTradesByPair: (pair: string, limit?: number) => ["spot-trades-by-pair", pair, limit],
+  spotOcoById: (id: string) => ["spot-oco", id],
   klineData: (symbol: string, interval: string, market?: string) => ["kline", symbol, interval, market],
   gainersLosers: ["gainers-losers"],
   spotPrice: (symbol: string) => ["spot-price", symbol],
   spotOcos: (status?: string) => ["spot-ocos", status],
-  spotOcoById: (id: string) => ["spot-oco", id],
   spotOrderById: (id: string) => ["spot-order", id],
   spotPnlHistory: (symbol?: string) => ["spot-pnl-history", symbol],
   userFeeTier: ["user-fee-tier"] as const,
@@ -50,10 +51,16 @@ export const tradingKeys = {
   futuresMarkets: ["futures-markets"] as const,
   futuresFundingRate: (pair: string) => ["futures-funding-rate", pair],
   futuresPositionMode: ["futures-position-mode"] as const,
+  futuresMarginMode: ["futures-margin-mode"],
+  futuresAutoAddMargin: (symbol?: string, positionId?: string) =>
+    ["futures-auto-add-margin", symbol, positionId],
   futuresRiskLimit: (symbol?: string) => ["futures-risk-limit", symbol],
   futuresInsurance: (coin?: string) => ["futures-insurance", coin],
   futuresAdl: ["futures-adl"] as const,
-  futuresExecutions: (symbol?: string) => ["futures-executions", symbol],
+  futuresRecentTrades: (symbol?: string, limit?: number) => ["futures-recent-trades", symbol, limit],
+  futuresTradesByPair: (pair: string, limit?: number) => ["futures-trades-by-pair", pair, limit],
+  futuresExecutions: (symbolOrParams?: string | Record<string, unknown>) =>
+    ["futures-executions", symbolOrParams],
   futuresOrderById: (id: string) => ["futures-order", id],
   marginOrderHistory: ["margin-order-history"],
   marginOpenOrders: ["margin-open-orders"],
@@ -61,18 +68,100 @@ export const tradingKeys = {
   marginBorrowHistory: ["margin-borrow-history"],
   marginLiquidationHistory: ["margin-liquidation-history"],
   marginSettings: ["margin-settings"] as const,
+  marginLeverages: ["margin-leverages"],
   marginCollateral: ["margin-collateral"] as const,
   marginTransactions: (page?: number) => ["margin-transactions", page],
-  marginCapitalFlow: (type?: string, coin?: string) => ["margin-capital-flow", type, coin],
-  marginConditionalOrders: ["margin-conditional-orders"] as const,
+  marginCapitalFlow: (typeOrParams?: string | Record<string, unknown>, coin?: string) =>
+    typeof typeOrParams === "object"
+      ? ["margin-capital-flow", typeOrParams]
+      : ["margin-capital-flow", typeOrParams, coin],
+  marginConditional: ["margin-conditional"] as const,
+  marginConditionalOrders: ["margin-conditional"] as const,
+  marginTradesByPair: (pair: string, limit?: number) => ["margin-trades-by-pair", pair, limit],
   marginPnlHistory: (symbol?: string) => ["margin-pnl-history", symbol],
   futuresPnlHistory: (symbol?: string) => ["futures-pnl-history", symbol],
   unifiedAccount: ["unified-account"] as const,
+  unifiedTradesHistory: (params?: Record<string, unknown>) => ["unified-trades-history", params],
   convertHistory: ["convert-history"],
   fiatOrderHistory: ["fiat-order-history"],
   listedTokens: (params?: { query?: string; page?: number; limit?: number; isTradable?: boolean }) => ["listed-tokens", params],
   listedCurrencies: ["listed-currencies"],
 } as const;
+
+/**
+ * One leg of a `POST trading/spot/batch` request. The gateway expects the
+ * `symbol` as a slash pair (e.g. `BTC/USDT`); `price` is only meaningful for
+ * non-market legs.
+ */
+export interface SpotBatchOrderInput {
+  symbol: string;
+  side: "BUY" | "SELL";
+  type: "MARKET" | "LIMIT" | "STOP";
+  price?: number;
+  quantity: number;
+}
+
+/** Body accepted by `POST trading/spot/pre_check`. */
+export interface SpotPreCheckInput {
+  symbol: string;
+  side: "BUY" | "SELL";
+  /** Lower-case order type, per the gateway contract (`limit` / `market` / `stop`). */
+  type: "limit" | "market" | "stop";
+  price: number;
+  quantity: number;
+}
+
+/** One leg of a `POST trading/futures/batch` request (1–20 orders). */
+export interface FuturesBatchOrderInput {
+  pair: string;
+  side: "buy" | "sell";
+  type: "market" | "limit" | "stop";
+  price?: number;
+  quantity: number;
+  leverage?: number;
+  marginMode?: "cross" | "isolated";
+}
+
+/** Body accepted by `POST trading/futures/pre_check`. */
+export interface FuturesPreCheckInput {
+  pair: string;
+  side: "buy" | "sell";
+  type: "market" | "limit" | "stop";
+  price?: number;
+  quantity: number;
+  leverage?: number;
+  marginMode?: "cross" | "isolated";
+}
+
+/** One leg of a `POST trading/margin/batch` request. */
+export interface MarginBatchOrderInput {
+  symbol: string;
+  side: "BUY" | "SELL";
+  type: "limit" | "market";
+  price?: number;
+  quantity: number;
+  leverage?: number;
+}
+
+/** Body accepted by `POST trading/margin/pre_check`. */
+export interface MarginPreCheckInput {
+  symbol: string;
+  side: "BUY" | "SELL";
+  type: "limit" | "market";
+  price?: number;
+  quantity: number;
+  leverage?: number;
+}
+
+/** Body accepted by `POST trading/margin/tp` and `POST trading/margin/sl`. */
+export interface MarginConditionalOrderInput {
+  symbol: string;
+  order_side: "BUY" | "SELL";
+  order_type: "MARKET" | "LIMIT";
+  trigger_price: string;
+  quantity: string;
+  limit_price: string;
+}
 
 /** Amend payload accepted by PATCH trading/{spot,margin,futures}/orders/:id. */
 export interface OrderAmendInput {
@@ -138,6 +227,29 @@ export const tradingService = {
 
   tradeHistory: async (market: TradingMarketFilter, params?: { symbol?: string; page?: number; limit?: number }) => {
     const response = await api.get("trading/history", { params: { market, type: market, ...params } });
+    return response.data;
+  },
+
+  /** 30-day volume, VIP fee tier, maker/taker bps and LIM discount status. */
+  userFeeTier: async () => {
+    const response = await api.get("trading/user_fee_tier");
+    return response.data;
+  },
+
+  /** Unified execution history across spot, margin and futures. */
+  unifiedTradesHistory: async (params?: {
+    market_type?: "spot" | "margin" | "futures" | "all";
+    page?: number;
+    limit?: number;
+  }) => {
+    const response = await api.get("trading/trades/history", { params });
+    return response.data;
+  },
+
+  /** Recently listed trading pairs with 24h metrics. */
+  newListings: async (limitOrParams?: number | { page?: number; limit?: number }) => {
+    const params = typeof limitOrParams === "number" ? { limit: limitOrParams } : limitOrParams;
+    const response = await api.get("trading/new_listings", { params });
     return response.data;
   },
 
@@ -394,6 +506,129 @@ export const tradingService = {
     return response.data;
   },
 
+  /** GET trading/margin/settings — auto-borrow/repay, max leverage, mode. */
+  fetchMarginSettings: async () => {
+    const response = await api.get("trading/margin/settings");
+    return response.data;
+  },
+
+  /** PUT trading/margin/settings — borrow-and-repay configuration. */
+  updateMarginSettings: async (data: {
+    auto_borrow_enabled?: boolean;
+    auto_repay_enabled?: boolean;
+  }) => {
+    const response = await api.put("trading/margin/settings", data);
+    return response.data;
+  },
+
+  /** GET trading/margin/leverage — current margin leverages. */
+  fetchMarginLeverages: async () => {
+    const response = await api.get("trading/margin/leverage");
+    return response.data;
+  },
+
+  /** GET trading/margin/collateral — per-asset collateral balances. */
+  fetchMarginCollateral: async () => {
+    const response = await api.get("trading/margin/collateral");
+    return response.data;
+  },
+
+  /** GET trading/margin/capital_flow — capital flow records. */
+  fetchMarginCapitalFlow: async (params?: {
+    page?: number;
+    limit?: number;
+    type?: string;
+    coin?: string;
+  }) => {
+    const response = await api.get("trading/margin/capital_flow", { params });
+    return response.data;
+  },
+
+  /** POST trading/margin/batch — place several margin orders at once. */
+  placeMarginBatchOrders: async (orders: MarginBatchOrderInput[]) => {
+    const response = await api.post("trading/margin/batch", {
+      orders: orders.map((order) => ({
+        symbol: order.symbol,
+        side: order.side,
+        type: order.type,
+        ...(order.type !== "market" && Number.isFinite(Number(order.price))
+          ? { price: Number(order.price) }
+          : {}),
+        quantity: Number(order.quantity),
+        ...(Number.isFinite(Number(order.leverage)) ? { leverage: Number(order.leverage) } : {}),
+      })),
+    });
+    return response.data;
+  },
+
+  /** POST trading/margin/pre_check — validate a margin order without placing. */
+  preCheckMarginOrder: async (data: MarginPreCheckInput) => {
+    const response = await api.post("trading/margin/pre_check", {
+      symbol: data.symbol,
+      side: data.side,
+      type: data.type,
+      ...(data.type !== "market" && Number.isFinite(Number(data.price))
+        ? { price: Number(data.price) }
+        : {}),
+      quantity: Number(data.quantity),
+      ...(Number.isFinite(Number(data.leverage)) ? { leverage: Number(data.leverage) } : {}),
+    });
+    return response.data;
+  },
+
+  /** POST trading/margin/batch_cancel — cancel several margin orders. */
+  cancelMarginBatchOrders: async (orderIds: string[], symbol?: string) => {
+    const response = await api.post("trading/margin/batch_cancel", {
+      ...(orderIds.length ? { orderIds } : {}),
+      ...(symbol ? { symbol } : {}),
+    });
+    return response.data;
+  },
+
+  /** POST trading/margin/cancel_all — cancel all margin orders by pair. */
+  cancelAllMarginOrdersByPair: async (symbol: string) => {
+    const response = await api.post("trading/margin/cancel_all", null, {
+      params: { symbol },
+    });
+    return response.data;
+  },
+
+  /** DELETE trading/margin/conditional/:id — cancel a TP/SL/OCO leg. */
+  cancelMarginConditional: async (orderId: string) => {
+    const response = await api.delete(
+      `trading/margin/conditional/${encodeURIComponent(orderId)}`
+    );
+    return response.data;
+  },
+
+  /** POST trading/margin/tp — place a margin take-profit order. */
+  placeMarginTakeProfit: async (data: MarginConditionalOrderInput) => {
+    const response = await api.post("trading/margin/tp", data);
+    return response.data;
+  },
+
+  /** POST trading/margin/sl — place a margin stop-loss order. */
+  placeMarginStopLoss: async (data: MarginConditionalOrderInput) => {
+    const response = await api.post("trading/margin/sl", data);
+    return response.data;
+  },
+
+  /** GET trading/margin/trades/:pair — recent margin trades for one pair. */
+  fetchMarginTradesByPair: async (pair: string, limit?: number) => {
+    const compact = String(pair ?? "").replace(/[/\\\-_\s]/g, "").toUpperCase();
+    const response = await api.get(
+      `trading/margin/trades/${encodeURIComponent(compact)}`,
+      { params: limit ? { limit } : undefined }
+    );
+    return response.data;
+  },
+
+  /** GET trading/margin/conditional — active TP/SL/OCO conditional orders. */
+  fetchMarginConditionalOrders: async () => {
+    const response = await api.get("trading/margin/conditional");
+    return response.data;
+  },
+
   placeMarginOCOOrder: async (data: {
     symbol: string;
     order_side: string;
@@ -525,6 +760,131 @@ export const tradingService = {
     return response.data;
   },
 
+  /** GET trading/futures/adl — the user's ADL ranking. */
+  fetchFuturesAdl: async () => {
+    const response = await api.get("trading/futures/adl");
+    return response.data;
+  },
+
+  /** GET trading/futures/insurance — insurance fund balance (optional coin). */
+  fetchFuturesInsurance: async (params?: { coin?: string }) => {
+    const response = await api.get("trading/futures/insurance", { params });
+    return response.data;
+  },
+
+  /** GET trading/futures/risk_limit — risk-limit tiers, optionally by symbol. */
+  fetchFuturesRiskLimit: async (params?: { symbol?: string }) => {
+    const response = await api.get("trading/futures/risk_limit", { params });
+    return response.data;
+  },
+
+  /** GET trading/futures/recent_trades — recent public trades (symbol required). */
+  fetchFuturesRecentTrades: async (params: { symbol: string; limit?: number }) => {
+    const response = await api.get("trading/futures/recent_trades", { params });
+    return response.data;
+  },
+
+  /** GET trading/futures/trades/:pair — recent public trades for one pair. */
+  fetchFuturesTradesByPair: async (pair: string, limit?: number) => {
+    const compact = String(pair ?? "").replace(/[/\\\-_\s]/g, "").toUpperCase();
+    const response = await api.get(
+      `trading/futures/trades/${encodeURIComponent(compact)}`,
+      { params: limit ? { limit } : undefined }
+    );
+    return response.data;
+  },
+
+  /** GET trading/futures/executions — fill/execution records. */
+  fetchFuturesExecutions: async (params?: {
+    symbol?: string;
+    page?: number;
+    limit?: number;
+    cursor?: string;
+  }) => {
+    const response = await api.get("trading/futures/executions", { params });
+    return response.data;
+  },
+
+  /** POST trading/futures/set_position_mode — `hedge` or `one_way`. */
+  setFuturesPositionMode: async (mode: "hedge" | "one_way") => {
+    const response = await api.post("trading/futures/set_position_mode", { mode });
+    return response.data;
+  },
+
+  /** GET trading/futures/position_mode — current position mode. */
+  fetchFuturesPositionMode: async () => {
+    const response = await api.get("trading/futures/position_mode");
+    return response.data;
+  },
+
+  /** POST trading/futures/batch — place 1–20 futures orders at once. */
+  placeFuturesBatchOrders: async (orders: FuturesBatchOrderInput[]) => {
+    const response = await api.post("trading/futures/batch", {
+      orders: orders.map((order) => ({
+        pair: order.pair,
+        side: order.side,
+        type: order.type,
+        ...(order.type !== "market" && Number.isFinite(Number(order.price))
+          ? { price: Number(order.price) }
+          : {}),
+        quantity: Number(order.quantity),
+        ...(Number.isFinite(Number(order.leverage)) ? { leverage: Number(order.leverage) } : {}),
+        ...(order.marginMode ? { marginMode: order.marginMode } : {}),
+      })),
+    });
+    return response.data;
+  },
+
+  /** POST trading/futures/pre_check — validate margin/rules without placing. */
+  preCheckFuturesOrder: async (data: FuturesPreCheckInput) => {
+    const response = await api.post("trading/futures/pre_check", {
+      pair: data.pair,
+      side: data.side,
+      type: data.type,
+      ...(data.type !== "market" && Number.isFinite(Number(data.price))
+        ? { price: Number(data.price) }
+        : {}),
+      quantity: Number(data.quantity),
+      ...(Number.isFinite(Number(data.leverage)) ? { leverage: Number(data.leverage) } : {}),
+      ...(data.marginMode ? { marginMode: data.marginMode } : {}),
+    });
+    return response.data;
+  },
+
+  /** POST trading/futures/batch_cancel — cancel up to 20 orders (ids and/or symbol). */
+  cancelFuturesBatchOrders: async (orderIds: string[], symbol?: string) => {
+    const response = await api.post("trading/futures/batch_cancel", {
+      ...(orderIds.length ? { orderIds } : {}),
+      ...(symbol ? { symbol } : {}),
+    });
+    return response.data;
+  },
+
+  /** POST trading/futures/manual_margin — add collateral to one position. */
+  addFuturesManualMargin: async (data: { positionId: string; amount: string }) => {
+    const response = await api.post("trading/futures/manual_margin", data);
+    return response.data;
+  },
+
+  /**
+   * GET trading/futures/auto_add_margin — toggle auto-add margin on a position
+   * or symbol. Documented as GET with a JSON body, so the payload goes in `data`.
+   */
+  setFuturesAutoAddMargin: async (data: {
+    positionId?: string;
+    symbol?: string;
+    enabled: boolean;
+  }) => {
+    const response = await api.get("trading/futures/auto_add_margin", { data });
+    return response.data;
+  },
+
+  /** GET trading/futures/get_margin_mode — current futures margin mode. */
+  fetchFuturesMarginMode: async (params?: { page?: number; limit?: number }) => {
+    const response = await api.get("trading/futures/get_margin_mode", { params });
+    return response.data;
+  },
+
 
   // ─── Orders & History ────────────────────────────────────────────────────
   fetchOpenOrders: async (params?: { pair?: string; market_type?: TradingMarketFilter }) => {
@@ -580,6 +940,55 @@ export const tradingService = {
     return response.data;
   },
 
+  /** GET trading/spot/ocos/:id — full detail for one OCO order. */
+  fetchSpotOCOById: async (ocoId: string) => {
+    const response = await api.get(`trading/spot/ocos/${encodeURIComponent(ocoId)}`);
+    return response.data;
+  },
+
+  /**
+   * POST trading/spot/pre_check — server-side validation + fee/notional preview
+   * before an order is submitted. Resolves with the raw gateway envelope.
+   */
+  preCheckSpotOrder: async (data: SpotPreCheckInput) => {
+    const response = await api.post("trading/spot/pre_check", {
+      symbol: data.symbol,
+      side: data.side,
+      type: data.type,
+      price: Number(data.price),
+      quantity: Number(data.quantity),
+    });
+    return response.data;
+  },
+
+  /** POST trading/spot/batch — submit several spot orders atomically. */
+  placeSpotBatchOrders: async (orders: SpotBatchOrderInput[]) => {
+    const response = await api.post("trading/spot/batch", {
+      orders: orders.map((order) => ({
+        symbol: order.symbol,
+        side: order.side,
+        type: order.type,
+        ...(order.type !== "MARKET" && Number.isFinite(Number(order.price))
+          ? { price: Number(order.price) }
+          : {}),
+        quantity: Number(order.quantity),
+      })),
+    });
+    return response.data;
+  },
+
+  /**
+   * POST trading/spot/batch_cancel — cancel several spot orders. The gateway
+   * takes a single `symbol`, so callers group selected orders by pair.
+   */
+  cancelSpotBatchOrders: async (orderIds: string[], symbol: string) => {
+    const response = await api.post("trading/spot/batch_cancel", {
+      orderIds,
+      symbol,
+    });
+    return response.data;
+  },
+
   spotPnlHistory: async (params?: { symbol?: string; page?: number; limit?: number }) => {
     const response = await api.get("trading/spot/pnl_history", { params });
     return response.data;
@@ -620,6 +1029,16 @@ export const tradingService = {
 
   futuresRecentTrades: async (params?: { symbol?: string; limit?: number | string }) => {
     const response = await api.get("trading/futures/recent_trades", { params });
+    return response.data;
+  },
+
+  /** GET trading/spot/trades/:pair — recent public trades for one spot pair. */
+  spotTradesByPair: async (pair: string, limit?: number) => {
+    const compact = String(pair ?? "").replace(/[/\\\-_\s]/g, "").toUpperCase();
+    const response = await api.get(
+      `trading/spot/trades/${encodeURIComponent(compact)}`,
+      { params: limit ? { limit } : undefined }
+    );
     return response.data;
   },
 
@@ -728,16 +1147,6 @@ export const tradingService = {
   },
 
   // ─── Extended Spot / Margin / Futures / Unified Endpoints ────────────────
-  newListings: async (params?: { page?: number; limit?: number }) => {
-    const response = await api.get("trading/new_listings", { params });
-    return response.data;
-  },
-
-  userFeeTier: async () => {
-    const response = await api.get("trading/user_fee_tier");
-    return response.data;
-  },
-
   futuresMarkets: async () => {
     const response = await api.get("trading/futures/markets");
     return response.data;
@@ -840,11 +1249,6 @@ export const tradingService = {
     return response.data;
   },
 
-  updateMarginSettings: async (data: { auto_borrow_enabled: boolean; auto_repay_enabled: boolean }) => {
-    const response = await api.put("trading/margin/settings", data);
-    return response.data;
-  },
-
   marginCollateral: async () => {
     const response = await api.get("trading/margin/collateral");
     return response.data;
@@ -927,21 +1331,6 @@ export const tradingService = {
 
   futuresPositionMode: async () => {
     const response = await api.get("trading/futures/position_mode");
-    return response.data;
-  },
-
-  setFuturesPositionMode: async (mode: "one_way" | "hedge") => {
-    const response = await api.post("trading/futures/set_position_mode", { mode });
-    return response.data;
-  },
-
-  setFuturesAutoAddMargin: async (data: { positionId?: string; symbol?: string; enabled: boolean }) => {
-    const response = await api.post("trading/futures/auto_add_margin", data);
-    return response.data;
-  },
-
-  addFuturesManualMargin: async (data: { positionId: string; amount: string }) => {
-    const response = await api.post("trading/futures/manual_margin", data);
     return response.data;
   },
 

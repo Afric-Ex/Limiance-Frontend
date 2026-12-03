@@ -12,8 +12,8 @@ dayjs.extend(relativeTime);
 
 import { useNotificationStore, AppNotification } from "@/src/stores/notification-store";
 import { notificationKeys, notificationService } from "@/src/services/notification";
-import { useNotifications } from "@/src/hooks/use-notifications";
-import { useQueryClient } from "@tanstack/react-query";
+import { useNotifications, normalizeNotification } from "@/src/hooks/use-notifications";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 export const useNotificationCount = () => {
   const unreadCount = useNotificationStore((state) => state.unreadCount);
@@ -207,6 +207,17 @@ export const NotificationDetailModal = () => {
   const viewing = useNotificationStore((state) => state.viewing);
   const closeNotification = useNotificationStore((state) => state.closeNotification);
 
+  // Refresh the full record from the API when the modal opens; the list may
+  // only carry a truncated body. The cached store item is the fallback.
+  const { data: detail } = useQuery({
+    queryKey: notificationKeys.detail(viewing?.id ?? ""),
+    queryFn: async () => normalizeNotification(await notificationService.getNotificationById(viewing!.id)),
+    enabled: Boolean(viewing?.id),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const active = detail ?? viewing;
+
   return (
     <Modal
       opened={Boolean(viewing)}
@@ -219,7 +230,7 @@ export const NotificationDetailModal = () => {
         close: "text-white/50 hover:text-white",
       }}
     >
-      {viewing ? (
+      {active ? (
         <div className="flex flex-col pt-2">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-primary/20">
@@ -227,28 +238,28 @@ export const NotificationDetailModal = () => {
             </div>
             <div className="flex flex-col gap-0.5 min-w-0">
               <span className="text-base font-bold text-white leading-tight">
-                {viewing.title}
+                {active.title}
               </span>
-              {viewing.type && (
+              {active.type && (
                 <span className="text-2xs uppercase tracking-wider text-primary/80 font-semibold">
-                  {viewing.type.replaceAll("_", " ")}
+                  {active.type.replaceAll("_", " ")}
                 </span>
               )}
             </div>
           </div>
 
           <p className="text-sm text-white/70 leading-relaxed whitespace-pre-wrap">
-            {viewing.body}
+            {active.body}
           </p>
 
           <div className="flex items-center justify-between mt-6">
             <span className="text-micro text-white/30">
-              {dayjs(viewing.createdAt).format("MMM D, YYYY h:mm A")}
+              {dayjs(active.createdAt).format("MMM D, YYYY h:mm A")}
             </span>
-            {viewing.link ? (
+            {active.link ? (
               <button
                 onClick={() => {
-                  const link = viewing.link;
+                  const link = active.link;
                   closeNotification();
                   if (link) {
                     router.push(link);
@@ -260,7 +271,7 @@ export const NotificationDetailModal = () => {
               </button>
             ) : (
               <span className="text-micro text-white/30">
-                {viewing.read ? "Read" : "Unread"}
+                {active.read ? "Read" : "Unread"}
               </span>
             )}
           </div>

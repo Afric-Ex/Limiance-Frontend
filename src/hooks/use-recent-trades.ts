@@ -69,6 +69,37 @@ export function useRecentTrades(pair: string, market: OrderBookMarket) {
     setTrades([]);
     setIsLoading(true);
 
+    // REST seed for spot: the WS snapshot can be delayed (or absent on a cold
+    // socket), so hydrate the tape from `GET spot/trades/:pair` first. Live
+    // frames still take over once the `recent_trades` snapshot arrives.
+    if (market === "spot" || market === "futures" || market === "margin") {
+      const request =
+        market === "spot"
+          ? tradingService.spotTradesByPair(pair, 100)
+          : market === "margin"
+            ? tradingService.fetchMarginTradesByPair(pair, 100)
+            : tradingService
+                .fetchFuturesTradesByPair(pair, 100)
+                .catch(() =>
+                  tradingService.fetchFuturesRecentTrades({
+                    symbol: normalizePair(pair),
+                    limit: 100,
+                  })
+                );
+      request
+        .then((res) => {
+          if (!active) return;
+          const rest = filterRecentTradesByPair(readTrades(res), pair);
+          if (rest.length > 0) {
+            setTrades((current) => (current.length > 0 ? current : rest));
+          }
+          if (rest.length > 0) setIsLoading(false);
+        })
+        .catch(() => {
+          // Non-blocking: the WS subscription below is still authoritative.
+        });
+    }
+
     const symbol = normalizePair(pair);
     const slashParts = String(pair ?? "").trim().toUpperCase().split(/[/\-_:\s]+/).filter(Boolean);
     const slashedPair = slashParts.length === 2 ? `${slashParts[0]}/${slashParts[1]}` : pair;

@@ -43,6 +43,21 @@ export const assetKeys = {
   convertAsset: ["convert-asset"],
   externalTransferCode: (asset: string) => ["external-transfer-code", asset],
   walletById: (id: string) => ["wallet-by-id", id],
+  walletTransactionHistory: (walletId: string, params?: any) => [
+    "wallet-transaction-history",
+    walletId,
+    params,
+  ],
+  walletFees: (params?: any) => ["wallet-fees", params],
+  spotBalance: ["wallet-balance", "spot"],
+  futuresBalance: ["wallet-balance", "futures"],
+  totalBalance: ["wallet-balance", "total"],
+  depositAddress: (params?: any) => ["wallet-deposit-address", params],
+  walletConversionRate: (fromAsset: string, toAsset: string) => [
+    "wallet-conversion-rate",
+    fromAsset,
+    toAsset,
+  ],
 } as const;
 
 export const asset = {
@@ -247,6 +262,86 @@ export const asset = {
 
   getWalletById: async (walletId: string) => {
     const response = await api.get(`wallet/${walletId}`);
+    return response.data;
+  },
+
+  suspendWallet: async (walletId: string) => {
+    const response = await api.post(`wallet/wallets/${walletId}/suspend`);
+    return response.data;
+  },
+
+  deleteWallet: async (walletId: string) => {
+    const response = await api.delete(`wallet/wallets/${walletId}`);
+    return response.data;
+  },
+
+  updateWhitelistAlias: async (data: {
+    chain?: string;
+    address: string;
+    name: string;
+  }) => {
+    const response = await api.put("wallet/whitelist/alias", data);
+    return response.data;
+  },
+
+  updateWhitelistAliasPatch: async (data: {
+    chain?: string;
+    address: string;
+    name: string;
+  }) => {
+    const response = await api.patch("wallet/whitelist/alias", data);
+    return response.data;
+  },
+
+  /** Network withdrawal/transfer fees from the wallet service. */
+  walletFees: async (params?: { asset?: string; chain?: string; network?: string }) => {
+    const response = await api.get("wallet/fees", { params });
+    return response.data;
+  },
+
+  /** Transaction history scoped to a single wallet id. */
+  walletTransactionHistory: async (
+    walletId: string,
+    params?: { page?: number; limit?: number; transaction_type?: string }
+  ) => {
+    const response = await api.get(`wallet/${walletId}/transaction_history`, { params });
+    return response.data;
+  },
+
+  walletTransactionsHistory: async (
+    walletId: string,
+    params?: { page?: number; limit?: number; transaction_type?: string }
+  ) => {
+    const response = await api.get(`wallet/${walletId}/transactions_history`, { params });
+    return response.data;
+  },
+
+  spotBalance: async () => {
+    const response = await api.get("wallet/balance/spot");
+    return response.data;
+  },
+
+  futuresBalance: async () => {
+    const response = await api.get("wallet/balance/futures");
+    return response.data;
+  },
+
+  totalBalance: async () => {
+    const response = await api.get("wallet/balance/total");
+    return response.data;
+  },
+
+  depositAddress: async (params?: { asset?: string; chain?: string; network?: string }) => {
+    const response = await api.get("wallet/deposit/address", { params });
+    return response.data;
+  },
+
+  walletConversionRate: async (params: { fromAsset: string; toAsset: string; amount?: string }) => {
+    const response = await api.post("wallet/conversion_rate", {
+      fromSymbol: params.fromAsset?.toUpperCase(),
+      toSymbol: params.toAsset?.toUpperCase(),
+      amount: params.amount,
+    });
     return response.data;
   },
 };

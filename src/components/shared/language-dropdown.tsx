@@ -11,10 +11,41 @@ import {
   type Locale,
 } from "@/i18n/routing";
 import { useLocaleSwitcher } from "@/src/hooks/use-locale-switcher";
+import { useQuery } from "@tanstack/react-query";
+import { referenceKeys, referenceService } from "@/src/services/reference";
 
 export const LanguageDropdown = ({ isMobile }: { isMobile?: boolean }) => {
   const t = useTranslations("Common");
   const { locale, switchLocale, isPending } = useLocaleSwitcher();
+
+  // Gateway advertises the supported languages; keep the bundled locale set
+  // when the call fails or returns nothing so the picker never goes empty.
+  const { data: languageData } = useQuery({
+    queryKey: referenceKeys.languages,
+    queryFn: () => referenceService.getLanguages(),
+    staleTime: 60 * 60 * 1000,
+    retry: false,
+  });
+  const supportedCodes = (() => {
+    const payload: any = languageData;
+    const list = Array.isArray(payload?.data)
+      ? payload.data
+      : Array.isArray(payload?.languages)
+        ? payload.languages
+        : Array.isArray(payload)
+          ? payload
+          : [];
+    return new Set(
+      list
+        .map((item: any) => String(item?.code ?? item?.language ?? item ?? "").toLowerCase())
+        .filter(Boolean)
+    );
+  })();
+  const availableLocales =
+    supportedCodes.size > 0
+      ? locales.filter((item: Locale) => supportedCodes.has(item.toLowerCase()))
+      : locales;
+  const visibleLocales = availableLocales.length > 0 ? availableLocales : locales;
 
   return (
     <div
@@ -56,7 +87,7 @@ export const LanguageDropdown = ({ isMobile }: { isMobile?: boolean }) => {
             </span>
 
             <div className="flex flex-col gap-1" role="listbox" aria-label={t("selectLanguage")}>
-              {locales.map((item: Locale) => {
+              {visibleLocales.map((item: Locale) => {
                 const active = locale === item;
                 return (
                   <button
