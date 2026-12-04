@@ -2,15 +2,24 @@
 
 import { Loader } from "@mantine/core";
 import { modals } from "@mantine/modals";
-import { MdOutlineClose, MdOutlineAccountBalanceWallet } from "react-icons/md";
-import { useState, useEffect } from "react";
+import {
+  MdOutlineClose,
+  MdOutlineAccountBalanceWallet,
+  MdSearch,
+  MdCheck,
+} from "react-icons/md";
+import { useState, useEffect, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { userKeys, userService } from "@/src/services/user";
 import { buildSettingsPayload } from "@/src/lib/user-settings";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
+import type {
+  LimDiscountMarket,
+  LimDiscountPairSelection,
+} from "@/src/types/settings";
 
-const settings = [
+const feeToggles = [
   {
     key: "useLIMToPayFees",
     title: "Use LIM to pay fees",
@@ -26,56 +35,174 @@ const settings = [
     title: "Use LIM to pay USDⓈ-M Futures fees",
     desc: "Enjoy 10% discount on futures fees",
   },
+] as const;
+
+const marketTabs: { key: LimDiscountMarket; label: string }[] = [
+  { key: "spot", label: "Spot" },
+  { key: "margin", label: "Margin" },
+  { key: "futures", label: "Futures" },
 ];
+
+type FeeToggleKey = (typeof feeToggles)[number]["key"];
+type FeeToggles = Record<FeeToggleKey, boolean>;
+
+const EMPTY_SELECTION: LimDiscountPairSelection = {
+  spot: [],
+  margin: [],
+  futures: [],
+};
+
+const toPairList = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+
+const normalizeSelection = (raw: unknown): LimDiscountPairSelection => {
+  const source = (raw ?? {}) as Record<string, unknown>;
+  return {
+    spot: toPairList(source.spot),
+    margin: toPairList(source.margin),
+    futures: toPairList(source.futures),
+  };
+};
+
+const samePair = (a: string, b: string) =>
+  a.trim().toUpperCase() === b.trim().toUpperCase();
+
+const formatDiscount = (raw: unknown): string | null => {
+  const value = String(raw ?? "").trim();
+  if (!value) return null;
+  return value.endsWith("%") ? value : `${value}%`;
+};
 
 export const FeeDeduction = () => {
   const queryClient = useQueryClient();
-  
-  // Fetch current settings from backend
+
+  // Fee deduction toggles live on the full settings document.
   const { data: settingsData, isLoading: settingsLoading } = useQuery({
     queryKey: userKeys.settings,
     queryFn: () => userService.getSettings(),
     select: (res: any) => res.data ?? res,
   });
 
-  const [tradeFeeDeductions, setTradeFeeDeductions] = useState({
+  // Selected pairs + admin-configured eligible pairs come from the dedicated
+  // endpoint, which also carries each pair's LIM discount percentage.
+  const {
+    data: pairSettings,
+    isLoading: pairsLoading,
+    isError: pairsError,
+  } = useQuery({
+    queryKey: userKeys.limDiscountPairs,
+    queryFn: () => userService.getLimDiscountPairs(),
+    select: (res: any) => res.data ?? res,
+    retry: false,
+  });
+
+  const [tradeFeeDeductions, setTradeFeeDeductions] = useState<FeeToggles>({
     useLIMToPayFees: false,
     useLIMToPayFuturesFees: false,
     useLIMToPayMarginFees: false,
   });
+  const [selectedPairs, setSelectedPairs] =
+    useState<LimDiscountPairSelection>(EMPTY_SELECTION);
+  const [activeMarket, setActiveMarket] = useState<LimDiscountMarket>("spot");
+  const [pairSearch, setPairSearch] = useState("");
 
-  // Initialize from backend data
   useEffect(() => {
-    if (settingsData?.tradeFeeDeductions) {
-      setTradeFeeDeductions(settingsData.tradeFeeDeductions);
-    }
+    const deductions = settingsData?.tradeFeeDeductions;
+    if (!deductions) return;
+    setTradeFeeDeductions({
+      useLIMToPayFees: Boolean(deductions.useLIMToPayFees),
+      useLIMToPayMarginFees: Boolean(deductions.useLIMToPayMarginFees),
+      useLIMToPayFuturesFees: Boolean(deductions.useLIMToPayFuturesFees),
+    });
   }, [settingsData]);
 
-  const toggle = (key: string) => {
-    setTradeFeeDeductions((prev) => ({
-      ...prev,
-      [key]: !prev[key as keyof typeof prev],
-    }));
+  useEffect(() => {
+    if (!pairSettings) return;
+    setSelectedPairs(normalizeSelection(pairSettings.limDiscountPairs));
+  }, [pairSettings]);
+
+  const pairsAvailable = Boolean(pairSettings) && !pairsError;
+
+  const availableForMarket = useMemo(() => {
+    const list = pairSettings?.availablePairs?.[activeMarket];
+    return Array.isArray(list) ? list : [];
+  }, [pairSettings, activeMarket]);
+
+  const filteredPairs = useMemo(() => {
+    const query = pairSearch.trim().toLowerCase();
+    if (!query) return availableForMarket;
+    return availableForMarket.filter(
+      (pair) =>
+        pair.symbol.toLowerCase().includes(query) ||
+        String(pair.base ?? "").toLowerCase().includes(query) ||
+        String(pair.quote ?? "").toLowerCase().includes(query)
+    );
+  }, [availableForMarket, pairSearch]);
+
+  const toggle = (key: FeeToggleKey) => {
+    setTradeFeeDeductions((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const togglePair = (symbol: string) => {
+    setSelectedPairs((prev) => {
+      const current = prev[activeMarket];
+      const isSelected = current.some((pair) => samePair(pair, symbol));
+      return {
+        ...prev,
+        [activeMarket]: isSelected
+          ? current.filter((pair) => !samePair(pair, symbol))
+          : [...current, symbol],
+      };
+    });
   };
 
   const { mutate: saveFeeDeductions, isPending } = useMutation({
-    mutationFn: (): Promise<any> =>
-      userService.updateSettings(buildSettingsPayload(settingsData, { tradeFeeDeductions })),
+    mutationFn: async () => {
+      const tradePatch = {
+        ...tradeFeeDeductions,
+        ...(pairsAvailable ? { limDiscountPairs: selectedPairs } : {}),
+      };
+
+      const requests: Promise<unknown>[] = [
+        userService.updateSettings(
+          buildSettingsPayload(settingsData, { tradeFeeDeductions: tradePatch })
+        ),
+      ];
+
+      // Only sync the dedicated pair endpoint when we actually loaded the
+      // current selection, otherwise we'd risk overwriting it with an empty one.
+      if (pairsAvailable) {
+        requests.push(
+          userService.updateLimDiscountPairs({
+            spot: selectedPairs.spot,
+            margin: selectedPairs.margin,
+            futures: selectedPairs.futures,
+          })
+        );
+      }
+
+      await Promise.all(requests);
+    },
     onSuccess: () => {
       successNotification("Fee deduction settings updated");
       queryClient.invalidateQueries({ queryKey: userKeys.settings });
+      queryClient.invalidateQueries({ queryKey: userKeys.limDiscountPairs });
       modals.closeAll();
     },
     onError: (e: any) => errorMessageHandler(e),
   });
 
-  if (settingsLoading) {
+  if (settingsLoading || pairsLoading) {
     return (
       <div className="flex items-center justify-center min-h-[300px]">
         <Loader color="blue" />
       </div>
     );
   }
+
+  const activeSelection = selectedPairs[activeMarket] ?? [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -100,8 +227,8 @@ export const FeeDeduction = () => {
       <div className="h-px bg-white/[0.06]" />
 
       <div className="flex flex-col gap-2">
-        {settings.map(({ key, title, desc }) => {
-          const isOn = tradeFeeDeductions[key as keyof typeof tradeFeeDeductions];
+        {feeToggles.map(({ key, title, desc }) => {
+          const isOn = tradeFeeDeductions[key];
           return (
             <div
               key={key}
@@ -113,6 +240,7 @@ export const FeeDeduction = () => {
               </div>
               <button
                 onClick={() => toggle(key)}
+                aria-pressed={isOn}
                 className={`relative w-11 h-6 rounded-full transition-colors shrink-0 ml-4 ${
                   isOn ? "bg-primary-strong" : "bg-white/[0.12]"
                 }`}
@@ -126,6 +254,127 @@ export const FeeDeduction = () => {
             </div>
           );
         })}
+      </div>
+
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col gap-0.5">
+            <h5 className="text-[var(--text-body)] font-semibold text-[var(--color-text-primary)]">LIM discount pairs</h5>
+            <p className="text-[var(--text-caption)] text-[var(--color-text-secondary)]">
+              Choose which eligible pairs use your LIM discount.
+            </p>
+          </div>
+        </div>
+
+        {pairsError ? (
+          <div className="rounded-xl border border-amber-400/20 bg-amber-400/[0.06] px-4 py-3 text-[var(--text-caption)] text-amber-100/80">
+            Discount pair settings are unavailable right now. Your fee toggles can
+            still be saved.
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-1.5 rounded-xl border border-white/[0.06] bg-white/[0.02] p-1">
+              {marketTabs.map(({ key, label }) => {
+                const isActive = activeMarket === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => {
+                      setActiveMarket(key);
+                      setPairSearch("");
+                    }}
+                    className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-[var(--text-caption)] font-semibold transition-colors ${
+                      isActive
+                        ? "bg-primary-strong text-white"
+                        : "text-white/55 hover:bg-white/[0.05] hover:text-white"
+                    }`}
+                  >
+                    {label}
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                        isActive ? "bg-white/20 text-white" : "bg-white/[0.08] text-white/60"
+                      }`}
+                    >
+                      {selectedPairs[key].length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="relative">
+              <MdSearch
+                size={16}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-white/35"
+              />
+              <input
+                type="search"
+                value={pairSearch}
+                onChange={(event) => setPairSearch(event.target.value)}
+                placeholder="Search pairs"
+                aria-label="Search discount pairs"
+                className="h-9 w-full rounded-lg border border-white/[0.08] bg-black/20 pl-9 pr-3 text-[var(--text-caption)] text-white outline-none placeholder:text-white/30 focus:border-primary/60"
+              />
+            </div>
+
+            {filteredPairs.length === 0 ? (
+              <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-6 text-center text-[var(--text-caption)] text-white/45">
+                {availableForMarket.length === 0
+                  ? `No ${activeMarket} pairs have LIM discounts enabled.`
+                  : "No pairs match your search."}
+              </div>
+            ) : (
+              <div className="flex max-h-[260px] flex-col gap-1.5 overflow-y-auto pr-1">
+                {filteredPairs.map((pair) => {
+                  const eligible = pair.lim_discount_enabled !== false;
+                  const isSelected = activeSelection.some((item) =>
+                    samePair(item, pair.symbol)
+                  );
+                  const discount = formatDiscount(pair.lim_discount_pct);
+                  return (
+                    <button
+                      key={pair.symbol}
+                      type="button"
+                      disabled={!eligible}
+                      aria-pressed={isSelected}
+                      onClick={() => togglePair(pair.symbol)}
+                      className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                        !eligible
+                          ? "cursor-not-allowed border-white/[0.04] bg-white/[0.01] opacity-50"
+                          : isSelected
+                            ? "border-primary/40 bg-primary/[0.08]"
+                            : "border-white/[0.06] bg-white/[0.02] hover:border-white/[0.14]"
+                      }`}
+                    >
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                          isSelected
+                            ? "border-primary-strong bg-primary-strong text-white"
+                            : "border-white/[0.18] bg-transparent text-transparent"
+                        }`}
+                      >
+                        <MdCheck size={13} />
+                      </span>
+                      <span className="flex-1 truncate text-[var(--text-body)] font-semibold text-[var(--color-text-primary)]">
+                        {pair.symbol}
+                      </span>
+                      {discount ? (
+                        <span className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                          {discount} off
+                        </span>
+                      ) : !eligible ? (
+                        <span className="shrink-0 text-[10px] font-medium text-white/35">
+                          Not eligible
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       <div className="h-px bg-white/[0.06] mt-2" />

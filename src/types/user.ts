@@ -40,6 +40,11 @@ export interface UserSettings {
     useLIMToPayFees: boolean;
     useLIMToPayFuturesFees: boolean;
     useLIMToPayMarginFees: boolean;
+    limDiscountPairs?: {
+      spot: string[];
+      margin: string[];
+      futures: string[];
+    };
   };
   tradeOrdersNotificationReminder: {
     autoBorrowRepayMargin: boolean;

@@ -24,6 +24,11 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     useLIMToPayFees: false,
     useLIMToPayFuturesFees: false,
     useLIMToPayMarginFees: false,
+    limDiscountPairs: {
+      spot: [],
+      margin: [],
+      futures: [],
+    },
   },
   tradeOrdersNotificationReminder: {
     autoBorrowRepayMargin: false,
