@@ -16,10 +16,31 @@ export interface PriceAlerts {
   priceOn: boolean;
 }
 
+export type LimDiscountMarket = "spot" | "margin" | "futures";
+
+/** Admin-configured pair that is eligible for a LIM fee discount. */
+export interface LimDiscountPairConfig {
+  symbol: string;
+  base: string;
+  quote: string;
+  lim_discount_enabled: boolean;
+  lim_discount_pct: string;
+}
+
+/** The pairs the user has selected for LIM fee discounts, per market. */
+export type LimDiscountPairSelection = Record<LimDiscountMarket, string[]>;
+
+/** Admin-eligible pairs grouped by market. */
+export type LimDiscountAvailablePairs = Record<
+  LimDiscountMarket,
+  LimDiscountPairConfig[]
+>;
+
 export interface TradeFeeDeductions {
   useLIMToPayFees: boolean;
   useLIMToPayFuturesFees: boolean;
   useLIMToPayMarginFees: boolean;
+  limDiscountPairs: LimDiscountPairSelection;
 }
 
 export interface TradeOrdersNotificationReminder {
@@ -35,6 +56,27 @@ export interface TransactionNotifications {
   spotNotificationSound: boolean;
   spotTradingNotification: boolean;
 }
+
+/** Payload returned by `GET users/lim_discount_pairs`. */
+export interface LimDiscountPairsSettings {
+  useLIMToPayFees: boolean;
+  useLIMToPayMarginFees: boolean;
+  useLIMToPayFuturesFees: boolean;
+  limDiscountPairs: LimDiscountPairSelection;
+  availablePairs: LimDiscountAvailablePairs;
+}
+
+/** Body accepted by `PATCH users/lim_discount_pairs` for a batch update. */
+export interface LimDiscountPairsBatchUpdate {
+  spot?: string[];
+  margin?: string[];
+  futures?: string[];
+}
+
+/** Body accepted by `PATCH users/lim_discount_pairs` for a single market. */
+export type LimDiscountPairsMarketUpdate =
+  | { marketType: LimDiscountMarket; pairs: string[] }
+  | { marketType: LimDiscountMarket; pair: string; enabled?: boolean };
 
 export interface UserSettings {
   antiPhishingCode: string;

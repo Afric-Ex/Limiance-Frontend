@@ -7,6 +7,17 @@ export type OrderSide = "buy" | "sell";
 export type TradingMarket = "spot" | "margin" | "futures";
 export type TradingMarketFilter = TradingMarket | "all";
 export type SpotOrderType = "buy_limit" | "sell_limit" | "buy_stop" | "sell_stop" | "market";
+export type FuturesOrderType =
+  | "market"
+  | "limit"
+  | "stop"
+  | "stop_market"
+  | "stop_limit"
+  | "take_profit"
+  | "take_profit_market"
+  | "take_profit_limit"
+  | "stop_buy"
+  | "stop_sell";
 
 const compactSymbol = (base: string, quote: string) => `${base}${quote}`.toUpperCase();
 const slashSymbol = (base: string, quote: string) => `${base}/${quote}`.toUpperCase();
@@ -168,14 +179,14 @@ export interface OrderAmendInput {
   orderId: string;
   price?: number | string;
   quantity?: number | string;
+  triggerPrice?: number | string;
   takeProfit?: number | string;
   stopLoss?: number | string;
 }
 
 /**
- * The gateway binds camelCase numeric fields (price, quantity, takeProfit,
- * stopLoss). Empty / non-numeric values are dropped so they never overwrite an
- * existing level; 0 is sent explicitly and clears the TP/SL.
+ * The gateway binds camelCase numeric fields. Empty / non-numeric values are
+ * dropped so they never overwrite an existing level; 0 clears TP/SL.
  */
 function buildOrderAmendBody(data: OrderAmendInput): Record<string, number> {
   const body: Record<string, number> = {};
@@ -186,6 +197,7 @@ function buildOrderAmendBody(data: OrderAmendInput): Record<string, number> {
   };
   put("price", data.price);
   put("quantity", data.quantity);
+  put("triggerPrice", data.triggerPrice);
   put("takeProfit", data.takeProfit);
   put("stopLoss", data.stopLoss);
   return body;
@@ -261,6 +273,8 @@ export const tradingService = {
     type: "buy_limit" | "sell_limit";
     price: number;
     quantity: number;
+    takeProfit?: number;
+    stopLoss?: number;
   }) => {
     const endpoint = data.side === "buy" ? "trading/spot/buy_limit" : "trading/spot/sell_limit";
     const response = await api.post(endpoint, {
@@ -268,7 +282,9 @@ export const tradingService = {
       side: data.side.toUpperCase(),
       type: "LIMIT",
       quantity: Number(data.quantity),
-      price: Number(data.price)
+      price: Number(data.price),
+      ...(data.takeProfit !== undefined ? { takeProfit: Number(data.takeProfit) } : {}),
+      ...(data.stopLoss !== undefined ? { stopLoss: Number(data.stopLoss) } : {}),
     });
     return response.data;
   },
@@ -282,6 +298,8 @@ export const tradingService = {
     quantity: number;
     stopOrderType?: "market" | "limit";
     price?: number;
+    takeProfit?: number;
+    stopLoss?: number;
   }) => {
     const endpoint = data.side === "buy" ? "trading/spot/buy_stop" : "trading/spot/sell_stop";
     const stopOrderType = data.stopOrderType ?? (data.price && data.price > 0 ? "limit" : "market");
@@ -293,6 +311,8 @@ export const tradingService = {
       triggerPrice: Number(data.stopPrice),
       stopOrderType,
       ...(stopOrderType === "limit" && data.price && data.price > 0 ? { price: Number(data.price) } : {}),
+      ...(data.takeProfit !== undefined ? { takeProfit: Number(data.takeProfit) } : {}),
+      ...(data.stopLoss !== undefined ? { stopLoss: Number(data.stopLoss) } : {}),
     });
     return response.data;
   },
@@ -304,6 +324,8 @@ export const tradingService = {
     type: "market";
     quantity: number;
     price?: number; // required by backend for max-notional validation on market orders
+    takeProfit?: number;
+    stopLoss?: number;
   }) => {
     const endpoint = data.side === "buy" ? "trading/spot/buy" : "trading/spot/sell";
     const response = await api.post(endpoint, {
@@ -312,6 +334,8 @@ export const tradingService = {
       type: "MARKET",
       quantity: Number(data.quantity),
       ...(data.price && data.price > 0 ? { price: Number(data.price) } : {}),
+      ...(data.takeProfit !== undefined ? { takeProfit: Number(data.takeProfit) } : {}),
+      ...(data.stopLoss !== undefined ? { stopLoss: Number(data.stopLoss) } : {}),
     });
     return response.data;
   },
@@ -646,28 +670,52 @@ export const tradingService = {
   placeFuturesOrder: async (data: {
     pair: string;
     side: "buy" | "sell";
-    type: "market" | "limit" | "stop_buy" | "stop_sell";
+    type: FuturesOrderType;
     quantity: number;
     leverage?: number;
     price?: number;
-    stopPrice?: number;
+    triggerPrice?: number | string;
+    stopPrice?: number | string;
     marginMode?: "cross" | "isolated";
-    takeProfit?: number;
-    stopLoss?: number;
+    takeProfit?: number | string;
+    stopLoss?: number | string;
   }) => {
-    const normalizedType =
-      data.type === "market" ? "market" : data.type === "limit" ? "limit" : "stop";
+    const type = data.type === "stop_buy" || data.type === "stop_sell" ? "stop" : data.type;
+    const isConditional =
+      type === "stop" ||
+      type === "stop_market" ||
+      type === "stop_limit" ||
+      type === "take_profit" ||
+      type === "take_profit_market" ||
+      type === "take_profit_limit";
+    const triggerPrice = data.triggerPrice ?? data.stopPrice;
+    if (
+      isConditional &&
+      (!Number.isFinite(Number(triggerPrice)) || Number(triggerPrice) <= 0)
+    ) {
+      throw new Error("Trigger price must be greater than zero");
+    }
+
+    const needsLimitPrice =
+      type === "limit" || type === "stop_limit" || type === "take_profit_limit";
+    if (
+      needsLimitPrice &&
+      (!Number.isFinite(Number(data.price)) || Number(data.price) <= 0)
+    ) {
+      throw new Error("Price must be greater than zero");
+    }
+
     const response = await api.post("trading/futures/place_order", {
       pair: data.pair,
-      side: data.side === "buy" ? "LONG" : "SHORT",
-      type: normalizedType,
+      side: data.side,
+      type,
       quantity: data.quantity,
       leverage: data.leverage,
       marginMode: data.marginMode ?? "cross",
-      ...(normalizedType === "limit" && typeof data.price === "number" ? { price: data.price } : {}),
-      ...(normalizedType === "stop" && typeof data.stopPrice === "number" ? { price: data.stopPrice } : {}),
-      ...(typeof data.takeProfit === "number" ? { takeProfit: data.takeProfit } : {}),
-      ...(typeof data.stopLoss === "number" ? { stopLoss: data.stopLoss } : {}),
+      ...(data.price !== undefined ? { price: Number(data.price) } : {}),
+      ...(isConditional ? { triggerPrice: Number(triggerPrice) } : {}),
+      ...(data.takeProfit !== undefined ? { takeProfit: Number(data.takeProfit) } : {}),
+      ...(data.stopLoss !== undefined ? { stopLoss: Number(data.stopLoss) } : {}),
     });
     return response.data;
   },
@@ -687,10 +735,10 @@ export const tradingService = {
     return response.data;
   },
 
-  fetchFuturesOpenOrders: async (params?: { pair?: string }) => {
+  fetchFuturesOpenOrders: async (params?: { pair?: string; status?: "open" | "all" }) => {
     const response = await api.get("trading/futures/orders", {
       params: {
-        status: "open",
+        status: params?.status ?? "open",
         ...(params?.pair ? { symbol: params.pair } : {}),
       }
     });
@@ -729,7 +777,7 @@ export const tradingService = {
 
 
   updateFuturesPositionTPSL: async (data: { positionId: string; take_profit_price?: number | string; stop_loss_price?: number | string }) => {
-    const response = await api.patch(`trading/futures/position/${data.positionId}/tpsl`, {
+    const response = await api.patch(`trading/futures/position/${encodeURIComponent(data.positionId)}/tpsl`, {
       take_profit_price: data.take_profit_price,
       stop_loss_price: data.stop_loss_price,
     });
@@ -737,7 +785,7 @@ export const tradingService = {
   },
 
   cancelFuturesOrder: async (orderId: string) => {
-    const response = await api.delete(`trading/futures/orders/${orderId}`);
+    const response = await api.delete(`trading/futures/orders/${encodeURIComponent(orderId)}`);
     return response.data;
   },
 
@@ -923,8 +971,8 @@ export const tradingService = {
   placeSpotOCOOrder: async (data: {
     pair: string;
     quantity: string;
-    takeProfit?: string;
-    stopLoss?: string;
+    takeProfit: string;
+    stopLoss: string;
   }) => {
     const response = await api.post("trading/spot/ocos", data);
     return response.data;
@@ -936,7 +984,7 @@ export const tradingService = {
   },
 
   cancelSpotOCO: async (ocoId: string) => {
-    const response = await api.delete(`trading/spot/ocos/${ocoId}`);
+    const response = await api.delete(`trading/spot/ocos/${encodeURIComponent(ocoId)}`);
     return response.data;
   },
 

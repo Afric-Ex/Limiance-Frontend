@@ -5,6 +5,11 @@ import { wsClient } from "../lib/websocket-client";
 import { resolveBackendTimezone } from "../lib/timezones";
 import { ApiResponse } from "../types/api";
 import { UserSettings } from "../types/user";
+import type {
+  LimDiscountPairsBatchUpdate,
+  LimDiscountPairsMarketUpdate,
+  LimDiscountPairsSettings,
+} from "../types/settings";
 
 export const userKeys = {
   userDetails: ["user-details"] as const,
@@ -12,6 +17,7 @@ export const userKeys = {
   apiKeys: ["api-keys"] as const,
   apiKeyPermissions: ["api-key-permissions"] as const,
   settings: ["settings"] as const,
+  limDiscountPairs: ["lim-discount-pairs"] as const,
   kycStatus: ["kyc-status"] as const,
   twoFASetup: ["2fa-setup"] as const,
   loginLogs: (params?: any) => ["login-logs", params],
@@ -179,6 +185,18 @@ export const userService = {
   },
   updateSettings: async (data: Record<string, any>): Promise<ApiResponse<any>> => {
     const response = await api.patch("users/app_settings", await withValidTimezone(data));
+    return response.data;
+  },
+
+  // LIM fee-discount pair settings
+  getLimDiscountPairs: async (): Promise<ApiResponse<LimDiscountPairsSettings>> => {
+    const response = await api.get("users/lim_discount_pairs");
+    return response.data;
+  },
+  updateLimDiscountPairs: async (
+    data: LimDiscountPairsBatchUpdate | LimDiscountPairsMarketUpdate
+  ): Promise<ApiResponse<any>> => {
+    const response = await api.patch("users/lim_discount_pairs", data);
     return response.data;
   },
 
