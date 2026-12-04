@@ -460,7 +460,6 @@ export function LwcCandlestickChart({
   tickSize,
   timezone = "UTC",
   autoScaleRequestSeq = 0,
-  visibleRangeRequest = null,
   recentTrades,
   executionMarkers = [],
   showOrdersOverlay = true,
@@ -480,7 +479,6 @@ export function LwcCandlestickChart({
   tickSize?: number;
   timezone?: ChartTimezone;
   autoScaleRequestSeq?: number;
-  visibleRangeRequest?: { id: number; seconds: number } | null;
   recentTrades?: readonly Record<string, unknown>[];
   executionMarkers?: readonly ChartExecutionMarker[];
   showOrdersOverlay?: boolean;
@@ -1315,23 +1313,6 @@ export function LwcCandlestickChart({
     if (!chart) return;
     chart.priceScale("right").applyOptions({ mode: PriceScaleMode.Normal, autoScale: true });
   }, [autoScaleRequestSeq]);
-
-  useEffect(() => {
-    if (!visibleRangeRequest || candles.length === 0) return;
-    const chart = chartRef.current;
-    if (!chart) return;
-    const firstSec = Math.floor(candles[0].time / 1000);
-    const lastSec = Math.floor(candles[candles.length - 1].time / 1000);
-    const barSec = Math.max(1, Math.floor(intervalDurationMs(interval) / 1000));
-    const toSec = lastSec + barSec * 2;
-    const fromSec = Math.max(firstSec, lastSec - visibleRangeRequest.seconds);
-    if (fromSec < toSec) {
-      chart.timeScale().setVisibleRange({
-        from: fromSec as UTCTimestamp,
-        to: toSec as UTCTimestamp,
-      });
-    }
-  }, [visibleRangeRequest, candles, interval]);
 
   useEffect(() => {
     if (ma7SeriesRef.current) ma7SeriesRef.current.applyOptions({ visible: indicators.showMa7 });

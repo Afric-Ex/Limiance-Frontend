@@ -507,7 +507,6 @@ export default function TradingViewChart({
   );
   const [timezone, setTimezone] = useState<ChartTimezone>(() => initialPrefs.timezone ?? "UTC");
   const [autoScaleRequestSeq, setAutoScaleRequestSeq] = useState(0);
-  const [visibleRangeRequest, setVisibleRangeRequest] = useState<{ id: number; seconds: number } | null>(null);
   const [showChartTypeDropdown, setShowChartTypeDropdown] = useState(false);
   const [showIndicatorsModal, setShowIndicatorsModal] = useState(false);
   const isDesktop = useMediaQuery("(min-width: 1150px)", true);
@@ -1186,7 +1185,6 @@ export default function TradingViewChart({
                 tickSize={tickSize}
                 timezone={timezone}
                 autoScaleRequestSeq={autoScaleRequestSeq}
-                visibleRangeRequest={visibleRangeRequest}
                 recentTrades={recentTrades}
                 executionMarkers={executionMarkers}
                 showOrdersOverlay={showOrdersOverlay}
@@ -1206,32 +1204,8 @@ export default function TradingViewChart({
             )}
           </div>
 
-          {/* Bybit-style bottom bar: time range shortcuts, timezone clock, %/log/auto toggles */}
+          {/* Bybit-style bottom bar: timezone clock, %/log/auto toggles */}
           <div className="flex h-7 shrink-0 items-center justify-between border-t border-white/[0.06] bg-[#181a20] px-2.5 text-[11px] font-mono select-none">
-            {/* Quick Range shortcuts */}
-            <div className="flex items-center gap-2 text-white/45">
-              {[
-                { label: "1D", targetInterval: "5m", seconds: 86_400 },
-                { label: "5D", targetInterval: "15m", seconds: 5 * 86_400 },
-                { label: "1M", targetInterval: "1h", seconds: 30 * 86_400 },
-                { label: "3M", targetInterval: "4h", seconds: 90 * 86_400 },
-                { label: "6M", targetInterval: "1d", seconds: 180 * 86_400 },
-                { label: "1Y", targetInterval: "1d", seconds: 365 * 86_400 },
-              ].map(({ label, targetInterval, seconds }) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => {
-                    setIntervalVal(targetInterval as Interval);
-                    setVisibleRangeRequest({ id: Date.now(), seconds });
-                  }}
-                  className="hover:text-white transition-colors px-1"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
             {/* Real-time toggleable UTC / Local clock */}
             <button
               type="button"
