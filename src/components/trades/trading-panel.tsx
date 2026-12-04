@@ -1969,7 +1969,7 @@ function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; ma
                   {date ? date.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—"}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 font-medium text-white">{pair}</td>
-                <td className={clsx("px-3 py-2 font-bold", String(row.side ?? "").toUpperCase() === "BUY" ? "text-buy" : "text-sell")}>
+                <td className={clsx("px-3 py-2 font-bold", ["BUY", "LONG"].includes(String(row.side ?? "").toUpperCase()) ? "text-buy" : "text-sell")}>
                   {String(row.side ?? "—").toUpperCase()}
                 </td>
                 <td className="px-3 py-2 text-right font-mono text-white/90">{formatPnlNumber(entryPrice, 2)}</td>
