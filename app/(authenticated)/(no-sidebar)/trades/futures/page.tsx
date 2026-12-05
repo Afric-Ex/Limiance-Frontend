@@ -24,10 +24,10 @@ import {
   setFuturesPositionModeWs,
 } from '@/src/lib/order-ws';
 import {
-  FeeRiskBanner,
   openFuturesRiskSpecsModal,
   openUnifiedAccountModal,
 } from '@/src/components/trades/fee-risk-banner';
+import { LimDiscountBanner } from '@/src/components/trades/lim-discount-banner';
 import { openTradeOrderConfirmation, type TradeConfirmationRow } from '@/src/components/trades/trade-order-confirmation-modal';
 import { useTradeConfirmations, type TradeConfirmationKey } from '@/src/hooks/use-trade-confirmations';
 import { DEFAULT_MODAL_SETTINGS } from '@/src/utils/constants';
@@ -1146,7 +1146,7 @@ function FuturesTradesInner() {
               {orderValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT
             </span>
           </div>
-          <FeeRiskBanner market="futures" />
+          <LimDiscountBanner market="futures" pair={selectedPair} />
         </div>
 
         <div className="grid grid-cols-2 gap-2 mt-2">

@@ -24,16 +24,16 @@ import { useTranslations } from "next-intl";
 const tradeOptions = [
   {
     icon: IoTrendingUp,
-    labelKey: "spotTrading",
-    subKey: "spotTradingSub",
+    label: "Spot Trading",
+    sub: "Buy And Sell Crypto Instantly On The Spot Market",
     href: "/trades/spot",
     color: "#ffffff",
     bg: "rgba(255,255,255,0.05)",
   },
   {
     icon: IoFlash,
-    labelKey: "futuresTrading",
-    subKey: "futuresTradingSub",
+    label: "Futures Trading",
+    sub: "Trade With Leverage Up To 100x",
     href: "/trades/futures",
     color: "#ffffff",
     bg: "rgba(255,255,255,0.05)",
@@ -41,24 +41,24 @@ const tradeOptions = [
   },
   {
     icon: RiBarChartFill,
-    labelKey: "marginTrading",
-    subKey: "marginTradingSub",
+    label: "Margin Trading",
+    sub: "Trade With Borrowed Funds",
     href: "/trades/margin",
     color: "#ffffff",
     bg: "rgba(255,255,255,0.05)",
   },
   {
     icon: IoStorefront,
-    labelKey: "p2pTrading",
-    subKey: "p2pTradingSub",
+    label: "P2P Trading",
+    sub: "Trade Directly With Others",
     href: "/trades/p2p",
     color: "#ffffff",
     bg: "rgba(255,255,255,0.05)",
   },
   {
     icon: IoWallet,
-    labelKey: "buyCrypto",
-    subKey: "buyCryptoSub",
+    label: "Buy Crypto",
+    sub: "Purchase With Local Currency",
     href: "/transactions/fiat-deposit",
     color: "#ffffff",
     bg: "rgba(255,255,255,0.05)",
@@ -125,7 +125,7 @@ function TradeSheet({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-body font-semibold text-white/90">
-                        {t(opt.labelKey as "spotTrading")}
+                        {opt.label}
                       </span>
                       {opt.badge && (
                         <span className="text-2xs font-bold px-1.5 py-0.5 rounded-full bg-warning/20 text-warning border border-warning/30 tracking-wider">
@@ -133,7 +133,7 @@ function TradeSheet({
                         </span>
                       )}
                     </div>
-                    <span className="text-xs text-white/40">{t(opt.subKey as "spotTradingSub")}</span>
+                    <span className="text-xs text-white/40">{opt.sub}</span>
                   </div>
                   <svg
                     className="text-white/20 shrink-0"
