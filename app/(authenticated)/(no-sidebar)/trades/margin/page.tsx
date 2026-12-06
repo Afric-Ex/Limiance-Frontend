@@ -94,10 +94,14 @@ function MarginTrades() {
   const feed = useMarketFeed(selectedPair);
   const orderBook = useOrderBook(selectedPair, "margin");
 
-  const { data: marginAccount, isLoading: marginAccountLoading, refetch: refetchMarginAccount, isError: marginAccountError } = useQuery({
+  const { data: marginAccount, isPending: marginAccountPending, refetch: refetchMarginAccount, isError: marginAccountError } = useQuery({
     queryKey: ['margin-account'],
     queryFn: () => tradingService.getMarginAccount(),
-    retry: false,
+    retry: 2,
+    retryDelay: 1000,
+    // If the server is unreachable or slow to answer, keep retrying in the
+    // background instead of treating the failure as "no account".
+    refetchInterval: (query) => (query.state.status === 'error' ? 3000 : false),
     throwOnError: false,
   });
 
@@ -352,6 +356,23 @@ function MarginTrades() {
   }
 
   const [base, quote] = selectedPair.split("/");
+
+  // Only treat the account as genuinely missing once the server has responded
+  // successfully. While the request is in flight (possible slow/unresponsive
+  // server) or has failed, keep the page in its loading state rather than
+  // prompting the user to create a margin account.
+  const marginAccountResolved = !marginAccountPending && !marginAccountError;
+  const marginAccountMissing =
+    marginAccountResolved &&
+    (marginAccount?.success === false ||
+      !marginAccount?.data ||
+      marginAccount?.data?.margin_level === "" ||
+      marginAccount?.data?.margin_level === null ||
+      marginAccount?.data?.margin_level === undefined);
+
+  if (!marginAccountResolved) {
+    return <MarginTradePageSkeleton />;
+  }
 
   return (
     <div className="flex gap-1 flex-col h-full bg-black min-h-screen page-enter">
@@ -756,15 +777,7 @@ function MarginTrades() {
       <MobileBottomNav />
 
       <Modal
-        opened={!marginAccountLoading && (
-          marginAccountError ||
-          !marginAccount ||
-          marginAccount?.success === false ||
-          !marginAccount?.data ||
-          marginAccount?.data?.margin_level === '' ||
-          marginAccount?.data?.margin_level === null ||
-          marginAccount?.data?.margin_level === undefined
-        )}
+        opened={marginAccountMissing}
         onClose={() => {}}
         withCloseButton={false}
         closeOnClickOutside={false}

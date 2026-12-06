@@ -305,6 +305,8 @@ function FuturesTradesInner() {
 
   const user = useUserStore((state) => state.user);
   const hydrated = useUserStore((state) => state.hydrated);
+  const userLoading = useUserStore((state) => state.loading);
+  const userError = useUserStore((state) => state.error);
   const fetchUser = useUserStore((state) => state.fetchUser);
   const { isEnabled: isConfirmationEnabled } = useTradeConfirmations();
 
@@ -328,6 +330,12 @@ function FuturesTradesInner() {
   }, [portfolio, futuresQuoteAsset]);
 
   const hasFuturesAccount = user?.isFuturesAccepted;
+
+  // The account status is only considered known once the user details have
+  // loaded successfully. While they are loading (slow/unresponsive server) or
+  // the fetch failed, the page stays in its loading state instead of assuming
+  // the user has no futures account and prompting them to create one.
+  const futuresAccountResolved = hydrated && !userLoading && !userError && user !== null;
 
   const { data: positionModeData, refetch: refetchPositionMode } = useQuery({
     queryKey: tradingKeys.futuresPositionMode,
@@ -382,6 +390,10 @@ function FuturesTradesInner() {
       return;
     }
 
+    // Still waiting on (or retrying) the user details — don't prompt yet. The
+    // page stays on its loading skeleton until the server answers.
+    if (userLoading || userError) return;
+
     if (accountModalShownRef.current) return;
     accountModalShownRef.current = true;
 
@@ -414,7 +426,20 @@ function FuturesTradesInner() {
         ...DEFAULT_MODAL_SETTINGS,
       });
     })();
-  }, [hasFuturesAccount, user, hydrated, fetchUser, router]);
+  }, [hasFuturesAccount, user, hydrated, userLoading, userError, fetchUser, router]);
+
+  // If the user details request failed (slow or unresponsive server), keep
+  // retrying in the background so the page can leave its loading state as soon
+  // as the server responds, instead of falling back to the create-account modal.
+  useEffect(() => {
+    if (!hydrated || user === null || hasFuturesAccount) return;
+    if (!userError || userLoading) return;
+
+    const timer = setTimeout(() => {
+      void fetchUser();
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [hydrated, user, hasFuturesAccount, userLoading, userError, fetchUser]);
 
   useEffect(() => {
     if (orderType === 'market') {
@@ -1193,6 +1218,11 @@ function FuturesTradesInner() {
   );
 
   if (!mounted) return <FuturesTradePageSkeleton />;
+
+  // Keep the page on its loading skeleton until the account status is known.
+  // This prevents the create-account prompt from flashing while the server is
+  // slow to respond or temporarily unreachable.
+  if (!futuresAccountResolved) return <FuturesTradePageSkeleton />;
 
   return (
     <div className="flex gap-1 flex-col h-full bg-black min-h-screen page-enter">
