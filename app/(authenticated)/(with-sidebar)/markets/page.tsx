@@ -362,6 +362,11 @@ function MarketsPageInner() {
   }, [newListingsData, normaliseRow]);
 
   const topMovers = useMemo((): TokenRow[] => {
+    // The table renders `spotTokens`, which come from the live market feed.
+    // The gainers/losers endpoint is only used to pick *which* pairs to feature;
+    // their price/change are always taken from the live feed so the strip stays
+    // in unison with the table.
+    const liveByPair = new Map(spotTokens.map((t) => [t.pair, t]));
     const raw = (gainersLosersData as any)?.data ?? gainersLosersData;
     const items = Array.isArray(raw)
       ? raw
@@ -369,11 +374,21 @@ function MarketsPageInner() {
           ...(Array.isArray(raw?.gainers) ? raw.gainers : []),
           ...(Array.isArray(raw?.losers) ? raw.losers : []),
         ];
-    return items
+
+    const seeded = items
       .map(normaliseRow)
-      .filter((r: TokenRow) => r.pair && isValidPair(r.pair) && r.price > 0)
+      .filter((r: TokenRow) => r.pair && isValidPair(r.pair))
+      .map((r: TokenRow) => liveByPair.get(r.pair))
+      .filter((r): r is TokenRow => Boolean(r) && (r as TokenRow).price > 0);
+
+    if (seeded.length > 0) return seeded.slice(0, 4);
+
+    // Fallback: derive live top movers directly from the table's feed.
+    return [...spotTokens]
+      .filter((r) => r.pair && isValidPair(r.pair) && r.price > 0)
+      .sort((a, b) => Math.abs(b.change) - Math.abs(a.change))
       .slice(0, 4);
-  }, [gainersLosersData, normaliseRow]);
+  }, [gainersLosersData, spotTokens, normaliseRow]);
 
   // Search placeholder cycles through the live spot_margin_markets pairs.
   const trendingPairs = useMemo(
