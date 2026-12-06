@@ -1309,6 +1309,19 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
 
   return (
     <div className="flex flex-col gap-3">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => openLimDiscountPanel(mode === "spot" ? "spot" : "margin")}
+          aria-label="LIM fee discount settings"
+          title="LIM fee discount"
+          className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2 py-1 text-[11px] font-semibold text-white/50 transition-colors hover:bg-white/[0.06] hover:text-white"
+        >
+          LIM fees
+          <MdMoreHoriz size={15} />
+        </button>
+      </div>
+
       {/* Buy / Sell toggle (stacked layout only) */}
       {sideToggle && effectiveTab !== "batch" && (
         <div className="grid grid-cols-2 gap-1 rounded-lg bg-white/[0.05] p-1">
@@ -1332,9 +1345,9 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         )}
 
       {/* Unified order type selector: shared by desktop and mobile */}
-      <div className="flex items-center justify-between gap-2 pb-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 text-xs font-medium text-white/50"><span className="sm:hidden">{t("type")}</span><span className="hidden sm:inline">{t("orderType")}</span></span>
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 pb-1">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="shrink-0 text-xs font-medium text-white/50">{t("type")}</span>
           <Popover
             opened={moreOpen}
             onChange={setMoreOpen}
@@ -1348,7 +1361,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
                 onClick={() => setMoreOpen((open) => !open)}
                 aria-label={t("orderTypeOf", { type: selectedOrderTypeLabel })}
                 aria-expanded={moreOpen}
-                className="flex h-9 min-w-[110px] max-w-[150px] sm:max-w-[190px] items-center justify-between gap-2 rounded-lg border border-white/[0.10] bg-white/[0.05] px-3 text-left text-xs font-semibold text-white transition-colors hover:bg-white/[0.08]"
+                className="flex h-9 min-w-0 flex-1 max-w-[190px] items-center justify-between gap-2 rounded-lg border border-white/[0.10] bg-white/[0.05] px-3 text-left text-xs font-semibold text-white transition-colors hover:bg-white/[0.08]"
               >
                 <span className="truncate">{selectedOrderTypeLabel}</span>
                 <MdExpandMore
@@ -1397,31 +1410,22 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             </Popover.Dropdown>
           </Popover>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="ml-auto flex items-center gap-2 shrink-0">
           {mode !== "spot" && (
             <span 
               onClick={openBorrowModal}
-              className="pr-3 text-xs text-[#f3ba2f] font-bold border-r border-r-white/[0.06] hover:text-[#f3ba2f]/80 cursor-pointer py-1 transition-colors"
+              className="pr-2 text-xs text-[#f3ba2f] font-bold border-r border-r-white/[0.06] hover:text-[#f3ba2f]/80 cursor-pointer py-1 transition-colors"
             >
               {t("borrow")}
             </span>
           )}
           <span
             onClick={openTransferModal}
-            className="pr-3 text-xs text-primary border-r border-r-white/[0.06] hover:bg-white/5 cursor-pointer py-1 transition-colors"
+            className="pr-2 text-xs text-primary border-r border-r-white/[0.06] hover:bg-white/5 cursor-pointer py-1 transition-colors"
           >
             {t("transfer")}
           </span>
           <Image src={icons.infoCircle} alt="" className="opacity-40 w-4 h-4" />
-          <button
-            type="button"
-            onClick={() => openLimDiscountPanel(mode === "spot" ? "spot" : "margin")}
-            aria-label="LIM fee discount settings"
-            title="LIM fee discount"
-            className="rounded-lg p-1.5 text-white/50 transition-colors hover:bg-white/5 hover:text-white"
-          >
-            <MdMoreHoriz size={18} />
-          </button>
         </div>
       </div>
 
