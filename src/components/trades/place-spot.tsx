@@ -1332,8 +1332,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         )}
 
       {/* Unified order type selector: shared by desktop and mobile */}
-      <div className="flex items-center justify-between gap-2 pb-1">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 pb-1">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="shrink-0 text-xs font-medium text-white/50"><span className="sm:hidden">{t("type")}</span><span className="hidden sm:inline">{t("orderType")}</span></span>
           <Popover
             opened={moreOpen}
@@ -1348,7 +1348,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
                 onClick={() => setMoreOpen((open) => !open)}
                 aria-label={t("orderTypeOf", { type: selectedOrderTypeLabel })}
                 aria-expanded={moreOpen}
-                className="flex h-9 min-w-[110px] max-w-[150px] sm:max-w-[190px] items-center justify-between gap-2 rounded-lg border border-white/[0.10] bg-white/[0.05] px-3 text-left text-xs font-semibold text-white transition-colors hover:bg-white/[0.08]"
+                className="flex h-9 min-w-0 flex-1 max-w-[190px] items-center justify-between gap-2 rounded-lg border border-white/[0.10] bg-white/[0.05] px-3 text-left text-xs font-semibold text-white transition-colors hover:bg-white/[0.08]"
               >
                 <span className="truncate">{selectedOrderTypeLabel}</span>
                 <MdExpandMore
@@ -1397,7 +1397,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             </Popover.Dropdown>
           </Popover>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="ml-auto flex items-center gap-2 shrink-0">
           {mode !== "spot" && (
             <span 
               onClick={openBorrowModal}
