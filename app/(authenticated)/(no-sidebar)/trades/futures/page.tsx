@@ -904,6 +904,18 @@ function FuturesTradesInner() {
 
   const tradeFormPanel = (
     <div className="flex flex-col gap-4">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => openLimDiscountPanel('futures')}
+          aria-label="LIM fee discount settings"
+          title="LIM fee discount"
+          className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2 py-1 text-[11px] font-semibold text-white/50 transition-colors hover:bg-white/[0.06] hover:text-white"
+        >
+          LIM fees
+          <MdMoreVert size={14} />
+        </button>
+      </div>
       <div className="flex justify-between items-center text-xs">
         <span className="text-white/40" title="Funds available to open new positions (excludes margin locked in open positions)">Available</span>
         <span className="font-semibold text-white/90 flex items-center gap-1">
