@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { MarginBorrowRepayModal } from "./margin-borrow-repay-modal";
 import { MarginTransferModal } from "./margin-transfer-modal";
 import { SpotBatchOrderForm } from "./spot-batch-order-form";
+import { openLimDiscountPanel } from "./lim-discount-panel";
 import { openTradeOrderConfirmation, type TradeConfirmationRow } from "./trade-order-confirmation-modal";
 import { useTradeConfirmations, type TradeConfirmationKey } from "@/src/hooks/use-trade-confirmations";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
@@ -17,7 +18,7 @@ import {
   validateOrderPrecision,
   type MarketPrecisionRules,
 } from "@/src/utils/market-precision";
-import { MdExpandMore, MdRefresh } from "react-icons/md";
+import { MdExpandMore, MdRefresh, MdMoreHoriz } from "react-icons/md";
 import { icons } from "../assets/icons";
 import Image from "next/image";
 import { useState, useEffect } from "react";
@@ -25,7 +26,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { tradingService } from "@/src/services/trading";
 import { placeSpotOrderWs, placeMarginOrderWs, placeMarginOcoOrderWs } from "@/src/lib/order-ws";
 import { usePortfolioWs } from "@/src/hooks/use-portfolio-ws";
-import { LimDiscountBanner } from "./lim-discount-banner";
+import { FeeRiskBanner } from "./fee-risk-banner";
 import { refreshActivePortfolioTopics } from "@/src/lib/portfolio-store";
 import { applyOrderPlaced } from "@/src/lib/trades/order-event-sync";
 import { successNotification } from "@/src/lib/notification-handler";
@@ -1412,6 +1413,15 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             {t("transfer")}
           </span>
           <Image src={icons.infoCircle} alt="" className="opacity-40 w-4 h-4" />
+          <button
+            type="button"
+            onClick={() => openLimDiscountPanel(mode === "spot" ? "spot" : "margin")}
+            aria-label="LIM fee discount settings"
+            title="LIM fee discount"
+            className="rounded-lg p-1.5 text-white/50 transition-colors hover:bg-white/5 hover:text-white"
+          >
+            <MdMoreHoriz size={18} />
+          </button>
         </div>
       </div>
 
@@ -1718,10 +1728,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         </div>
       )}
 
-      <LimDiscountBanner
-        market={mode === "spot" ? "spot" : "margin"}
-        pair={pair ?? ""}
-      />
+      <FeeRiskBanner market={mode === "spot" ? "spot" : "margin"} />
     </div>
   );
 };

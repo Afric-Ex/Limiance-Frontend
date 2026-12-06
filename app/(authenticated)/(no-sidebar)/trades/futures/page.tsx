@@ -23,11 +23,8 @@ import {
   getFuturesPositionModeWs,
   setFuturesPositionModeWs,
 } from '@/src/lib/order-ws';
-import {
-  openFuturesRiskSpecsModal,
-  openUnifiedAccountModal,
-} from '@/src/components/trades/fee-risk-banner';
-import { LimDiscountBanner } from '@/src/components/trades/lim-discount-banner';
+import { FeeRiskBanner, openFuturesRiskSpecsModal, openUnifiedAccountModal } from '@/src/components/trades/fee-risk-banner';
+import { openLimDiscountPanel } from '@/src/components/trades/lim-discount-panel';
 import { openTradeOrderConfirmation, type TradeConfirmationRow } from '@/src/components/trades/trade-order-confirmation-modal';
 import { useTradeConfirmations, type TradeConfirmationKey } from '@/src/hooks/use-trade-confirmations';
 import { DEFAULT_MODAL_SETTINGS } from '@/src/utils/constants';
@@ -1146,7 +1143,7 @@ function FuturesTradesInner() {
               {orderValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT
             </span>
           </div>
-          <LimDiscountBanner market="futures" pair={selectedPair} />
+          <FeeRiskBanner market="futures" />
         </div>
 
         <div className="grid grid-cols-2 gap-2 mt-2">
@@ -1465,6 +1462,16 @@ function FuturesTradesInner() {
                     className="rounded px-2 py-1.5 text-left text-white/80 hover:bg-white/5 transition-colors"
                   >
                     Unified Collateral Account
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      openLimDiscountPanel('futures');
+                    }}
+                    className="rounded px-2 py-1.5 text-left text-white/80 hover:bg-white/5 transition-colors"
+                  >
+                    LIM Fee Discount
                   </button>
                 </div>
               </PopoverDropdown>
