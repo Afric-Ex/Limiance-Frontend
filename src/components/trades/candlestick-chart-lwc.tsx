@@ -28,6 +28,8 @@ import {
   type LogicalRange,
 } from "lightweight-charts";
 import { intervalDurationMs, useCandleFeed } from "@/src/components/trades/use-candle-feed";
+import LimianceWordmark from "@/public/limiance-wordmark.png";
+import Image from "next/image";
 import {
   calculateBollingerBands,
   calculateEMA,
@@ -1919,6 +1921,10 @@ export function LwcCandlestickChart({
       {/* The library removes its inline cursor when nothing is hovered, so this
           covers the crosshair feedback for the empty parts of the pane. */}
       <div ref={containerRef} className={`absolute inset-0 ${drawing ? "cursor-crosshair" : ""}`} />
+
+      <div className="pointer-events-none absolute inset-0 z-[1] flex select-none items-center justify-center overflow-hidden opacity-[0.08]">
+        <Image src={LimianceWordmark} alt="" aria-hidden="true" className="h-auto w-40 sm:w-52" />
+      </div>
 
       {shown && (
         <div className="pointer-events-none absolute top-1 left-2 z-10 flex flex-wrap items-center gap-x-2 text-2xs font-mono">
