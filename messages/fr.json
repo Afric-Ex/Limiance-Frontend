@@ -657,6 +657,7 @@
     "entryPrice": "Prix d’entrée",
     "escapeToCancel": " · Échap pour annuler",
     "exceedsMaxBorrowable": "Dépasse le maximum empruntable. Réduisez à {amount} {asset}.",
+    "exceedsMaxRepayable": "Dépasse votre dette. Réduisez à {amount} {asset}.",
     "explore": "Explorer",
     "filled": "Exécuté",
     "filledOrderQuantity": "Quantité exécutée/commandée",

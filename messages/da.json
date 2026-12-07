@@ -657,6 +657,7 @@
     "entryPrice": "Indgangspris",
     "escapeToCancel": " · Esc for at annullere",
     "exceedsMaxBorrowable": "Overstiger maksimalt lånebeløb. Sænk til {amount} {asset}.",
+    "exceedsMaxRepayable": "Overstiger din gæld. Sænk til {amount} {asset}.",
     "explore": "Udforsk",
     "filled": "Udført",
     "filledOrderQuantity": "Udført/ordremængde",

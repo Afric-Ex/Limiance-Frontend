@@ -16,6 +16,24 @@ import { useTradeConfirmations } from "@/src/hooks/use-trade-confirmations";
 // Mirror of the backend constant: minBorrowMarginLevel = 1.3
 const MIN_MARGIN_LEVEL = 1.3;
 
+// Debt amounts can be arbitrarily small (accrued interest), so never quantize
+// the repayable cap to a coarse precision that could round it down to zero.
+const AMOUNT_DISPLAY_DECIMALS = 8;
+
+const floorTo = (value: number, decimals = AMOUNT_DISPLAY_DECIMALS) => {
+  if (!Number.isFinite(value)) return 0;
+  const factor = 10 ** decimals;
+  return Math.floor(value * factor) / factor;
+};
+
+// Render a number as a plain decimal string (no exponent) for the input/MAX.
+const toPlainAmount = (value: number) => {
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const str = String(value);
+  if (!/[eE]/.test(str)) return str;
+  return value.toFixed(20).replace(/0+$/, "").replace(/\.$/, "");
+};
+
 export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, initialTab = "borrow" }: { pair: string; tradeMode?: "cross" | "isolated"; onClose: () => void; initialTab?: "borrow" | "repay" }) => {
   const t = useTranslations("Trading");
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -72,8 +90,14 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
   const maxBorrowUsd = Math.min(maxBorrowUsdMarginFloor, maxBorrowUsdLeverage);
   const maxBorrowable = Math.floor((maxBorrowUsd / assetPrice) * 1e6) / 1e6;
 
-  // Max repayable is the smaller of: free balance vs total debt for this asset
-  const maxRepayable = Math.floor(Math.min(marginBalance, currentBorrowed) * 1e6) / 1e6;
+  // Max repayable is the smaller of: free balance vs total debt for this asset.
+  // Keep full precision so sub-0.000001 debts (e.g. accrued interest) stay repayable.
+  const maxRepayable = Math.min(marginBalance, currentBorrowed);
+
+  // Display floor so the shown amount can never exceed the true repayable cap
+  // (rounding the display up would make the value fail its own validation).
+  const formatAssetAmount = (value: number) =>
+    floorTo(value).toLocaleString("en-US", { maximumFractionDigits: AMOUNT_DISPLAY_DECIMALS });
 
   const enteredAmount = parseNum(amount);
 
@@ -284,11 +308,11 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
         <div className="flex flex-col gap-1 bg-white/[0.02] border border-white/[0.05] rounded-lg px-3 py-2.5">
           <div className="flex justify-between text-micro">
             <span className="text-white/40">{t("currentDebt")}</span>
-            <span className="font-mono text-white/80">{currentBorrowed.toLocaleString("en-US", { maximumFractionDigits: 6 })} {selectedAsset}</span>
+            <span className="font-mono text-white/80">{formatAssetAmount(currentBorrowed)} {selectedAsset}</span>
           </div>
           <div className="flex justify-between text-micro">
             <span className="text-white/40">{t("freeBalance")}</span>
-            <span className="font-mono text-white/80">{marginBalance.toLocaleString("en-US", { maximumFractionDigits: 6 })} {selectedAsset}</span>
+            <span className="font-mono text-white/80">{formatAssetAmount(marginBalance)} {selectedAsset}</span>
           </div>
         </div>
       )}
@@ -299,7 +323,7 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
           <label className="text-xs text-white/50">{t("amount")}</label>
           {!isBorrowTab && (
             <span className="text-2xs text-white/40">
-              {t("balanceLabel", { balance: marginBalance.toLocaleString("en-US", { maximumFractionDigits: 6 }), asset: selectedAsset })}
+              {t("balanceLabel", { balance: formatAssetAmount(marginBalance), asset: selectedAsset })}
             </span>
           )}
         </div>
@@ -319,7 +343,7 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
           />
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setAmount(String(isBorrowTab ? maxBorrowable : maxRepayable))}
+              onClick={() => setAmount(toPlainAmount(isBorrowTab ? maxBorrowable : maxRepayable))}
               disabled={(isBorrowTab && noCollateral) || (isBorrowTab && maxBorrowable === 0) || (!isBorrowTab && maxRepayable === 0)}
               className="text-2xs text-primary font-bold hover:text-primary/80 disabled:opacity-30"
             >
@@ -333,7 +357,9 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
         {exceedsMax && (
           <p className="text-micro text-red-400 px-1 flex items-center gap-1">
             <MdWarning size={12} />
-            {t("exceedsMaxBorrowable", { amount: maxBorrowable.toLocaleString("en-US", { maximumFractionDigits: 6 }), asset: selectedAsset })}
+            {isBorrowTab
+              ? t("exceedsMaxBorrowable", { amount: maxBorrowable.toLocaleString("en-US", { maximumFractionDigits: 6 }), asset: selectedAsset })
+              : t("exceedsMaxRepayable", { amount: formatAssetAmount(maxRepayable), asset: selectedAsset })}
           </p>
         )}
       </div>

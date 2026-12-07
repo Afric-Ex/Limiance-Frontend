@@ -657,6 +657,7 @@
     "entryPrice": "Entry Price",
     "escapeToCancel": " · Escape to cancel",
     "exceedsMaxBorrowable": "Exceeds max borrowable. Reduce to {amount} {asset}.",
+    "exceedsMaxRepayable": "Exceeds your debt. Reduce to {amount} {asset}.",
     "explore": "Explore",
     "filled": "Filled",
     "filledOrderQuantity": "Filled/Order Quantity",
