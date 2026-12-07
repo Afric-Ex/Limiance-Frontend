@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -367,17 +367,23 @@ export function TradingPanel({
   // Positions: live futures positions (portfolio WebSocket) + margin positions (REST).
   // Shown on every page, like Bybit's unified account.
   const { futuresPositions, refreshBalances: refreshPositions } = usePortfolioWs({ futures: true });
-  const { data: marginPositionList = [], isLoading: marginPositionsLoading } = useQuery({
+  const { data: marginPositionList = [], isLoading: marginPositionsLoading, error: marginPositionsError } = useQuery({
     queryKey: ["margin-positions"],
     queryFn: () => tradingService.marginPositions(),
-    select: (res: any) => {
-      const raw = res?.data ?? res ?? [];
-      return Array.isArray(raw) ? raw : [];
-    },
     retry: false,
     throwOnError: false,
     refetchInterval: 5000,
   });
+  const marginPositionsErrorReported = useRef(false);
+  useEffect(() => {
+    if (!marginPositionsError) {
+      marginPositionsErrorReported.current = false;
+      return;
+    }
+    if (marginPositionsErrorReported.current) return;
+    marginPositionsErrorReported.current = true;
+    errorMessageHandler(marginPositionsError as any);
+  }, [marginPositionsError]);
   const allPositions = useMemo(
     () => buildPositionRows(futuresPositions, marginPositionList),
     [futuresPositions, marginPositionList]

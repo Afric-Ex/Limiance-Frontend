@@ -40,6 +40,32 @@ const filterOrdersByPair = (orders: any[], pair?: string) => {
   });
 };
 
+function extractMarginPositions(payload: unknown): Record<string, unknown>[] {
+  let current = payload;
+
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (Array.isArray(current)) {
+      if (current.every((position) => position !== null && typeof position === "object" && !Array.isArray(position))) {
+        return current as Record<string, unknown>[];
+      }
+      throw new Error("Margin account response contains invalid positions");
+    }
+
+    if (!current || typeof current !== "object") break;
+    const record = current as Record<string, unknown>;
+    const positions = record.positions ?? record.margin_positions;
+    if (positions !== undefined) {
+      if (Array.isArray(positions) && positions.every((position) => position !== null && typeof position === "object" && !Array.isArray(position))) {
+        return positions as Record<string, unknown>[];
+      }
+      throw new Error("Margin account response contains invalid positions");
+    }
+    current = record.data;
+  }
+
+  throw new Error("Margin account response is missing positions");
+}
+
 export const tradingKeys = {
   orderBooks: ["order-books"],
   openOrders: (pair?: string, market?: TradingMarketFilter) =>
@@ -458,8 +484,8 @@ export const tradingService = {
   },
 
   marginPositions: async () => {
-    const response = await api.get("trading/margin/positions");
-    return response.data;
+    const response = await api.get("trading/margin/account");
+    return extractMarginPositions(response.data);
   },
 
   setMarginLeverage: async (max_leverage: number) => {

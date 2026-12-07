@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Table, TableTr, TableTh, TableTd, Menu } from "@mantine/core";
 import { MdKeyboardArrowDown } from "react-icons/md";
 import { tradingService } from "@/src/services/trading";
+import { errorMessageHandler } from "@/src/lib/error-handler";
 import { InlineLoading } from "../shared/inline-loading";
 import clsx from "clsx";
 import { useRouter } from "next/navigation";
@@ -12,13 +14,16 @@ import { useTranslations } from "next-intl";
 export const MarginPositions = () => {
   const t = useTranslations("Wallet");
   const router = useRouter();
-  const { data: rawPositions = [], isLoading } = useQuery({
+  const { data: rawPositions = [], isLoading, error } = useQuery({
     queryKey: ["margin-positions"],
     queryFn: () => tradingService.marginPositions(),
     staleTime: 30_000,
     throwOnError: false,
     retry: false,
   });
+  useEffect(() => {
+    if (error) errorMessageHandler(error as any);
+  }, [error]);
 
   // Normalize positions data - handle both array and object with data property
   const positions = Array.isArray(rawPositions) ? rawPositions : Array.isArray((rawPositions as any)?.data) ? (rawPositions as any).data : [];
