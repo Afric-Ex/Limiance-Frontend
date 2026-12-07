@@ -153,6 +153,7 @@ export function SpotOcoPanel({ pair, mobile = false }: { pair?: string; mobile?:
     queryKey: tradingKeys.spotOcos("all"),
     queryFn: () => tradingService.fetchSpotOCOs({ page: 1, limit: 50 }),
     select: (res) => readList<OcoRecord>(res).map(normalize),
+    refetchInterval: 5000,
     retry: false,
   });
 

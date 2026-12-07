@@ -458,9 +458,8 @@ export const tradingService = {
   },
 
   marginPositions: async () => {
-    // Disabled: the backend does not serve this endpoint yet, so polling it only
-    // produced failing requests. Callers get an empty list until it exists.
-    return { data: [] as any[] };
+    const response = await api.get("trading/margin/positions");
+    return response.data;
   },
 
   setMarginLeverage: async (max_leverage: number) => {

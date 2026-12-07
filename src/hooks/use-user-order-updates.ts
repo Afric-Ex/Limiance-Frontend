@@ -69,8 +69,15 @@ export function useUserOrderUpdates(enabled = true) {
         queryClient.invalidateQueries({ queryKey: ["trade-history"] });
         queryClient.invalidateQueries({ queryKey: ["margin-order-history"] });
         queryClient.invalidateQueries({ queryKey: ["spot-recent-trades"] });
+        queryClient.invalidateQueries({ queryKey: ["spot-ocos"] });
+        queryClient.invalidateQueries({ queryKey: ["margin-conditional-orders"] });
         queryClient.invalidateQueries({ queryKey: ["margin-account"] });
         queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
+        if (result.orderId) {
+          queryClient.invalidateQueries({ queryKey: ["spot-order", result.orderId] });
+          queryClient.invalidateQueries({ queryKey: ["margin-order", result.orderId] });
+          queryClient.invalidateQueries({ queryKey: ["futures-order", result.orderId] });
+        }
         refreshActivePortfolioTopics();
       }, REFRESH_DEBOUNCE_MS);
     };

@@ -71,7 +71,7 @@ function toRow(raw: any, market: "futures" | "margin", index: number): PositionR
   const rawQty = num(firstDefined(raw?.quantity, raw?.size)) ?? 0;
   const isLong = rawSide ? /^(long|buy)$/i.test(rawSide) : rawQty >= 0;
   const size = Math.abs(rawQty);
-  const entryPrice = num(firstDefined(raw?.entryPrice, raw?.entry_price, raw?.price, raw?.entry)) ?? 0;
+  const entryPrice = num(firstDefined(raw?.entryPrice, raw?.entry_price, raw?.average_entry_price, raw?.price, raw?.entry)) ?? 0;
   const markPrice = positive(firstDefined(raw?.markPrice, raw?.mark_price));
   const leverage = num(raw?.leverage) ?? 1;
   const priceForValue = markPrice ?? entryPrice;
@@ -80,7 +80,7 @@ function toRow(raw: any, market: "futures" | "margin", index: number): PositionR
     num(firstDefined(raw?.initialMargin, raw?.initial_margin, raw?.margin, raw?.marginUsed, raw?.margin_used)) ??
     (leverage > 0 && size && entryPrice ? (size * entryPrice) / leverage : null);
 
-  const reportedPnl = num(raw?.unrealizedPnl);
+  const reportedPnl = num(firstDefined(raw?.unrealizedPnl, raw?.unrealized_pnl_quote));
   const pnl =
     reportedPnl ??
     (markPrice !== null && size

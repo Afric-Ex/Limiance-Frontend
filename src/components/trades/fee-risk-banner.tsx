@@ -14,6 +14,17 @@ import {
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
+import { mergeLiveOrderDetail } from "@/src/lib/trades/order-event-sync";
+import {
+  formatOrderNumber,
+  getAvgPrice,
+  getFee,
+  getFilledQuantity,
+  getFilledValue,
+  getOrderQuantity,
+  getOrderStatus,
+  getOrderTotal,
+} from "@/src/lib/trades/order-rows";
 
 function formatPctRate(raw: unknown): string {
   const n = Number(raw);
@@ -93,7 +104,7 @@ function OrderDetailContent({
   orderId: string;
   market: "spot" | "margin" | "futures";
 }) {
-  const { data, isLoading, isError } = useQuery({
+  const { data: rawData, isLoading, isError } = useQuery({
     queryKey:
       market === "futures"
         ? tradingKeys.futuresOrderById(orderId)
@@ -107,6 +118,14 @@ function OrderDetailContent({
           ? tradingService.fetchMarginOrderById(orderId)
           : tradingService.fetchSpotOrderById(orderId),
     select: (res: any) => res?.data ?? res,
+    refetchInterval: (query) => {
+      const status = String(
+        getOrderStatus(query.state.data) ?? ""
+      ).toUpperCase();
+      return ["FILLED", "CANCELLED", "CANCELED", "REJECTED", "EXPIRED", "CLOSED"].includes(status)
+        ? false
+        : 2000;
+    },
     retry: false,
   });
 
@@ -118,6 +137,8 @@ function OrderDetailContent({
     );
   }
 
+  const data = mergeLiveOrderDetail(rawData);
+
   if (isError || !data) {
     return <p className="text-xs text-white/50 py-4">Unable to load details for order {orderId}.</p>;
   }
@@ -126,19 +147,29 @@ function OrderDetailContent({
     data.pair ??
     data.symbol ??
     (data.base && data.quote ? `${data.base}/${data.quote}` : "—");
+  const filledQty = getFilledQuantity(data);
+  const orderQty = getOrderQuantity(data);
+  const avgPrice = getAvgPrice(data);
+  const filledValue = getFilledValue(data);
+  const orderTotal = getOrderTotal(data);
+  const feeVal = getFee(data);
   const rows: Array<[string, string]> = [
     ["Order ID", String(data.id ?? data.orderId ?? orderId)],
-    ["Client Order ID", String(data.clientOrderId ?? "—")],
+    ["Client Order ID", String(data.clientOrderId ?? data.client_order_id ?? "—")],
     ["Market", market.toUpperCase()],
     ["Pair", String(pair)],
     ["Side", String(data.side ?? "—").toUpperCase()],
     ["Type", String(data.type ?? data.orderType ?? "—")],
-    ["Status", String(data.orderStatus ?? data.status ?? "—")],
+    ["Status", String(getOrderStatus(data) ?? "—")],
     ["Price", data.price != null ? String(data.price) : "Market"],
-    ["Quantity", String(data.quantity ?? "—")],
-    ["Executed Qty", String(data.cumExecQty ?? data.filledQuantity ?? "0")],
-    ["Remaining Qty", String(data.leavesQty ?? data.remainingQuantity ?? "—")],
-    ["Time in Force", String(data.timeInForce ?? "GTC")],
+    ["Avg Fill Price", avgPrice ? formatOrderNumber(avgPrice) : "—"],
+    ["Quantity", orderQty != null ? formatOrderNumber(orderQty) : "—"],
+    ["Filled", formatOrderNumber(filledQty)],
+    ["Order Value", orderTotal != null ? formatOrderNumber(orderTotal) : "—"],
+    ["Filled Value", formatOrderNumber(filledValue ?? 0)],
+    ["Remaining Qty", String(data.leavesQty ?? data.leaves_quantity ?? data.remainingQuantity ?? "—")],
+    ["Fee", feeVal ? `${formatOrderNumber(feeVal)} ${data.feeCurrency ?? data.fee_currency ?? ""}`.trim() : "—"],
+    ["Time in Force", String(data.timeInForce ?? data.time_in_force ?? "GTC")],
     ["Take Profit", data.takeProfit ? String(data.takeProfit) : "—"],
     ["Stop Loss", data.stopLoss ? String(data.stopLoss) : "—"],
   ];
