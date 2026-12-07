@@ -1287,7 +1287,10 @@ function OpenOrdersTable({
               <MobileRow label={tp("price")} value={formatOrderNumber(getOrderPrice(order))} />
               <MobileRow label={tp("avgFill")} value={formatOrderNumber(getAvgPrice(order))} />
               <MobileRow label={tp("amount")} value={`${formatOrderNumber(getFilledQuantity(order))} / ${formatOrderNumber(getOrderQuantity(order))}`} />
-              <MobileRow label={tp("total")} value={getOrderTotal(order)?.toLocaleString(undefined, { maximumFractionDigits: 2 }) ?? "—"} />
+              <MobileRow
+                label={tp("total")}
+                value={`${getOrderTotal(order)?.toLocaleString(undefined, { maximumFractionDigits: 2 }) ?? "—"} (${tp("filled")} ${formatOrderNumber(getFilledValue(order) ?? 0)})`}
+              />
               <MobileRow label={tp("fee")} value={getFee(order) ? `${formatOrderNumber(getFee(order))} ${order.feeCurrency ?? ""}`.trim() : "—"} />
               <MobileRow label={tp("status")} value={formatStatus(getOrderStatus(order))} />
               <MobileRow label={tp("time")} value={formatOrderDate(order.createdAt)} />
@@ -1383,11 +1386,9 @@ function OpenOrdersTable({
               </td>
               <td className="px-3 py-2.5 text-white/90 font-mono">
                 <div>{getOrderTotal(order)?.toLocaleString(undefined, { maximumFractionDigits: 2 }) ?? "—"}</div>
-                {getFilledValue(order) && (
-                  <div className="text-2xs text-white/40">
-                    {tp("filled")} {formatOrderNumber(getFilledValue(order))}
-                  </div>
-                )}
+                <div className="text-2xs text-white/40">
+                  {tp("filled")} {formatOrderNumber(getFilledValue(order) ?? 0)}
+                </div>
               </td>
               <td className="px-3 py-2.5 text-white/70">
                 <div className="flex items-center gap-1.5">

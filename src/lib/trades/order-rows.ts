@@ -75,21 +75,34 @@ export const isOrderFilled = (order: any) => {
 };
 
 export const getAvgPrice = (order: any) => {
-  const val = order?.avgPrice ?? order?.avg_price ?? order?.averagePrice ?? order?.fillPrice;
+  const val =
+    order?.avgPrice ??
+    order?.avg_price ??
+    order?.averagePrice ??
+    order?.average_price ??
+    order?.fillPrice ??
+    order?.fill_price;
   if (val === "0" || val === 0 || !val) {
-    if (isOrderFilled(order)) return getOrderPrice(order);
+    if (isOrderFilled(order) || Number(getFilledQuantity(order)) > 0) return getOrderPrice(order);
     return null;
   }
   return val;
 };
 
 export const getFilledValue = (order: any) => {
-  const val = order?.cumExecValue ?? order?.filledValue ?? order?.executedValue;
+  const val =
+    order?.cumExecValue ??
+    order?.cumulative_executed_value ??
+    order?.cumulativeExecutedValue ??
+    order?.filledValue ??
+    order?.filled_value ??
+    order?.executedValue ??
+    order?.executed_value;
   if (val === "0" || val === 0 || !val) {
-    if (isOrderFilled(order)) {
-      const price = Number(getAvgPrice(order));
-      const quantity = Number(getFilledQuantity(order));
-      if (price > 0 && quantity > 0) return price * quantity;
+    const quantity = Number(getFilledQuantity(order));
+    if (quantity > 0) {
+      const price = Number(getAvgPrice(order) ?? getOrderPrice(order));
+      if (price > 0) return price * quantity;
     }
     return null;
   }
@@ -97,12 +110,12 @@ export const getFilledValue = (order: any) => {
 };
 
 export const getFee = (order: any) => {
-  const val = order?.cumExecFee ?? order?.fee;
+  const val = order?.cumExecFee ?? order?.cumulative_fee ?? order?.cumulativeFee ?? order?.fee;
   if (val === "0" || val === 0 || !val) return null;
   return val;
 };
 
-export const getOrderStatus = (order: any) => order?.orderStatus ?? order?.status ?? order?.state;
+export const getOrderStatus = (order: any) => order?.orderStatus ?? order?.order_status ?? order?.status ?? order?.state;
 
 export const formatStatus = (value: unknown) => {
   const status = String(value ?? "").replace(/[_-]+/g, " ").trim().toLowerCase();
@@ -112,13 +125,21 @@ export const formatStatus = (value: unknown) => {
 export const getOrderQuantity = (order: any) => {
   const direct = order?.quantity ?? order?.amount ?? order?.size ?? order?.origQty;
   if (direct !== undefined && direct !== null && direct !== "") return direct;
-  const executed = Number(order?.cumExecQty);
-  const leaves = Number(order?.leavesQty);
+  const executed = Number(order?.cumExecQty ?? order?.cumulative_executed_quantity);
+  const leaves = Number(order?.leavesQty ?? order?.leaves_quantity);
   return Number.isFinite(executed) && Number.isFinite(leaves) ? executed + leaves : undefined;
 };
 
 export const getFilledQuantity = (order: any) => {
-  const val = order?.filledQuantity ?? order?.filled ?? order?.cumExecQty ?? order?.executedQty;
+  const val =
+    order?.filledQuantity ??
+    order?.filled_quantity ??
+    order?.filled ??
+    order?.cumExecQty ??
+    order?.cumulative_executed_quantity ??
+    order?.cumulativeExecutedQuantity ??
+    order?.executedQty ??
+    order?.executedQuantity;
   if (val === "0" || val === 0 || !val) {
     if (isOrderFilled(order)) return getOrderQuantity(order) ?? 0;
     return 0;

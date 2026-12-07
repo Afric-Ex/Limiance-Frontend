@@ -86,14 +86,43 @@ interface LiveOrderOverride {
 
 const OVERRIDE_TTL_MS = 5 * 60_000;
 const liveOrderOverrides = new Map<string, LiveOrderOverride>();
+const liveOrderSnapshots = new Map<string, { row: Record<string, any>; updatedAt: number }>();
 
 const overrideIds = (row: Record<string, any>): string[] =>
   rowIds(row)
     .map((id) => id.toLowerCase())
     .filter(Boolean);
 
+function rememberLiveSnapshot(row: Record<string, any>): void {
+  const now = Date.now();
+  for (const id of overrideIds(row)) {
+    const prev = liveOrderSnapshots.get(id)?.row ?? {};
+    liveOrderSnapshots.set(id, {
+      row: { ...prev, ...definedOnly(row) },
+      updatedAt: now,
+    });
+  }
+}
+
+export function mergeLiveOrderDetail<T extends Record<string, any> | null | undefined>(
+  order: T
+): T {
+  if (!order || typeof order !== "object") return order;
+  pruneLiveOrderOverrides();
+  for (const id of overrideIds(order)) {
+    const snap = liveOrderSnapshots.get(id);
+    if (snap?.row) {
+      return { ...order, ...definedOnly(snap.row) } as T;
+    }
+  }
+  return order;
+}
+
 function rememberLiveOrder(row: Record<string, any>, removed = false): void {
   const now = Date.now();
+  if (!removed || row.filledQuantity !== undefined || row.status !== undefined) {
+    rememberLiveSnapshot(row);
+  }
   for (const id of overrideIds(row)) {
     liveOrderOverrides.set(id, { row: removed ? undefined : row, removed, updatedAt: now });
   }
@@ -103,6 +132,9 @@ function pruneLiveOrderOverrides(): void {
   const now = Date.now();
   for (const [id, entry] of liveOrderOverrides) {
     if (now - entry.updatedAt > OVERRIDE_TTL_MS) liveOrderOverrides.delete(id);
+  }
+  for (const [id, entry] of liveOrderSnapshots) {
+    if (now - entry.updatedAt > OVERRIDE_TTL_MS) liveOrderSnapshots.delete(id);
   }
 }
 
@@ -167,8 +199,37 @@ const extractFillData = (raw: any): Record<string, any> => {
     pair,
     symbol: pair,
     order_id: trade.order_id ?? trade.orderId ?? trade.id,
-    fill_price: trade.fill_price ?? trade.fillPrice ?? trade.avgPrice ?? trade.price,
-    fill_qty: trade.fill_qty ?? trade.fillQty ?? trade.filledQuantity ?? trade.cumExecQty,
+    avgPrice: trade.avgPrice ?? trade.average_price ?? trade.averagePrice,
+    fill_price:
+      trade.fill_price ??
+      trade.fillPrice ??
+      trade.average_price ??
+      trade.averagePrice ??
+      trade.avgPrice ??
+      trade.price,
+    fill_qty:
+      trade.fill_qty ??
+      trade.fillQty ??
+      trade.filledQuantity ??
+      trade.filled_quantity ??
+      trade.cumExecQty ??
+      trade.cumulative_executed_quantity,
+    cumExecQty:
+      trade.cumExecQty ??
+      trade.cumulative_executed_quantity ??
+      trade.cumulativeExecutedQuantity ??
+      trade.filledQuantity ??
+      trade.filled_quantity,
+    cumExecValue:
+      trade.cumExecValue ??
+      trade.cumulative_executed_value ??
+      trade.cumulativeExecutedValue ??
+      trade.filledValue ??
+      trade.filled_value,
+    cumExecFee:
+      trade.cumExecFee ??
+      trade.cumulative_fee ??
+      trade.cumulativeFee,
     fee_currency: trade.fee_currency ?? trade.feeCurrency ?? trade.feeAsset,
   };
 };
@@ -772,7 +833,14 @@ function applyFillToSnapshot(
   );
 
   if (found && terminal) {
-    rememberLiveOrder({ id: orderId, orderId }, true);
+    rememberLiveOrder({
+      id: orderId,
+      orderId,
+      ...(cumulativeQty !== null ? { filledQuantity: cumulativeQty, cumExecQty: cumulativeQty } : {}),
+      ...(cumulativeValue !== null ? { filledValue: cumulativeValue, cumExecValue: cumulativeValue } : {}),
+      ...(fillPrice !== null ? { avgPrice: fillPrice } : {}),
+      ...(status ? { status: status.toUpperCase(), orderStatus: status.toUpperCase() } : {}),
+    }, true);
   }
 
   return { found, terminal };
@@ -824,6 +892,21 @@ export function applyOrderFilled(
   const isRecent = fillTimeMs === null || now - fillTimeMs <= FILL_BUFFER_MS;
   if (isRecent && bufferedFills.length < 50) {
     bufferedFills.push({ data: fill, at: now, terminalOnStatus });
+  }
+
+  if (orderId) {
+    const qty = num(fill.cumExecQty ?? fill.fill_qty ?? fill.filledQuantity);
+    const val = num(fill.cumExecValue ?? fill.filledValue);
+    const px = num(fill.fill_price ?? fill.avgPrice ?? fill.price);
+    const computedVal = val !== null && val > 0 ? val : qty !== null && px !== null ? qty * px : undefined;
+    rememberLiveSnapshot({
+      id: orderId,
+      orderId,
+      ...(qty !== null ? { filledQuantity: qty, cumExecQty: qty } : {}),
+      ...(computedVal !== undefined ? { filledValue: computedVal, cumExecValue: computedVal } : {}),
+      ...(px !== null ? { avgPrice: px } : {}),
+      ...(status ? { status: status.toUpperCase(), orderStatus: status.toUpperCase() } : {}),
+    });
   }
 
   // Unknown order that was not seeded this session: if it filled, it simply is

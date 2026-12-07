@@ -548,6 +548,9 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     // Open orders are seeded from the placement ack and reconciled by the
     // `order_filled` stream, so no refetch is needed here.
     queryClient.invalidateQueries({ queryKey: ["order-history"] });
+    queryClient.invalidateQueries({ queryKey: ["spot-ocos"] });
+    queryClient.invalidateQueries({ queryKey: ["margin-conditional-orders"] });
+    queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
     refreshActivePortfolioTopics();
   };
 
