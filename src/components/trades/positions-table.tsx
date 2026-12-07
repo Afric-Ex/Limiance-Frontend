@@ -14,7 +14,7 @@ import { PositionShare } from "@/src/components/snapshot/position-share";
  *
  * Data comes from the two places the app already reads positions from:
  *   • futures — the `futures_positions` portfolio WebSocket topic (live)
- *   • margin  — GET trading/margin/positions
+ *   • margin  — positions from GET trading/margin/account
  * Columns that the backend does not return (e.g. Bybit's "Breakeven Price",
  * which needs fee data) are left out rather than filled with made-up values.
  * ──────────────────────────────────────────────────────────────────────────── */
