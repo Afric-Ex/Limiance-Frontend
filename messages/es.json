@@ -657,6 +657,7 @@
     "entryPrice": "Precio de entrada",
     "escapeToCancel": " · Esc para cancelar",
     "exceedsMaxBorrowable": "Supera el máximo prestable. Reduzca a {amount} {asset}.",
+    "exceedsMaxRepayable": "Supera su deuda. Reduzca a {amount} {asset}.",
     "explore": "Explorar",
     "filled": "Ejecutado",
     "filledOrderQuantity": "Cantidad ejecutada/de la orden",

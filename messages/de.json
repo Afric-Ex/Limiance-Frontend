@@ -657,6 +657,7 @@
     "entryPrice": "Einstiegspreis",
     "escapeToCancel": " · Esc zum Abbrechen",
     "exceedsMaxBorrowable": "Übersteigt den maximalen Leihbetrag. Reduzieren Sie auf {amount} {asset}.",
+    "exceedsMaxRepayable": "Übersteigt Ihre Schulden. Reduzieren Sie auf {amount} {asset}.",
     "explore": "Entdecken",
     "filled": "Ausgeführt",
     "filledOrderQuantity": "Ausgeführte/Order-Menge",
