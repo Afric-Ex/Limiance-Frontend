@@ -114,9 +114,7 @@ function FuturesTradesInner() {
   const router = useRouter();
   const priceUserEditedRef = useRef(false); // true when user has manually typed a custom price
   const [chartExpanded, setChartExpanded] = useState(false);
-  const [, setOrderBookOpen] = useState(false);
   const [mobileMode, setMobileMode] = useState<"trade" | "chart">("trade");
-  const [mobileTradePanel, setMobileTradePanel] = useState<"order" | "book">("order");
   // Last placed trade — shown as an orange FILL tag on the chart
   const [placedFill, setPlacedFill] = useState<{
     side: string;
@@ -1328,11 +1326,6 @@ function FuturesTradesInner() {
           priceDecimals={displayPriceDecimals}
         />
 
-        {/* MOBILE: Floating Order Book Button */}
-        <button className="min-[1150px]:hidden fixed bottom-[90px] right-4 z-40 bg-[#1c1e27] border border-white/[0.08] text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg tap-scale flex items-center gap-2" onClick={() => setOrderBookOpen(true)}>
-          <span>Order Book</span>
-        </button>
-
         {/* Chart Column (Responsive) */}
         <div className="flex flex-col gap-1 overflow-hidden min-w-0 min-[1150px]:col-start-1 min-[1150px]:row-start-2">
           <div className={clsx("bg-[#181a20] rounded relative flex flex-col transition-all duration-300", chartExpanded ? "h-[950px] shrink-0" : "flex-1 min-[1150px]:min-h-0")}>
@@ -1626,12 +1619,8 @@ function FuturesTradesInner() {
         ) : (
           // --- TRADE VIEW ---
           <div className="flex flex-col flex-1 min-h-0 bg-[#181a20] pb-[65px]">
-            <div className="flex flex-1 min-h-[360px] flex-col gap-2 p-3 overflow-hidden min-[480px]:flex-row min-[480px]:gap-3">
-              <div role="tablist" aria-label="Trading panels" className="grid shrink-0 grid-cols-2 rounded-lg border border-white/[0.06] bg-white/[0.03] p-1 min-[480px]:hidden">
-                <button type="button" role="tab" aria-selected={mobileTradePanel === "order"} onClick={() => setMobileTradePanel("order")} className={clsx("rounded-md px-3 py-2 text-xs font-semibold transition-colors", mobileTradePanel === "order" ? "bg-white/[0.08] text-white" : "text-white/45")}>Place Order</button>
-                <button type="button" role="tab" aria-selected={mobileTradePanel === "book"} onClick={() => setMobileTradePanel("book")} className={clsx("rounded-md px-3 py-2 text-xs font-semibold transition-colors", mobileTradePanel === "book" ? "bg-white/[0.08] text-white" : "text-white/45")}>Order Book</button>
-              </div>
-              <div className={clsx("min-h-0 min-w-0 flex-1 flex-col overflow-y-auto rounded-xl border border-white/[0.06] bg-[#181a20]", mobileTradePanel === "order" ? "flex" : "hidden", "min-[480px]:flex min-[480px]:flex-[1.5]")}>
+            <div className="grid min-w-0 flex-1 min-h-[360px] grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-2 overflow-hidden p-2">
+              <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto rounded-xl border border-white/[0.06] bg-[#181a20]">
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[#181a20]">
                   <div className="w-full px-3 py-4">
                     <div className="mb-3">{mobileMarginModeSwitcher}</div>
@@ -1639,7 +1628,7 @@ function FuturesTradesInner() {
                   </div>
                 </div>
               </div>
-              <div className={clsx("min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-white/[0.06]", mobileTradePanel === "book" ? "flex" : "hidden", "min-[480px]:flex min-[480px]:flex-1")}>
+              <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-white/[0.06]">
             <OrderBookTabs
               className="flex-1 min-h-0"
               buyOrders={orderBook.buyOrders}
