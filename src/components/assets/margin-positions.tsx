@@ -50,7 +50,6 @@ export const MarginPositions = () => {
         quote,
         side: pos.side,
         quantity: Number(pos.quantity || 0),
-        leverage: Number(pos.leverage) || 1,
       });
     },
     onSuccess: () => {
