@@ -692,6 +692,7 @@ function MarginTrades() {
               quote={quote}
               currentPrice={effectiveMarketPrice}
               bookLastPrice={orderBook.lastPrice}
+              dayChangePercent={feed.changePercent24h}
               buyPercentage={orderBook.buyPercentage}
               sellPercentage={orderBook.sellPercentage}
               isConnected={orderBook.isConnected}
@@ -747,6 +748,7 @@ function MarginTrades() {
               quote={quote}
               currentPrice={effectiveMarketPrice}
               bookLastPrice={orderBook.lastPrice}
+              dayChangePercent={feed.changePercent24h}
               buyPercentage={orderBook.buyPercentage}
               sellPercentage={orderBook.sellPercentage}
               isConnected={orderBook.isConnected}
@@ -800,8 +802,8 @@ function MarginTrades() {
         </div>
       </MobileBottomSheet>
 
-      <MobileBottomSheet opened={orderBookOpen} onClose={() => setOrderBookOpen(false)} title="Order Book">
-        <div className="h-[72vh] min-h-[400px]">
+      <MobileBottomSheet opened={orderBookOpen} onClose={() => setOrderBookOpen(false)} title="Order Book" allowBackgroundInteraction fullBleed>
+        <div className="h-full min-h-0">
           <OrderBookTabs
             className="h-full"
             expandedMobile
