@@ -60,7 +60,7 @@ import { Loader, Checkbox, NumberInput, Popover, PopoverTarget, PopoverDropdown,
 import { modals } from "@mantine/modals";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
 import { PnlShare } from "@/src/components/snapshot/pnl-share";
-import { getPnlPairDetails, type PnlHistoryRecord } from "@/src/lib/trades/pnl-history";
+import { getPnlEntryValue, getPnlPairDetails, type PnlHistoryRecord } from "@/src/lib/trades/pnl-history";
 import { MarginBorrowRepayModal } from "@/src/components/trades/margin-borrow-repay-modal";
 import { MarginTransferModal } from "@/src/components/trades/margin-transfer-modal";
 import {
@@ -1996,7 +1996,7 @@ function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; ma
             const entryPrice = row.avgEntryPrice ?? row.entryPrice;
             const exitPrice = row.avgExitPrice ?? row.avgPrice ?? row.price;
             const closedQuantity = row.closedSize ?? row.cumExecQty ?? row.quantity ?? row.amount;
-            const entryValue = row.cumEntryValue;
+            const entryValue = getPnlEntryValue(row);
             const exitValue = row.cumExitValue ?? row.cumExecValue;
             const fee = row.cumExecFee ?? row.fee;
             const feeCurrency = String(row.feeCurrency || quote || "").trim();
@@ -2083,7 +2083,7 @@ function PnlDetailsModal({
     [tp("entryPrice"), formatPnlNumber(row.avgEntryPrice ?? row.entryPrice, 2)],
     [tp("exitPrice"), formatPnlNumber(row.avgExitPrice ?? row.avgPrice ?? row.price, 2)],
     [tp("closedQty"), `${formatPnlNumber(quantity)}${base ? ` ${base}` : ""}`],
-    [tp("entryValue"), `${formatPnlNumber(row.cumEntryValue, 2)}${quote ? ` ${quote}` : ""}`],
+    [tp("entryValue"), `${formatPnlNumber(getPnlEntryValue(row), 2)}${quote ? ` ${quote}` : ""}`],
     [tp("exitValue"), `${formatPnlNumber(row.cumExitValue ?? row.cumExecValue, 2)}${quote ? ` ${quote}` : ""}`],
     [tp("fee"), `${formatPnlNumber(row.cumExecFee ?? row.fee, 8)}${feeCurrency ? ` ${feeCurrency}` : ""}`],
     [tp("leverage"), leverageValue ? `${leverageValue}x` : "—"],

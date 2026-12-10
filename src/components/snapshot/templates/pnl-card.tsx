@@ -6,7 +6,7 @@ import { SnapshotTokenIcon, symbolFromPair } from "@/src/components/snapshot/tok
 import { useSnapshotOptions } from "@/src/components/snapshot/share-sheet";
 import { SNAPSHOT_COLORS } from "@/src/lib/snapshot/brand";
 import { maskAmount } from "@/src/lib/snapshot/redact";
-import { getPnlPairDetails, type PnlHistoryRecord } from "@/src/lib/trades/pnl-history";
+import { getPnlEntryValue, getPnlPairDetails, type PnlHistoryRecord } from "@/src/lib/trades/pnl-history";
 import type { TradingMarket } from "@/src/services/trading";
 
 type PnlCardProps = {
@@ -104,7 +104,7 @@ export function PnlCard({ row, market, timestamp, maskedUid }: PnlCardProps) {
           />
           <Stat
             label={t("entryValue")}
-            value={`${maskedOrFormatted(row.cumEntryValue, 2)}${quote ? ` ${quote}` : ""}`}
+            value={`${maskedOrFormatted(getPnlEntryValue(row), 2)}${quote ? ` ${quote}` : ""}`}
           />
           <Stat
             label={t("exitValue")}
