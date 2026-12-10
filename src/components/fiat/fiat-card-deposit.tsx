@@ -17,7 +17,7 @@ const cardInputClass = {
 } as const;
 
 /**
- * TEMPORARY test cards for fiat QA (Monnify sandbox). Shown only outside
+ * TEMPORARY test cards for fiat QA (boundlesspay sandbox). Shown only outside
  * production builds (or when NEXT_PUBLIC_TEST_CARDS=true), so this can never
  * leak into the production UI. Delete this block when testing is done.
  * Format from QA: card number, MM/YYYY expiry, PIN, CVV.
@@ -392,7 +392,7 @@ export const FiatCardDeposit = ({
           Pay {form.values.amount ? `₦${Number(form.values.amount).toLocaleString()}` : ""}
         </Button>
         <p className="text-xs text-white/30 text-center -mt-2">
-          Cards are charged in NGN via Monnify. Transactions may trigger extra issuer verification.
+          Cards are charged in NGN via boundlesspay. Transactions may trigger extra issuer verification.
         </p>
       </div>
 
