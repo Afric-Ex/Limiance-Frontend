@@ -396,7 +396,12 @@ export function TradingPanel({
     enabled: market === "margin",
     select: (res: any) => {
       const raw = res?.data ?? res ?? [];
-      return Array.isArray(raw) ? raw : [];
+      return Array.isArray(raw)
+        ? raw.filter((borrow: any) =>
+            String(borrow?.status ?? "").trim().toUpperCase() !== "REPAID" &&
+            String(borrow?.orderStatus ?? "").trim().toUpperCase() !== "REPAID"
+          )
+        : [];
     },
     retry: false,
   });
