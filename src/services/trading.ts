@@ -416,7 +416,7 @@ export const tradingService = {
     quote: string;
     type: "market";
     quantity: number;
-    leverage: number;
+    leverage?: number;
     price?: number; // forwarded for backend max-notional validation
   }) => {
     const endpoint = data.side === "buy" ? "trading/margin/buy" : "trading/margin/sell";
@@ -425,7 +425,7 @@ export const tradingService = {
       side: data.side.toUpperCase(),
       type: "MARKET",
       quantity: Number(data.quantity),
-      leverage: data.leverage,
+      ...(data.leverage !== undefined ? { leverage: data.leverage } : {}),
       ...(data.price && data.price > 0 ? { price: Number(data.price) } : {}),
     });
     return response.data;
@@ -530,7 +530,6 @@ export const tradingService = {
     quote: string;
     side: string;
     quantity: number;
-    leverage?: number;
   }) => {
     const isLong = /^(buy|long)$/i.test(String(data.side ?? ""));
     const closingSide: OrderSide = isLong ? "sell" : "buy";
@@ -541,7 +540,6 @@ export const tradingService = {
       quote: data.quote,
       type: "market",
       quantity: Number(data.quantity),
-      leverage: Number(data.leverage) || 1,
     });
     if (orderRes?.status === false || orderRes?.success === false) {
       const errorMsg =
@@ -567,7 +565,7 @@ export const tradingService = {
     let debt = 0;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const account = await tradingService.getMarginAccount();
-      const assets = account?.assets ?? account?.data?.assets ?? [];
+      const assets = account?.assets ?? account?.data?.assets ?? account?.data?.data?.assets ?? [];
       const row = Array.isArray(assets)
         ? assets.find(
             (a: any) => String(a?.asset ?? "").toUpperCase() === debtAsset.toUpperCase()

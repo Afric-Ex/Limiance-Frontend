@@ -514,7 +514,6 @@ export function TradingPanel({
             quote: row.quote,
             side: row.isLong ? "buy" : "sell",
             quantity: row.size,
-            leverage: row.leverage,
           })
         : closeFuturesPositionWs(row.id),
     onSuccess: () => {

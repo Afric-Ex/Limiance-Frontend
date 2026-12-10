@@ -371,7 +371,11 @@ export function PositionsTable({
                   <span className={clsx("h-full w-0.5 rounded-full self-stretch min-h-[20px]", row.isLong ? "bg-[#25AB42]" : "bg-[#F6465D]")} />
                   <div>
                     <span className="font-bold text-sm text-white">{row.pair}</span>
-                    <span className={clsx("ml-2 text-xs font-semibold", row.isLong ? "text-[#25AB42]" : "text-[#F6465D]")}>{row.isLong ? t("long") : t("short")}</span>
+                    {row.market === "futures" && (
+                      <span className={clsx("ml-2 text-xs font-semibold", row.isLong ? "text-[#25AB42]" : "text-[#F6465D]")}>
+                        {row.isLong ? t("long") : t("short")}
+                      </span>
+                    )}
                     <span className="ml-1 text-2xs text-white/40">{row.leverage}x</span>
                   </div>
                 </div>
