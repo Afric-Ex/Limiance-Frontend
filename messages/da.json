@@ -822,6 +822,7 @@
     "refreshMarginBalances": "Opdater margin-kontosaldi",
     "regulations": "Regler",
     "repaidSuccessfully": "Tilbagebetalte {amount} {asset} med succes",
+    "repaid": "Tilbagebetalt",
     "repay": "Tilbagebetal",
     "repayFailed": "Tilbagebetaling mislykkedes",
     "reviewAmountBeforeBorrowing": "Gennemgå beløbet nedenfor, før du låner mod din marginkonto.",

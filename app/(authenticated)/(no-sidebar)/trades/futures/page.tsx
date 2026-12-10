@@ -1702,7 +1702,6 @@ function FuturesTradesInner() {
           <OrderBookTabs
             className="h-full"
             expandedMobile
-            hideRecentTrades
             buyOrders={orderBook.buyOrders}
             sellOrders={orderBook.sellOrders}
             recentTrades={recentTrades}

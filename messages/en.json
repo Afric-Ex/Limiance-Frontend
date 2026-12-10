@@ -822,6 +822,7 @@
     "refreshMarginBalances": "Refresh margin account balances",
     "regulations": "Regulations",
     "repaidSuccessfully": "Successfully repaid {amount} {asset}",
+    "repaid": "Repaid",
     "repay": "Repay",
     "repayFailed": "Repay failed",
     "reviewAmountBeforeBorrowing": "Review the amount below before borrowing against your margin account.",

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Tabs, TabsList, TabsTab, Button, Select } from "@mantine/core";
 import { useTranslations } from "next-intl";
-import { tradingService } from "@/src/services/trading";
+import { tradingKeys, tradingService } from "@/src/services/trading";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { MdWarning, MdInfoOutline } from "react-icons/md";
@@ -34,7 +34,7 @@ const toPlainAmount = (value: number) => {
   return value.toFixed(20).replace(/0+$/, "").replace(/\.$/, "");
 };
 
-export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, initialTab = "borrow" }: { pair: string; tradeMode?: "cross" | "isolated"; onClose: () => void; initialTab?: "borrow" | "repay" }) => {
+export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, initialTab = "borrow", initialAsset }: { pair: string; tradeMode?: "cross" | "isolated"; onClose: () => void; initialTab?: "borrow" | "repay"; initialAsset?: string }) => {
   const t = useTranslations("Trading");
   const [activeTab, setActiveTab] = useState(initialTab);
   const [amount, setAmount] = useState<string>("");
@@ -43,7 +43,7 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
   const delimiter = pair.includes("/") ? "/" : "_";
   const [base, quote] = pair.split(delimiter);
   
-  const [selectedAsset, setSelectedAsset] = useState<string>(quote);
+  const [selectedAsset, setSelectedAsset] = useState<string>(initialAsset ?? quote);
 
   const queryClient = useQueryClient();
   const { isEnabled: isConfirmationEnabled } = useTradeConfirmations();
@@ -136,6 +136,7 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
       queryClient.invalidateQueries({ queryKey: ["portfolio"] });
       queryClient.invalidateQueries({ queryKey: ["margin-balance"] });
       queryClient.invalidateQueries({ queryKey: ["balance"] });
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginBorrowHistory });
       // Delayed refresh to catch async backend processing
       setTimeout(() => {
         refreshBalances();
@@ -166,6 +167,7 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
       queryClient.invalidateQueries({ queryKey: ["portfolio"] });
       queryClient.invalidateQueries({ queryKey: ["margin-balance"] });
       queryClient.invalidateQueries({ queryKey: ["balance"] });
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginBorrowHistory });
       setTimeout(() => {
         refreshBalances();
         queryClient.invalidateQueries({ queryKey: ["portfolio"] });

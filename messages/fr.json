@@ -822,6 +822,7 @@
     "refreshMarginBalances": "Actualiser les soldes du compte de marge",
     "regulations": "Règlement",
     "repaidSuccessfully": "{amount} {asset} remboursés avec succès",
+    "repaid": "Remboursé",
     "repay": "Rembourser",
     "repayFailed": "Échec du remboursement",
     "reviewAmountBeforeBorrowing": "Vérifiez le montant ci-dessous avant d’emprunter sur votre compte de marge.",

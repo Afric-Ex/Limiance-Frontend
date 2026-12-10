@@ -822,6 +822,7 @@
     "refreshMarginBalances": "Margin-Kontoguthaben aktualisieren",
     "regulations": "Regelungen",
     "repaidSuccessfully": "{amount} {asset} erfolgreich zurückgezahlt",
+    "repaid": "Zurückgezahlt",
     "repay": "Zurückzahlen",
     "repayFailed": "Rückzahlung fehlgeschlagen",
     "reviewAmountBeforeBorrowing": "Überprüfen Sie den Betrag unten, bevor Sie gegen Ihr Margin-Konto leihen.",
