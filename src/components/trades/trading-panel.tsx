@@ -791,9 +791,11 @@ export function TradingPanel({
           <Tab active={activeMainTab === "tools"} onClick={() => selectMainTab("tools")}>
             {t("toolsTab")} <span className="text-white/40">({activeToolsCount})</span>
           </Tab>
-          <Tab active={activeMainTab === "pnl"} onClick={() => selectMainTab("pnl")}>
-            {t("pnlTab")}
-          </Tab>
+          {market !== "spot" && (
+            <Tab active={activeMainTab === "pnl"} onClick={() => selectMainTab("pnl")}>
+              {t("pnlTab")}
+            </Tab>
+          )}
         </div>
       </div>
 
