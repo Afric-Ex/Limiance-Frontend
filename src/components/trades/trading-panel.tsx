@@ -396,7 +396,16 @@ export function TradingPanel({
     enabled: market === "margin",
     select: (res: any) => {
       const raw = res?.data ?? res ?? [];
-      return Array.isArray(raw) ? raw : [];
+      if (!Array.isArray(raw)) return [];
+      // Borrowings tab = ACTIVE loans only. History endpoint also returns
+      // REPAID rows (used by the borrow-history audit tab); filter them out
+      // here by outstanding amount / status.
+      return raw.filter((b: any) => {
+        const status = String(b?.status ?? "").toUpperCase();
+        if (status === "REPAID") return false;
+        const outstanding = Number(b?.outstandingAmount ?? b?.outstanding ?? b?.quantity ?? 0);
+        return Number.isFinite(outstanding) && outstanding > 0;
+      });
     },
     retry: false,
   });
