@@ -260,7 +260,7 @@ function FiatWithdrawInner() {
               </div>
               <div className="flex items-center justify-between px-4 py-3">
                 <span className="text-sm text-white/50">{t("channel")}</span>
-                <span className="text-sm font-semibold text-white/80">{t("monnifyPayout")}</span>
+                <span className="text-sm font-semibold text-white/80">{t("boundlesspayPayout")}</span>
               </div>
             </div>
 

@@ -511,18 +511,21 @@ function MarketsPageInner() {
                 key={mover.pair}
                 type="button"
                 onClick={() => goTrade(mover.pair)}
-                className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-[#13151c] px-4 py-3 text-left hover:border-white/15 transition-colors"
+                className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-xl border border-white/[0.06] bg-[#13151c] px-3 py-3 text-left transition-colors hover:border-white/15 sm:flex sm:justify-between sm:gap-3 sm:px-4"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
+                <div className="col-span-2 flex min-w-0 items-center gap-2.5 sm:col-span-1">
                   <MarketTokenIcon symbol={mover.symbol} image={mover.image} className="h-7 w-7 text-xs" />
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-white truncate">{mover.pair}</div>
-                    <div className="text-[11px] font-mono text-white/60 tabular-nums">
+                    <div className="hidden text-[11px] font-mono text-white/60 tabular-nums sm:block">
                       ${mover.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: mover.price > 100 ? 2 : 6 })}
                     </div>
                   </div>
                 </div>
-                <span className={clsx("text-xs font-bold tabular-nums", isUp ? "text-success-2" : "text-error-1")}>
+                <div className="col-start-1 row-start-2 min-w-0 truncate text-[11px] font-mono text-white/60 tabular-nums sm:hidden">
+                  ${mover.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: mover.price > 100 ? 2 : 6 })}
+                </div>
+                <span className={clsx("col-start-2 row-start-2 justify-self-end whitespace-nowrap text-xs font-bold tabular-nums", isUp ? "text-success-2" : "text-error-1")}>
                   {isUp ? "+" : ""}{mover.change.toFixed(2)}%
                 </span>
               </button>

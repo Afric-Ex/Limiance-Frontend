@@ -120,10 +120,12 @@ export const FiatBankDeposit = () => {
             </div>
           )}
           {account.transactionReference && (
-            <div className="flex items-center justify-between px-4 py-3.5">
-              <span className="text-sm text-white/50">Transaction Reference</span>
-              <span className="flex items-center gap-2">
-                <span className="font-mono text-xs text-white/60">{account.transactionReference}</span>
+            <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+              <span className="shrink-0 text-sm text-white/50">Transaction Reference</span>
+              <span className="flex min-w-0 flex-1 items-center justify-end gap-2">
+                <span className="min-w-0 truncate font-mono text-xs text-white/60">
+                  {account.transactionReference}
+                </span>
                 <Copy text={account.transactionReference} color="var(--primary)" />
               </span>
             </div>
@@ -139,7 +141,7 @@ export const FiatBankDeposit = () => {
           I&apos;ve completed the transfer — Confirm Deposit
         </Button>
         <p className="text-xs text-white/30 text-center -mt-2">
-          Verify with Monnify that your transfer settled before crediting {form.values.symbol} to your account.
+          Verify with boundlesspay that your transfer settled before crediting {form.values.symbol} to your account.
         </p>
         <div className="flex items-start gap-2 rounded-xl border border-warning-1/20 bg-warning-1/[0.06] p-3">
           <IoMdInformationCircleOutline size={16} className="text-warning-1 shrink-0 mt-0.5" />

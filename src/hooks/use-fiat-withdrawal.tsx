@@ -56,7 +56,7 @@ export const useFiatWithdrawal = () => {
     staleTime: 5 * 60 * 1000,
   });
 
-  // ─── Step 2: Authorize a pending Monnify payout ──────────────────────────
+  // ─── Step 2: Authorize a pending boundlesspay payout ──────────────────────────
   const { mutate: authorize, isPending: authorizing } = useMutation({
     mutationFn: (authorizationCode: string) =>
       fiatService.authorizeWithdraw({ reference, authorizationCode }),
@@ -122,7 +122,7 @@ export const useFiatWithdrawal = () => {
 
       const status = (d.status || "").toUpperCase();
       if (status.includes("PENDING_AUTHORIZATION") || status.includes("AUTH")) {
-        // Monnify sent an authorization code — collect it before the payout settles.
+        // boundlesspay sent an authorization code — collect it before the payout settles.
         modals.open({
           children: (
             <AuthorizationModal
@@ -188,7 +188,7 @@ export const useFiatWithdrawal = () => {
   };
 };
 
-// ─── Monnify authorization code modal (PENDING_AUTHORIZATION) ───────────────
+// ─── boundlesspay authorization code modal (PENDING_AUTHORIZATION) ───────────────
 function AuthorizationModal({
   reference,
   pending,
@@ -215,7 +215,7 @@ function AuthorizationModal({
             <span className="text-[#3B82F6]">Authorization</span> Code
           </h2>
           <p className="text-sm font-medium text-white/60 leading-relaxed">
-            Monnify sent a confirmation code to your registered phone. Enter it to complete the payout.
+            boundlesspay sent a confirmation code to your registered phone. Enter it to complete the payout.
           </p>
           {reference && (
             <span className="text-xs text-white/40 font-mono">Ref: {reference}</span>

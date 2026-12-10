@@ -303,7 +303,7 @@ export function LimDiscountPanel({
           </div>
         </div>
 
-        <div className="relative mt-3 grid grid-cols-3 gap-2">
+        <div className="relative mt-3 flex flex-col gap-2 sm:grid sm:grid-cols-3">
           <StatCard label="LIM Balance" value={formatBalance(lim.available)} />
           <StatCard label="Active Pairs" value={String(totalSelected)} />
           <StatCard label="VIP Tier" value={`VIP ${tier}`} />
