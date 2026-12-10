@@ -396,16 +396,12 @@ export function TradingPanel({
     enabled: market === "margin",
     select: (res: any) => {
       const raw = res?.data ?? res ?? [];
-      if (!Array.isArray(raw)) return [];
-      // Borrowings tab = ACTIVE loans only. History endpoint also returns
-      // REPAID rows (used by the borrow-history audit tab); filter them out
-      // here by outstanding amount / status.
-      return raw.filter((b: any) => {
-        const status = String(b?.status ?? "").toUpperCase();
-        if (status === "REPAID") return false;
-        const outstanding = Number(b?.outstandingAmount ?? b?.outstanding ?? b?.quantity ?? 0);
-        return Number.isFinite(outstanding) && outstanding > 0;
-      });
+      return Array.isArray(raw)
+        ? raw.filter((borrow: any) =>
+            String(borrow?.status ?? "").trim().toUpperCase() !== "REPAID" &&
+            String(borrow?.orderStatus ?? "").trim().toUpperCase() !== "REPAID"
+          )
+        : [];
     },
     retry: false,
   });
@@ -800,9 +796,11 @@ export function TradingPanel({
           <Tab active={activeMainTab === "tools"} onClick={() => selectMainTab("tools")}>
             {t("toolsTab")} <span className="text-white/40">({activeToolsCount})</span>
           </Tab>
-          <Tab active={activeMainTab === "pnl"} onClick={() => selectMainTab("pnl")}>
-            {t("pnlTab")}
-          </Tab>
+          {market !== "spot" && (
+            <Tab active={activeMainTab === "pnl"} onClick={() => selectMainTab("pnl")}>
+              {t("pnlTab")}
+            </Tab>
+          )}
         </div>
       </div>
 
