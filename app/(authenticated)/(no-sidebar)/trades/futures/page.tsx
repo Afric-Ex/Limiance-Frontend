@@ -1697,8 +1697,8 @@ function FuturesTradesInner() {
         </div>
       </MobileBottomSheet>
 
-      <MobileBottomSheet opened={orderBookOpen} onClose={() => setOrderBookOpen(false)} title="Order Book">
-        <div className="h-[72vh] min-h-[400px]">
+      <MobileBottomSheet opened={orderBookOpen} onClose={() => setOrderBookOpen(false)} title="Order Book" allowBackgroundInteraction fullBleed>
+        <div className="h-full min-h-0">
           <OrderBookTabs
             className="h-full"
             expandedMobile
@@ -1732,6 +1732,7 @@ function FuturesTradesInner() {
         opened={futuresPriceSelectorOpen}
         onClose={() => setFuturesPriceSelectorOpen(false)}
         title={t("price")}
+        allowBackgroundInteraction
       >
         <div className="flex flex-col gap-2 pb-2">
           {(["last", "mark"] as const).map((priceView) => (

@@ -309,6 +309,39 @@ export function OrderBookTabs({
     Math.min(100, Math.round(backendBuyPercent ?? calculatedBuyPercent))
   );
   const sellPercent = 100 - buyPercent;
+  const pressureBar = hasPressureData && (
+    <div
+      className="mt-1 flex shrink-0 items-center gap-2 px-2 pb-1 pt-1"
+      role="img"
+      aria-label={t("buySellPressure", { buy: buyPercent, sell: sellPercent })}
+    >
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[3px] border border-[#25AB42]/60 text-2xs font-bold text-[#25AB42]">
+        B
+      </span>
+      <span className="w-8 shrink-0 text-xs font-semibold tabular-nums text-[#25AB42]">{buyPercent}%</span>
+      <div className="relative h-5 min-w-0 flex-1 overflow-hidden">
+        <div
+          className="absolute inset-y-0 left-0 bg-[#25AB42]/35 transition-[width] duration-300"
+          style={{
+            width: `${buyPercent}%`,
+            clipPath: "polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%)",
+          }}
+        />
+        <div
+          className="absolute inset-y-0 bg-[#F6465D]/35 transition-[left,width] duration-300"
+          style={{
+            left: `calc(${buyPercent}% - 6px)`,
+            width: `calc(${sellPercent}% + 6px)`,
+            clipPath: "polygon(9px 0, 100% 0, 100% 100%, 3px 100%)",
+          }}
+        />
+      </div>
+      <span className="w-8 shrink-0 text-right text-xs font-semibold tabular-nums text-[#F6465D]">{sellPercent}%</span>
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[3px] border border-[#F6465D]/60 text-2xs font-bold text-[#F6465D]">
+        S
+      </span>
+    </div>
+  );
   const empty = buyOrders.length === 0 && sellOrders.length === 0;
   const lowestAsk = rawAsks.length > 0 ? rawAsks[0].price : null;
   const highestBid = rawBids.length > 0 ? rawBids[0].price : null;
@@ -394,6 +427,11 @@ export function OrderBookTabs({
       : spread === null
         ? t("lastPrice")
         : t("spreadValue", { spread: formatSpread(spread) });
+  const isPositiveDayChange = Number(dayChangePercent ?? 0) >= 0;
+  const dayChangeLabel =
+    dayChangePercent !== null && Number.isFinite(Number(dayChangePercent))
+      ? `${Number(dayChangePercent) >= 0 ? "+" : ""}${Number(dayChangePercent).toFixed(2)}%`
+      : "—";
 
   const renderRow = (order: Level, side: "ask" | "bid", distance: number) => (
     <button
@@ -547,24 +585,25 @@ export function OrderBookTabs({
           ) : (
             expandedMobile ? (
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <div className="grid shrink-0 grid-cols-4 px-2 py-2 text-[11px] text-white/45">
-                  <span>{t("qtyOf", { base })}</span>
-                  <span className="text-center">{t("priceOf", { quote })}</span>
-                  <span className="text-center">{t("priceOf", { quote })}</span>
-                  <span className="text-right">{t("qtyOf", { base })}</span>
-                </div>
                 <div className="flex shrink-0 flex-col items-center border-y border-white/[0.06] py-2">
                   <span className={clsx("font-mono text-lg font-bold tabular-nums", priceTone)}>
                     {lastTradedPrice === null ? "—" : formatCenter(lastTradedPrice)}
                   </span>
                   <span className="text-xs tabular-nums text-white/45">{sideNote}</span>
                 </div>
+                {pressureBar}
                 {viewMode !== "bids" && viewMode !== "asks" && (
                   <div className="grid shrink-0 grid-cols-2 px-2 py-1.5 text-xs text-white/45">
                     <span>{t("buy")}</span>
                     <span className="text-right">{t("sell")}</span>
                   </div>
                 )}
+                <div className="grid shrink-0 grid-cols-4 px-2 py-2 text-[11px] text-white/45">
+                  <span>{t("qtyOf", { base })}</span>
+                  <span className="text-center">{t("priceOf", { quote })}</span>
+                  <span className="text-center">{t("priceOf", { quote })}</span>
+                  <span className="text-right">{t("qtyOf", { base })}</span>
+                </div>
                 <div className="min-h-0 flex-1 overflow-y-auto">
                   {Array.from({ length: Math.max(bidRows.length, askRows.length) }, (_, index) =>
                     renderExpandedRow(index)
@@ -579,7 +618,27 @@ export function OrderBookTabs({
                   {[...askRows].reverse().map((order, index) => renderRow(order, "ask", askRows.length - 1 - index))}
                 </div>
               )}
-              <div className="flex shrink-0 items-center gap-1 border-y border-white/[0.05] px-1.5 py-1.5 min-[1150px]:gap-3 min-[1150px]:px-3 min-[1150px]:py-2">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-y border-white/[0.05] px-1.5 py-1.5 min-[1150px]:gap-3 min-[1150px]:px-3 min-[1150px]:py-2">
+                <div className="flex min-w-0 flex-col">
+                  <span className={clsx("flex min-w-0 items-center gap-1 truncate font-mono text-sm font-bold tabular-nums min-[1150px]:text-lg", priceTone)}>
+                    {shownDir === "up" && <IoArrowUp size={16} />}
+                    {shownDir === "down" && <IoArrowDown size={16} />}
+                    {lastTradedPrice === null ? "—" : formatCenter(lastTradedPrice)}
+                  </span>
+                  <div className="flex items-center gap-1.5 min-[1150px]:hidden">
+                    <span className="text-[9px] leading-3 tabular-nums text-white/50">
+                      {lastTradedPrice !== null && quote && USD_PEGGED.has(String(quote).toUpperCase())
+                        ? `≈ ${formatCenter(lastTradedPrice)} USD`
+                        : ""}
+                    </span>
+                    <span className={clsx(
+                      "shrink-0 rounded px-1 py-0.5 text-[9px] leading-3 font-semibold tabular-nums",
+                      isPositiveDayChange ? "bg-success-6/10 text-success-6" : "bg-error-1/10 text-error-1"
+                    )}>
+                      {dayChangeLabel}
+                    </span>
+                  </div>
+                </div>
                 {onExpandOrderBook && (
                   <button
                     type="button"
@@ -590,11 +649,6 @@ export function OrderBookTabs({
                     <IoArrowForward size={15} />
                   </button>
                 )}
-                <span className={clsx("flex min-w-0 items-center gap-1 truncate font-mono text-sm font-bold tabular-nums min-[1150px]:text-lg", priceTone)}>
-                  {shownDir === "up" && <IoArrowUp size={16} />}
-                  {shownDir === "down" && <IoArrowDown size={16} />}
-                  {lastTradedPrice === null ? "—" : formatCenter(lastTradedPrice)}
-                </span>
                 <span className="hidden text-micro tabular-nums text-white/40 min-[1150px]:inline">{sideNote}</span>
               </div>
               {viewMode !== "asks" && (
@@ -605,40 +659,7 @@ export function OrderBookTabs({
             </>
             )
           )}
-          {hasPressureData && (
-            <div
-              className="mt-1 flex shrink-0 items-center gap-2 px-2 pb-1 pt-1"
-              role="img"
-              aria-label={t("buySellPressure", { buy: buyPercent, sell: sellPercent })}
-            >
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[3px] border border-[#25AB42]/60 text-2xs font-bold text-[#25AB42]">
-                B
-              </span>
-              <span className="w-8 shrink-0 text-xs font-semibold tabular-nums text-[#25AB42]">{buyPercent}%</span>
-              {/* Two flat blocks split by a slanted gap; width follows the real buy/sell split */}
-              <div className="relative h-5 min-w-0 flex-1 overflow-hidden">
-                <div
-                  className="absolute inset-y-0 left-0 bg-[#25AB42]/35 transition-[width] duration-300"
-                  style={{
-                    width: `${buyPercent}%`,
-                    clipPath: "polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%)",
-                  }}
-                />
-                <div
-                  className="absolute inset-y-0 bg-[#F6465D]/35 transition-[left,width] duration-300"
-                  style={{
-                    left: `calc(${buyPercent}% - 6px)`,
-                    width: `calc(${sellPercent}% + 6px)`,
-                    clipPath: "polygon(9px 0, 100% 0, 100% 100%, 3px 100%)",
-                  }}
-                />
-              </div>
-              <span className="w-8 shrink-0 text-right text-xs font-semibold tabular-nums text-[#F6465D]">{sellPercent}%</span>
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[3px] border border-[#F6465D]/60 text-2xs font-bold text-[#F6465D]">
-                S
-              </span>
-            </div>
-          )}
+          {!expandedMobile && pressureBar}
         </div>
       </TabsPanel>
       {!hideRecentTrades && !expandedMobile && (

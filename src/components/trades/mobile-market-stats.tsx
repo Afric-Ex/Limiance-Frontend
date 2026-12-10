@@ -71,7 +71,7 @@ export function MobileMarketStats({
   ];
 
   return (
-    <div className="grid shrink-0 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-center gap-2 border-b border-white/[0.06] bg-[#181a20] px-3 py-2">
+    <div className="grid shrink-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-2 border-b border-white/[0.06] bg-[#181a20] px-3 py-2">
       <div className="flex min-w-0 flex-col items-start gap-0.5">
         {priceLabel && (
           onPriceLabelClick ? (
