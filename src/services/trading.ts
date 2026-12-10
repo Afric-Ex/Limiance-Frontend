@@ -421,7 +421,7 @@ export const tradingService = {
   }) => {
     const endpoint = data.side === "buy" ? "trading/margin/buy" : "trading/margin/sell";
     const response = await api.post(endpoint, {
-      symbol: compactSymbol(data.base, data.quote),
+      symbol: slashSymbol(data.base, data.quote),
       side: data.side.toUpperCase(),
       type: "MARKET",
       quantity: Number(data.quantity),
