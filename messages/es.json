@@ -822,6 +822,7 @@
     "refreshMarginBalances": "Actualizar saldos de la cuenta de margen",
     "regulations": "Normativa",
     "repaidSuccessfully": "Se devolvieron {amount} {asset} correctamente",
+    "repaid": "Reembolsado",
     "repay": "Devolver",
     "repayFailed": "Error al devolver",
     "reviewAmountBeforeBorrowing": "Revise el importe a continuación antes de pedir prestado contra su cuenta de margen.",

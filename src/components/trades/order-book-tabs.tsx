@@ -519,7 +519,7 @@ export function OrderBookTabs({
         panel: "flex min-h-0 flex-1 flex-col overflow-hidden",
       }}
     >
-      {!expandedMobile && (
+      {(!expandedMobile || !hideRecentTrades) && (
         <div className="flex shrink-0 items-center border-b border-white/[0.06]">
           <TabsList className="flex-1">
             <TabsTab value="orderbook">{t("orderBook")}</TabsTab>
@@ -662,7 +662,7 @@ export function OrderBookTabs({
           {!expandedMobile && pressureBar}
         </div>
       </TabsPanel>
-      {!hideRecentTrades && !expandedMobile && (
+      {!hideRecentTrades && (
         <TabsPanel value="recentTrades">
           <RecentTradesPanel
             trades={recentTrades}

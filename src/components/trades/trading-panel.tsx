@@ -95,6 +95,21 @@ interface TradingPanelProps {
 
 type MainTab = "open_orders" | "positions" | "order_history" | "trade_history" | "assets" | "borrowings" | "tools" | "pnl";
 type OrderTypeTab = "limit_market" | "conditional" | "tpsl" | "trailing_stop" | "oco" | "mmr_close" | "spread_trading";
+type BorrowingRecord = Record<string, unknown>;
+
+const COMPLETED_BORROWING_STATUSES = new Set(["REPAID", "DONE", "COMPLETED", "PAID"]);
+
+function isCompletedBorrowing(borrowing: BorrowingRecord) {
+  return [borrowing.status, borrowing.orderStatus].some((status) =>
+    COMPLETED_BORROWING_STATUSES.has(String(status ?? "").trim().toUpperCase())
+  );
+}
+
+function getBorrowingAsset(borrowing: BorrowingRecord) {
+  const asset = borrowing.base ?? borrowing.asset ?? borrowing.symbol ?? borrowing.coin;
+  return typeof asset === "string" && asset.trim() ? asset.trim() : undefined;
+}
+
 const MARGIN_TOOL_MODAL_STYLES = {
   content: { backgroundColor: "#181a20", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "16px" },
   header: { backgroundColor: "#181a20", borderBottom: "1px solid rgba(255,255,255,0.06)", padding: "16px 20px" },
@@ -394,15 +409,10 @@ export function TradingPanel({
     queryKey: tradingKeys.marginBorrowHistory,
     queryFn: () => tradingService.marginBorrowHistory(),
     enabled: market === "margin",
-    select: (res: any) => {
-      const raw = res?.data ?? res ?? [];
-      return Array.isArray(raw)
-        ? raw.filter((borrow: any) =>
-            String(borrow?.status ?? "").trim().toUpperCase() !== "REPAID" &&
-            String(borrow?.orderStatus ?? "").trim().toUpperCase() !== "REPAID"
-          )
-        : [];
-    },
+    select: (res: unknown) =>
+      [...readList<BorrowingRecord>(res)].sort(
+        (a, b) => Number(isCompletedBorrowing(a)) - Number(isCompletedBorrowing(b))
+      ),
     retry: false,
   });
 
@@ -686,7 +696,7 @@ export function TradingPanel({
     if (selectedInstrument !== "all") pairs.add(selectedInstrument);
     return Array.from(pairs).sort();
   }, [activeMainTab, allPositions, allHistoryRows, openOrders, selectedInstrument]);
-  const borrowingCount = borrowings?.length ?? 0;
+  const borrowingCount = borrowings.filter((borrow: BorrowingRecord) => !isCompletedBorrowing(borrow)).length;
 
   const handleCalculator = () => {
     modals.open({
@@ -700,7 +710,7 @@ export function TradingPanel({
     });
   };
 
-  const openBorrowRepay = (initialTab: "borrow" | "repay") => {
+  const openBorrowRepay = (initialTab: "borrow" | "repay", initialAsset?: string) => {
     modals.open({
       ...DEFAULT_MODAL_SETTINGS,
       size: "md",
@@ -708,7 +718,7 @@ export function TradingPanel({
       withCloseButton: true,
       styles: MARGIN_TOOL_MODAL_STYLES,
       title: t("borrowRepayMargin"),
-      children: <MarginBorrowRepayModal pair={selectedPair} tradeMode="cross" initialTab={initialTab} onClose={() => modals.closeAll()} />,
+      children: <MarginBorrowRepayModal pair={selectedPair} tradeMode="cross" initialTab={initialTab} initialAsset={initialAsset} onClose={() => modals.closeAll()} />,
     });
   };
 
@@ -1058,7 +1068,7 @@ export function TradingPanel({
           <BorrowingsTable
             borrowings={borrowings}
             loading={borrowingsLoading}
-            onRepay={() => openBorrowRepay("repay")}
+            onRepay={(borrow: BorrowingRecord) => openBorrowRepay("repay", getBorrowingAsset(borrow))}
             mobile={mobile}
           />
         )}
@@ -1711,7 +1721,12 @@ function AssetsTable({ assets, mobile }: any) {
   );
 }
 
-function BorrowingsTable({ borrowings, loading, onRepay, mobile }: any) {
+function BorrowingsTable({ borrowings, loading, onRepay, mobile }: {
+  borrowings: BorrowingRecord[];
+  loading: boolean;
+  onRepay: (borrow: BorrowingRecord) => void;
+  mobile: boolean;
+}) {
   const tp = useTranslations("Trading");
   if (loading) {
     return (
@@ -1745,9 +1760,15 @@ function BorrowingsTable({ borrowings, loading, onRepay, mobile }: any) {
           <div key={borrow.id ?? idx} className="px-4 py-3 flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <span className="font-bold text-sm text-white">{assetOf(borrow)}</span>
-              <button type="button" onClick={() => onRepay?.()} className="text-xs font-semibold text-primary">
-                {tp("repay")}
-              </button>
+              {isCompletedBorrowing(borrow) ? (
+                <span className="rounded-full bg-success-6/15 px-2 py-1 text-[10px] font-semibold text-success-6">
+                  {tp("repaid")}
+                </span>
+              ) : (
+                <button type="button" onClick={() => onRepay(borrow)} className="text-xs font-semibold text-primary">
+                  {tp("repay")}
+                </button>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
               <MobileRow label={tp("borrowed")} value={borrowedOf(borrow)} />
@@ -1785,9 +1806,15 @@ function BorrowingsTable({ borrowings, loading, onRepay, mobile }: any) {
                 {borrow.createdAt ? new Date(borrow.createdAt).toLocaleString() : "—"}
               </td>
               <td className="px-3 py-2.5 text-right">
-                <button type="button" onClick={() => onRepay?.()} className="text-xs font-semibold text-white/40 hover:text-primary">
-                  {tp("repay")}
-                </button>
+                {isCompletedBorrowing(borrow) ? (
+                  <span className="rounded-full bg-success-6/15 px-2 py-1 text-[10px] font-semibold text-success-6">
+                    {tp("repaid")}
+                  </span>
+                ) : (
+                  <button type="button" onClick={() => onRepay(borrow)} className="text-xs font-semibold text-white/70 hover:text-primary">
+                    {tp("repay")}
+                  </button>
+                )}
               </td>
             </tr>
           ))}
