@@ -8,6 +8,7 @@ import { useMarketFeed } from '@/src/hooks/use-market-feed';
 import { useOrderBook } from '@/src/hooks/use-order-book';
 import { useRecentTrades } from '@/src/hooks/use-recent-trades';
 import { OrderBookTabs } from '@/src/components/trades/order-book-tabs';
+import { ChartViewTabs, type ChartView } from '@/src/components/trades/chart-view-tabs';
 import { SpotPairHeader } from '@/src/components/trades/spot-pair-header';
 import { TradingPanel } from '@/src/components/trades/trading-panel';
 import { usePortfolioWs } from '@/src/hooks/use-portfolio-ws';
@@ -56,7 +57,9 @@ import { MobileBottomNav } from '@/src/components/shared/mobile-bottom-nav';
 import { PageSuspense } from "@/src/components/shared/page-suspense";
 import { FuturesTradePageSkeleton } from "@/src/components/skeletons/trades";
 import type { OrderLevel } from "@/src/components/trades/candlestick-chart";
+import { MobileMarketStats } from "@/src/components/trades/mobile-market-stats";
 import { countDecimalPlaces, snapToStep, validateOrderPrecision } from "@/src/utils/market-precision";
+import { useTranslations } from "next-intl";
 
 const CandlestickChart = dynamic(
   () => import('@/src/components/trades/candlestick-chart'),
@@ -79,11 +82,67 @@ const FUTURES_SLIDER_CLASSES = {
   thumb: '!border-2 !border-primary !bg-[#181a20] !w-3 !h-3',
 } as const;
 
+function FloatingFuturesInput({
+  label,
+  value,
+  onChange,
+  placeholder,
+  unit,
+  decimalScale,
+  accent = 'primary',
+}: {
+  label: string;
+  value: number | string;
+  onChange: (value: number | string) => void;
+  placeholder?: string;
+  unit?: string;
+  decimalScale?: number;
+  accent?: 'primary' | 'success' | 'error';
+}) {
+  const [focused, setFocused] = useState(false);
+  const labelFloated = focused || String(value ?? '').length > 0;
+  const borderColor =
+    accent === 'success'
+      ? 'border-success-6/20 focus-within:border-success-6/60'
+      : accent === 'error'
+        ? 'border-error-1/20 focus-within:border-error-1/60'
+        : 'border-white/[0.06] focus-within:border-primary';
+
+  return (
+    <div className={clsx('relative flex h-9 min-w-0 items-center rounded-lg border bg-white/[0.03] px-3 transition-colors', borderColor)}>
+      <span className={clsx(
+        'pointer-events-none absolute left-3 z-10 text-white/40 transition-all duration-150',
+        labelFloated ? 'top-1 text-[9px] leading-3' : 'top-1/2 -translate-y-1/2 text-xs'
+      )}>
+        {label}
+      </span>
+      <NumberInput
+        hideControls
+        decimalScale={decimalScale}
+        value={value}
+        onChange={onChange}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        classNames={{
+          root: '!h-full !min-w-0 !flex-1',
+          input: clsx(
+            '!h-full !border-0 !bg-transparent !px-0 !pb-0 !text-left !text-xs !font-semibold !text-white focus:!ring-0',
+            labelFloated ? '!pt-3' : '!pt-0'
+          ),
+        }}
+        placeholder={labelFloated ? placeholder : ''}
+      />
+      {unit && <span className="ml-2 shrink-0 text-[10px] font-semibold text-white/50">{unit}</span>}
+    </div>
+  );
+}
+
 type OrderType = 'limit' | 'market' | 'stop';
 type TradeSide = 'buy' | 'sell';
 type MarginMode = 'cross' | 'isolated';
 
 function FuturesTradesInner() {
+  const t = useTranslations("Trading");
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
   // Futures is deep-linkable like spot/margin: /trades/futures?pair=BTC_USDT
@@ -115,6 +174,14 @@ function FuturesTradesInner() {
   const priceUserEditedRef = useRef(false); // true when user has manually typed a custom price
   const [chartExpanded, setChartExpanded] = useState(false);
   const [mobileMode, setMobileMode] = useState<"trade" | "chart">("trade");
+  const [futuresPriceView, setFuturesPriceView] = useState<"last" | "mark">("last");
+  const [futuresPriceSelectorOpen, setFuturesPriceSelectorOpen] = useState(false);
+  const [mobileChartView, setMobileChartView] = useState<ChartView>("chart");
+  const [mobileFullscreenControl, setMobileFullscreenControl] = useState<{
+    toggle: () => void;
+    isFullscreen: boolean;
+  } | null>(null);
+  const [orderBookOpen, setOrderBookOpen] = useState(false);
   // Last placed trade — shown as an orange FILL tag on the chart
   const [placedFill, setPlacedFill] = useState<{
     side: string;
@@ -127,8 +194,6 @@ function FuturesTradesInner() {
     setPlacedFill(null);
   }, [selectedPair]);
   const [quickOrderOpen, setQuickOrderOpen] = useState(false);
-  // Live funding countdown
-  const [fundingCountdown, setFundingCountdown] = useState('--:--:--');
 
   const feed = useMarketFeed(selectedPair, "futures");
   const displayPriceDecimals =
@@ -195,6 +260,8 @@ function FuturesTradesInner() {
     (feed.price != null && feed.price > 0 ? feed.price : null) ??
     null;
   const lastTradedPrice = orderBook.lastPrice ?? latestTradePrice ?? chartLastPrice ?? feed.price ?? null;
+  const mobileDisplayedPrice = futuresPriceView === "mark" ? markPrice : lastTradedPrice;
+  const mobileAlternatePrice = futuresPriceView === "mark" ? lastTradedPrice : markPrice;
 
   const { mutate: handleSetFuturesMode } = useMutation({
     mutationFn: (mode: MarginMode) => tradingService.setFuturesMode(mode),
@@ -281,23 +348,38 @@ function FuturesTradesInner() {
     </Popover>
   );
 
-  // Mobile: Cross / Isolated tabs (the desktop header has its own dropdown).
+  // Mobile mode and leverage selectors.
   const mobileMarginModeSwitcher = (
     <div className="flex items-center gap-2">
-      <Tabs
-        value={marginMode}
-        onChange={handleFuturesModeChange}
-        classNames={{
-          root: 'flex-1',
-          list: 'grid grid-cols-2 w-full rounded-lg border border-white/[0.06] bg-white/[0.03] p-1 before:!border-0',
-          tab: '!rounded-md !border-0 !py-2 !px-3 text-xs font-semibold text-white/45 hover:!bg-transparent data-[active]:!bg-white/[0.08] data-[active]:!text-white',
-        }}
-      >
-        <TabsList aria-label="Margin mode">
-          <TabsTab value="cross">Cross</TabsTab>
-          <TabsTab value="isolated">Isolated</TabsTab>
-        </TabsList>
-      </Tabs>
+      <div className="relative min-w-0 flex-1">
+        <select
+          aria-label="Margin mode"
+          value={marginMode}
+          onChange={(event) => handleFuturesModeChange(event.currentTarget.value)}
+          className="h-8 w-full appearance-none rounded-md border border-white/[0.06] bg-white/[0.05] px-2 pr-7 text-xs font-semibold text-white/85 outline-none"
+        >
+          <option value="cross" className="bg-[#181a20]">Cross</option>
+          <option value="isolated" className="bg-[#181a20]">Isolated</option>
+        </select>
+        <MdKeyboardArrowDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-white/50" size={16} />
+      </div>
+      <div className="relative w-[76px] shrink-0">
+        <select
+          aria-label="Leverage"
+          value={leverage}
+          onChange={(event) => {
+            const nextLeverage = Number(event.currentTarget.value);
+            setLeverage(nextLeverage);
+            handleSetFuturesLeverage(nextLeverage);
+          }}
+          className="h-8 w-full appearance-none rounded-md border border-white/[0.06] bg-white/[0.05] px-2 pr-7 text-xs font-semibold text-white/85 outline-none"
+        >
+          {LEVERAGE_PRESETS.filter((value) => value <= maxLeverage).map((value) => (
+            <option key={value} value={value} className="bg-[#181a20]">{value}x</option>
+          ))}
+        </select>
+        <MdKeyboardArrowDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-white/50" size={16} />
+      </div>
     </div>
   );
 
@@ -482,36 +564,6 @@ function FuturesTradesInner() {
     setPrevPrice(feed.price);
   }, [feed.price, prevPrice]);
 
-  // Funding rate countdown — ticks every second
-  useEffect(() => {
-    const tick = () => {
-      if (feed.nextFundingTime) {
-        const msLeft = new Date(feed.nextFundingTime).getTime() - Date.now();
-        if (msLeft > 0) {
-          const h = Math.floor(msLeft / 3600000);
-          const m = Math.floor((msLeft % 3600000) / 60000);
-          const s = Math.floor((msLeft % 60000) / 1000);
-          setFundingCountdown(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`);
-          return;
-        }
-      }
-      // No nextFundingTime from WS — derive from fixed 8-hour funding windows
-      const now = new Date();
-      const hours = now.getUTCHours();
-      const nextFundingHour = hours < 8 ? 8 : hours < 16 ? 16 : 24;
-      const nextFunding = new Date(now);
-      nextFunding.setUTCHours(nextFundingHour, 0, 0, 0);
-      const msLeft = nextFunding.getTime() - now.getTime();
-      const h = Math.floor(msLeft / 3600000);
-      const m = Math.floor((msLeft % 3600000) / 60000);
-      const s = Math.floor((msLeft % 60000) / 1000);
-      setFundingCountdown(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`);
-    };
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [feed.nextFundingTime]);
-
   const [baseAsset, quoteAsset = "USDT"] = selectedPair.split('/');
   // For stop-limit: futuresPrice is the TRIGGER price, stopLimitPrice is the LIMIT price
   const workingPrice = Number(futuresPrice) || feed.price || 0;
@@ -647,17 +699,6 @@ function FuturesTradesInner() {
     setPairMenuOpen(false);
     setPairMenuDesktopOpen(false);
   };
-
-  const formatPrice = (value: number | null) =>
-    value !== null
-      ? value.toLocaleString('en-US', {
-          minimumFractionDigits: displayPriceDecimals,
-          maximumFractionDigits: displayPriceDecimals,
-        })
-      : null;
-
-  const isPositive = (feed.changePercent24h ?? 0) >= 0;
-  const changeColor = isPositive ? 'text-success-6' : 'text-error-1';
 
   const validateFuturesPrecision = () =>
     validateOrderPrecision({
@@ -927,7 +968,7 @@ function FuturesTradesInner() {
 
   const tradeFormPanel = (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end">
+      <div className="hidden justify-end min-[1150px]:flex">
         <button
           type="button"
           onClick={() => openLimDiscountPanel('futures')}
@@ -939,9 +980,9 @@ function FuturesTradesInner() {
           <MdMoreVert size={14} />
         </button>
       </div>
-      <div className="flex justify-between items-center text-xs">
-        <span className="text-white/40" title="Funds available to open new positions (excludes margin locked in open positions)">Available</span>
-        <span className="font-semibold text-white/90 flex items-center gap-1">
+      <div className="flex items-center justify-between text-xs">
+        <div className="text-white/40" title="Funds available to open new positions (excludes margin locked in open positions)">Available</div>
+        <div className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-white/90">
           {availableLoaded ? (
             <>
               {availableQuote.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{' '}
@@ -963,16 +1004,13 @@ function FuturesTradesInner() {
           >
             <MdRefresh size={14} className={isRefreshing ? "animate-spin" : ""} />
           </button>
-          <span className="text-primary text-2xs">
-            {marginMode === 'cross' ? 'Cross' : 'Isolated'}
-          </span>
-        </span>
+        </div>
       </div>
 
       <BalanceNotice notice={notice} />
 
       {/* Leverage selector (same as margin) */}
-      <div className="flex flex-col gap-2 pb-1 border-b border-white/[0.04]">
+      <div className="hidden flex-col gap-2 border-b border-white/[0.04] pb-1 min-[1150px]:flex">
         <div className="flex items-center justify-between">
           <span className="text-xs text-white/40">Leverage</span>
           <span className="text-xs font-bold text-primary">{leverage}x</span>
@@ -1014,13 +1052,13 @@ function FuturesTradesInner() {
 
       <div className="flex flex-col gap-3">
         {orderType !== 'market' && (
-          <div className="flex items-center bg-white/[0.03] border border-white/[0.06] focus-within:border-primary transition-colors rounded-lg px-3 h-10">
-            <span className="text-xs text-white/40 w-14">{inputLabel}</span>
-            <NumberInput
-              hideControls
-              decimalScale={feed.precision.pricePrecision}
-              value={futuresPrice}
-              onChange={(val) => {
+          <FloatingFuturesInput
+            label={inputLabel}
+            value={futuresPrice}
+            placeholder={inputPlaceholder}
+            unit="USDT"
+            decimalScale={feed.precision.pricePrecision}
+            onChange={(val) => {
                 setFuturesPrice(val);
                 priceUserEditedRef.current = val !== '' && val !== feed.price;
                 // Price edits keep qty; the slider follows the current qty.
@@ -1035,25 +1073,18 @@ function FuturesTradesInner() {
                 } else if (q <= 0) {
                   setSliderValue(0);
                 }
-              }}
-              classNames={{
-                root: '!flex-1',
-                input: '!bg-transparent !h-full !text-sm font-semibold !text-white !border-0 !text-right focus:!ring-0',
-              }}
-              placeholder={inputPlaceholder}
-            />
-            <span className="text-xs text-white/40 ml-2">USDT</span>
-          </div>
+            }}
+          />
         )}
         {/* Stop-limit: second field for the limit execution price */}
         {orderType === 'stop' && (
-          <div className="flex items-center bg-white/[0.03] border border-white/[0.06] focus-within:border-primary transition-colors rounded-lg px-3 h-10">
-            <span className="text-xs text-white/40 w-14">Limit</span>
-            <NumberInput
-              hideControls
-              decimalScale={feed.precision.pricePrecision}
-              value={stopLimitPrice}
-              onChange={(val) => {
+          <FloatingFuturesInput
+            label="Limit Price"
+            value={stopLimitPrice}
+            placeholder={stopLimitPlaceholder}
+            unit="USDT"
+            decimalScale={feed.precision.pricePrecision}
+            onChange={(val) => {
                 setStopLimitPrice(val);
                 const limitPrice = Number(val) || workingPrice || feed.price || 0;
                 const q = Number(futuresAmount) || 0;
@@ -1063,24 +1094,17 @@ function FuturesTradesInner() {
                 } else if (q <= 0) {
                   setSliderValue(0);
                 }
-              }}
-              classNames={{
-                root: '!flex-1',
-                input: '!bg-transparent !h-full !text-sm font-semibold !text-white !border-0 !text-right focus:!ring-0',
-              }}
-              placeholder={stopLimitPlaceholder}
-            />
-            <span className="text-xs text-white/40 ml-2">USDT</span>
-          </div>
+            }}
+          />
         )}
 
-        <div className="flex items-center bg-white/[0.03] border border-white/[0.06] focus-within:border-primary transition-colors rounded-lg px-3 h-10">
-          <span className="text-xs text-white/40 w-14">Qty</span>
-          <NumberInput
-            hideControls
-            decimalScale={feed.precision.quantityPrecision}
-            value={futuresAmount}
-            onChange={(v) => {
+        <FloatingFuturesInput
+          label="Quantity"
+          value={futuresAmount}
+          placeholder="0"
+          unit={baseAsset}
+          decimalScale={feed.precision.quantityPrecision}
+          onChange={(v) => {
               setFuturesAmount(v);
               // Back-calculate slider from qty
               const effectivePrice = effectiveLimitPrice || feed.price || 0;
@@ -1091,17 +1115,10 @@ function FuturesTradesInner() {
               } else {
                 setSliderValue(0);
               }
-            }}
-            classNames={{
-              root: '!flex-1',
-              input: '!bg-transparent !h-full !text-sm font-semibold !text-white !border-0 !text-right focus:!ring-0',
-            }}
-            placeholder="0"
-          />
-          <span className="text-xs text-white/40 ml-2">{baseAsset}</span>
-        </div>
+          }}
+        />
 
-        <div className="px-1.5 pb-5 pt-1">
+        <div className="px-1.5 pb-1 pt-1">
           <Slider
             min={0}
             max={100}
@@ -1130,34 +1147,32 @@ function FuturesTradesInner() {
         </div>
 
         {tpslEnabled && (
-          <div className="grid grid-cols-2 gap-2">
-            <NumberInput
-              hideControls
-              decimalScale={feed.precision.pricePrecision}
+          <div className="flex flex-col gap-2">
+            <FloatingFuturesInput
+              label="Take Profit"
               value={takeProfit}
               onChange={setTakeProfit}
-              classNames={{
-                input: '!bg-white/[0.03] !h-10 !text-sm !font-semibold !text-white !border !border-success-6/20 placeholder:!text-white/25',
-              }}
-              placeholder="Take Profit"
-            />
-            <NumberInput
-              hideControls
+              placeholder="0.00"
+              unit="USDT"
               decimalScale={feed.precision.pricePrecision}
+              accent="success"
+            />
+            <FloatingFuturesInput
+              label="Stop Loss"
               value={stopLoss}
               onChange={setStopLoss}
-              classNames={{
-                input: '!bg-white/[0.03] !h-10 !text-sm !font-semibold !text-white !border !border-error-1/20 placeholder:!text-white/25',
-              }}
-              placeholder="Stop Loss"
+              placeholder="0.00"
+              unit="USDT"
+              decimalScale={feed.precision.pricePrecision}
+              accent="error"
             />
           </div>
         )}
 
-        <div className="py-2 border-t border-white/[0.06] flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1 border-t border-white/[0.06] py-1">
           <div className="flex justify-between items-center">
-            <span className="text-xs text-white/40">Entry</span>
-            <span className="text-xs font-semibold text-white/90">
+            <span className="text-[10px] text-white/40">Entry</span>
+            <span className="text-[10px] font-semibold text-white/90">
               {workingPrice
                 ? `${workingPrice.toLocaleString('en-US', {
                     minimumFractionDigits: displayPriceDecimals,
@@ -1167,21 +1182,21 @@ function FuturesTradesInner() {
             </span>
           </div>
           <div className="flex justify-between items-center">
-            <span className="text-xs text-white/40">Cost</span>
-            <span className="text-xs font-semibold text-white/90">
+            <span className="text-[10px] text-white/40">Cost</span>
+            <span className="text-[10px] font-semibold text-white/90">
               {cost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT
             </span>
           </div>
           <div className="flex justify-between items-center">
-            <span className="text-xs text-white/40">Order Value</span>
-            <span className="text-xs font-semibold text-white/90">
+            <span className="text-[10px] text-white/40">Order Value</span>
+            <span className="text-[10px] font-semibold text-white/90">
               {orderValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT
             </span>
           </div>
           <FeeRiskBanner market="futures" />
         </div>
 
-        <div className="grid grid-cols-2 gap-2 mt-2">
+        <div className="grid grid-cols-2 gap-2 mt-1">
           <button
             onClick={() => requestOrder('buy')}
             disabled={
@@ -1191,7 +1206,7 @@ function FuturesTradesInner() {
               (orderType !== 'market' && !workingPrice) ||
               insufficientMargin
             }
-            className="bg-success-6 hover:bg-success-5 disabled:opacity-50 transition-colors text-white font-bold text-xs py-3 rounded-lg flex items-center justify-center gap-1 active:scale-95"
+            className="bg-success-6 hover:bg-success-5 disabled:opacity-50 transition-colors text-[11px] py-2.5 rounded-lg flex items-center justify-center gap-1 active:scale-95 font-bold text-white"
           >
             {orderPending && buyingSide === 'buy' && <Loader size={12} color="white" />}
             Buy / Long
@@ -1205,7 +1220,7 @@ function FuturesTradesInner() {
               (orderType !== 'market' && !workingPrice) ||
               insufficientMargin
             }
-            className="bg-error-1 hover:bg-error-2 disabled:opacity-50 transition-colors text-white font-bold text-xs py-3 rounded-lg flex items-center justify-center gap-1 active:scale-95"
+            className="bg-error-1 hover:bg-error-2 disabled:opacity-50 transition-colors text-[11px] py-2.5 rounded-lg flex items-center justify-center gap-1 active:scale-95 font-bold text-white"
           >
             {orderPending && buyingSide === 'sell' && <Loader size={12} color="white" />}
             Sell / Short
@@ -1293,15 +1308,6 @@ function FuturesTradesInner() {
               <button onClick={() => setMobileMode("chart")} className={`p-1.5 rounded-md transition-all ${mobileMode === "chart" ? "bg-white/15 text-white" : "text-white/40"}`}><IoBarChartOutline size={15} /></button>
               <button onClick={() => setMobileMode("trade")} className={`p-1.5 rounded-md transition-all ${mobileMode === "trade" ? "bg-white/15 text-white" : "text-white/40"}`}><IoListOutline size={15} /></button>
             </div>
-            <span className={clsx("text-sm font-bold tabular-nums", changeColor)}>
-              {effectiveMarketPrice !== null ? formatPrice(effectiveMarketPrice) : "—"}
-            </span>
-            <span className={clsx(
-              "text-2xs font-semibold px-1.5 py-0.5 rounded",
-              isPositive ? "bg-success-6/10 text-success-6" : "bg-error-1/10 text-error-1"
-            )}>
-              {feed.changePercent24h !== null ? `${isPositive ? "+" : ""}${feed.changePercent24h.toFixed(2)}%` : "—"}
-            </span>
           </div>
         }
       />
@@ -1536,32 +1542,36 @@ function FuturesTradesInner() {
 
       {/* MOBILE VIEW */}
       <div className="min-[1150px]:hidden flex flex-col flex-1 pb-[80px] min-h-0 relative">
-        {/* Mobile market stats strip */}
-        <div className="shrink-0 grid grid-cols-2 gap-x-3 gap-y-1.5 bg-[#181a20] border-b border-white/[0.06] px-4 py-2.5">
-          <div className="flex justify-between items-center text-micro">
-            <span className="text-white/40">24h High</span>
-            <span className="text-white/90 font-semibold tabular-nums">{formatPrice(feed.high24h) ?? "—"}</span>
-          </div>
-          <div className="flex justify-between items-center text-micro">
-            <span className="text-white/40">24h Low</span>
-            <span className="text-white/90 font-semibold tabular-nums">{formatPrice(feed.low24h) ?? "—"}</span>
-          </div>
-          <div className="flex justify-between items-center text-micro">
-            <span className="text-white/40">Funding</span>
-            <span className="text-primary font-semibold tabular-nums">{feed.fundingRate !== null ? `${(feed.fundingRate * 100).toFixed(4)}%` : "0.0100%"}</span>
-          </div>
-          <div className="flex justify-between items-center text-micro">
-            <span className="text-white/40">Countdown</span>
-            <span className="text-primary font-semibold tabular-nums">{fundingCountdown}</span>
-          </div>
-          <div className="flex justify-between items-center text-micro col-span-2">
-            <span className="text-white/40">24h Change</span>
-            <span className={`font-semibold tabular-nums ${changeColor}`}>
-              {feed.change24h !== null ? formatPrice(feed.change24h) : "—"}
-              {feed.changePercent24h !== null ? ` (${feed.changePercent24h >= 0 ? "+" : ""}${feed.changePercent24h.toFixed(2)}%)` : ""}
-            </span>
-          </div>
-        </div>
+        {mobileMode === "chart" && (
+          <ChartViewTabs
+            className="border-b border-white/[0.06] bg-[#181a20] px-2"
+            value={mobileChartView}
+            onChange={(view) => {
+              setMobileChartView(view);
+              setMobileMode("chart");
+            }}
+            onZoomClick={mobileFullscreenControl?.toggle}
+            isFullscreen={mobileFullscreenControl?.isFullscreen}
+          />
+        )}
+        {mobileMode === "chart" && (
+          <MobileMarketStats
+            price={mobileDisplayedPrice}
+            changePercent={feed.changePercent24h}
+            high={feed.high24h}
+            low={feed.low24h}
+            change={feed.change24h}
+            volume={feed.volume24h}
+            volumePrice={feed.price}
+            base={baseAsset}
+            quote={quoteAsset}
+            priceDecimals={displayPriceDecimals}
+            priceLabel={futuresPriceView === "mark" ? t("markPrice") : t("lastTradedPrice")}
+            onPriceLabelClick={() => setFuturesPriceSelectorOpen(true)}
+            secondaryPrice={mobileAlternatePrice}
+            secondaryPriceLabel={futuresPriceView === "mark" ? t("lastTradedPrice") : t("markPrice")}
+          />
+        )}
         {mobileMode === "chart" ? (
           // --- CHART VIEW ---
           <div className="flex flex-col flex-1 overflow-auto custom-scrollbar pb-[65px]">
@@ -1577,6 +1587,12 @@ function FuturesTradesInner() {
                 onLastPriceChange={setChartLastPrice}
                 pricePrecision={feed.precision.pricePrecision}
                 tickSize={feed.precision.tickSize}
+                insightTabs
+                activeView={mobileChartView}
+                onViewChange={setMobileChartView}
+                hideViewTabs
+                hideFullscreenButton
+                onFullscreenControlChange={setMobileFullscreenControl}
                 recentTrades={recentTrades}
               />
             </div>
@@ -1594,6 +1610,7 @@ function FuturesTradesInner() {
             <OrderBookTabs
               className="min-[1150px]:hidden shrink-0"
               fixedHeight={320}
+              onOpenLimDiscount={() => openLimDiscountPanel('futures')}
               buyOrders={orderBook.buyOrders}
               sellOrders={orderBook.sellOrders}
               recentTrades={recentTrades}
@@ -1619,7 +1636,7 @@ function FuturesTradesInner() {
         ) : (
           // --- TRADE VIEW ---
           <div className="flex flex-col flex-1 min-h-0 bg-[#181a20] pb-[65px]">
-            <div className="grid min-w-0 flex-1 min-h-[360px] grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-2 overflow-hidden p-2">
+            <div className="grid min-w-0 flex-1 min-h-[360px] grid-cols-[minmax(0,55fr)_minmax(0,45fr)] gap-2 overflow-hidden p-2">
               <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto rounded-xl border border-white/[0.06] bg-[#181a20]">
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[#181a20]">
                   <div className="w-full px-3 py-4">
@@ -1631,6 +1648,9 @@ function FuturesTradesInner() {
               <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-white/[0.06]">
             <OrderBookTabs
               className="flex-1 min-h-0"
+              hideRecentTrades
+              onOpenLimDiscount={() => openLimDiscountPanel('futures')}
+              onExpandOrderBook={() => setOrderBookOpen(true)}
               buyOrders={orderBook.buyOrders}
               sellOrders={orderBook.sellOrders}
               recentTrades={recentTrades}
@@ -1674,6 +1694,64 @@ function FuturesTradesInner() {
         <div className="p-4 flex flex-col">
           <div className="mb-3">{mobileMarginModeSwitcher}</div>
           {tradeFormPanel}
+        </div>
+      </MobileBottomSheet>
+
+      <MobileBottomSheet opened={orderBookOpen} onClose={() => setOrderBookOpen(false)} title="Order Book">
+        <div className="h-[72vh] min-h-[400px]">
+          <OrderBookTabs
+            className="h-full"
+            expandedMobile
+            hideRecentTrades
+            buyOrders={orderBook.buyOrders}
+            sellOrders={orderBook.sellOrders}
+            recentTrades={recentTrades}
+            recentTradesLoading={recentTradesLoading}
+            base={baseAsset}
+            quote={quoteAsset}
+            currentPrice={effectiveMarketPrice}
+            bookLastPrice={orderBook.lastPrice}
+            centerPrice={markPrice}
+            dayChangePercent={feed.changePercent24h}
+            buyPercentage={orderBook.buyPercentage}
+            sellPercentage={orderBook.sellPercentage}
+            isConnected={orderBook.isConnected}
+            lastUpdated={orderBook.lastUpdated}
+            onSelectPrice={(price) => {
+              setFuturesPrice(toPriceInput(price));
+              priceUserEditedRef.current = true;
+            }}
+            pricePrecision={feed.precision.pricePrecision}
+            tickSize={feed.precision.tickSize}
+            quantityPrecision={feed.precision.quantityPrecision}
+          />
+        </div>
+      </MobileBottomSheet>
+
+      <MobileBottomSheet
+        opened={futuresPriceSelectorOpen}
+        onClose={() => setFuturesPriceSelectorOpen(false)}
+        title={t("price")}
+      >
+        <div className="flex flex-col gap-2 pb-2">
+          {(["last", "mark"] as const).map((priceView) => (
+            <button
+              key={priceView}
+              type="button"
+              onClick={() => {
+                setFuturesPriceView(priceView);
+                setFuturesPriceSelectorOpen(false);
+              }}
+              className={clsx(
+                "rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition-colors",
+                futuresPriceView === priceView
+                  ? "bg-primary/10 text-primary"
+                  : "text-white/70 hover:bg-white/[0.06]"
+              )}
+            >
+              {priceView === "last" ? t("lastTradedPrice") : t("markPrice")}
+            </button>
+          ))}
         </div>
       </MobileBottomSheet>
 

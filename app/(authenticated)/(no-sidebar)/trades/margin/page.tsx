@@ -7,7 +7,10 @@ import { useMarketFeed } from "@/src/hooks/use-market-feed";
 import { useOrderBook } from "@/src/hooks/use-order-book";
 import { useRecentTrades } from "@/src/hooks/use-recent-trades";
 import { OrderBookTabs } from "@/src/components/trades/order-book-tabs";
+import { ChartViewTabs, type ChartView } from "@/src/components/trades/chart-view-tabs";
+import { MobileMarketStats } from "@/src/components/trades/mobile-market-stats";
 import { SpotPairHeader } from "@/src/components/trades/spot-pair-header";
+import { openLimDiscountPanel } from "@/src/components/trades/lim-discount-panel";
 import { countDecimalPlaces } from "@/src/utils/market-precision";
 import { TradingPanel } from "@/src/components/trades/trading-panel";
 import { Skeleton } from "@/src/components/shared/skeleton";
@@ -48,6 +51,7 @@ const CandlestickChart = dynamic(
 );
 
 type TradeMode = "cross" | "isolated";
+const MOBILE_MARGIN_LEVERAGE_PRESETS = [1, 2, 3, 5, 10, 15, 20, 25, 50];
 
 function MarginTrades() {
   const searchParams = useSearchParams();
@@ -73,6 +77,12 @@ function MarginTrades() {
   // Mobile chart toggle
   const [chartExpanded, setChartExpanded] = useState(false);
   const [mobileMode, setMobileMode] = useState<"trade" | "chart">("trade");
+  const [mobileChartView, setMobileChartView] = useState<ChartView>("chart");
+  const [mobileFullscreenControl, setMobileFullscreenControl] = useState<{
+    toggle: () => void;
+    isFullscreen: boolean;
+  } | null>(null);
+  const [orderBookOpen, setOrderBookOpen] = useState(false);
   const [quickOrderOpen, setQuickOrderOpen] = useState(false);
   const [quickOrderSide, setQuickOrderSide] = useState<"buy" | "sell">("buy");
   const [tpslPreview, setTpslPreview] = useState<TpslPreview>({});
@@ -171,7 +181,7 @@ function MarginTrades() {
     onError: (e) => errorMessageHandler(e),
   });
 
-  // One handler for desktop and mobile: switch mode, and cap cross leverage at 10x.
+  // Desktop mode tabs retain their existing leverage caps.
   const handleTradeModeChange = (v: string | null) => {
     const m = (v ?? "cross") as TradeMode;
     const label = m === "cross" ? "Cross" : "Isolated";
@@ -183,21 +193,56 @@ function MarginTrades() {
     if (m === "cross" && leverage > 10) handleSetLeverage(10);
   };
 
-  // Compact Cross / Isolated switcher for mobile (the desktop trade form has its own tabs).
+  const handleMobileTradeModeChange = (v: string) => {
+    const m = v as TradeMode;
+    const label = m === "cross" ? "Cross" : "Isolated";
+    const toastId = loadingNotification(`Switching to ${label}…`);
+    handleSetMarginMode(m, {
+      onSuccess: () => dismissNotification(toastId),
+      onError: () => dismissNotification(toastId),
+    });
+    const maxLeverage = m === "cross" ? 50 : 10;
+    if (leverage > maxLeverage) {
+      setLeverage(maxLeverage);
+      handleSetLeverage(maxLeverage);
+    }
+  };
+
+  const maxMobileLeverage = tradeMode === "cross" ? 50 : 10;
+
+  // Compact mode and leverage selectors for mobile (the desktop trade form has its own tabs).
   const mobileTradeModeSwitcher = (
-    <Tabs
-      value={tradeMode}
-      onChange={handleTradeModeChange}
-      classNames={{
-        list: "grid grid-cols-2 w-full rounded-lg border border-white/[0.06] bg-white/[0.03] p-1 before:!border-0",
-        tab: "!rounded-md !border-0 !py-2 !px-3 text-xs font-semibold text-white/45 hover:!bg-transparent data-[active]:!bg-white/[0.08] data-[active]:!text-white",
-      }}
-    >
-      <TabsList aria-label="Margin mode">
-        <TabsTab value="cross">Cross {tradeMode === "cross" ? `${leverage}x` : "3x"}</TabsTab>
-        <TabsTab value="isolated">Isolated {tradeMode === "isolated" ? `${leverage}x` : "10x"}</TabsTab>
-      </TabsList>
-    </Tabs>
+    <div className="flex items-center gap-2">
+      <div className="relative min-w-0 flex-1">
+        <select
+          aria-label="Margin mode"
+          value={tradeMode}
+          onChange={(event) => handleMobileTradeModeChange(event.currentTarget.value)}
+          className="h-8 w-full appearance-none rounded-md border border-white/[0.06] bg-white/[0.05] px-2 pr-7 text-xs font-semibold text-white/85 outline-none"
+        >
+          <option value="cross" className="bg-[#181a20]">Cross</option>
+          <option value="isolated" className="bg-[#181a20]">Isolated</option>
+        </select>
+        <MdKeyboardArrowDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-white/50" size={16} />
+      </div>
+      <div className="relative w-[76px] shrink-0">
+        <select
+          aria-label="Leverage"
+          value={leverage}
+          onChange={(event) => {
+            const nextLeverage = Number(event.currentTarget.value);
+            setLeverage(nextLeverage);
+            handleSetLeverage(nextLeverage);
+          }}
+          className="h-8 w-full appearance-none rounded-md border border-white/[0.06] bg-white/[0.05] px-2 pr-7 text-xs font-semibold text-white/85 outline-none"
+        >
+          {MOBILE_MARGIN_LEVERAGE_PRESETS.filter((value) => value <= maxMobileLeverage).map((value) => (
+            <option key={value} value={value} className="bg-[#181a20]">{value}x</option>
+          ))}
+        </select>
+        <MdKeyboardArrowDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-white/50" size={16} />
+      </div>
+    </div>
   );
 
   // Price flash effect
@@ -219,16 +264,7 @@ function MarginTrades() {
     feed.precision.tickSize > 0
       ? countDecimalPlaces(feed.precision.tickSize)
       : feed.precision.pricePrecision;
-  const formatPrice = (val: number | null) =>
-    val !== null
-      ? val.toLocaleString("en-US", {
-          minimumFractionDigits: displayPriceDecimals,
-          maximumFractionDigits: displayPriceDecimals,
-        })
-      : null;
   const normalizedSymbol = selectedPair.replace(/[/\\\-_\s]/g, "").toUpperCase();
-  const isPositive = (feed.changePercent24h ?? 0) >= 0;
-  const changeColor = isPositive ? "text-success-6" : "text-error-1";
 
 
   const filteredMarkets = pairSearch.trim()
@@ -442,15 +478,6 @@ function MarginTrades() {
               <button onClick={() => setMobileMode("chart")} className={`p-1.5 rounded-md transition-all ${mobileMode === "chart" ? "bg-white/15 text-white" : "text-white/40"}`}><IoBarChartOutline size={15} /></button>
               <button onClick={() => setMobileMode("trade")} className={`p-1.5 rounded-md transition-all ${mobileMode === "trade" ? "bg-white/15 text-white" : "text-white/40"}`}><IoListOutline size={15} /></button>
             </div>
-            <span className={clsx("text-sm font-bold tabular-nums", changeColor)}>
-              {effectiveMarketPrice !== null ? formatPrice(effectiveMarketPrice) : "—"}
-            </span>
-            <span className={clsx(
-              "text-2xs font-semibold px-1.5 py-0.5 rounded",
-              isPositive ? "bg-success-6/10 text-success-6" : "bg-error-1/10 text-error-1"
-            )}>
-              {feed.changePercent24h !== null ? `${isPositive ? "+" : ""}${feed.changePercent24h.toFixed(2)}%` : "—"}
-            </span>
           </div>
         }
       />
@@ -592,32 +619,32 @@ function MarginTrades() {
 
       {/* MOBILE VIEW */}
       <div className="min-[1150px]:hidden flex flex-col flex-1 pb-[80px] min-h-0 relative">
-        {/* Mobile market stats strip */}
-        <div className="shrink-0 grid grid-cols-2 gap-x-3 gap-y-1.5 bg-[#181a20] border-b border-white/[0.06] px-4 py-2.5">
-          <div className="flex justify-between items-center text-micro">
-            <span className="text-white/40">24h High</span>
-            <span className="text-white/90 font-semibold tabular-nums">{formatPrice(feed.high24h) ?? "—"}</span>
-          </div>
-          <div className="flex justify-between items-center text-micro">
-            <span className="text-white/40">24h Low</span>
-            <span className="text-white/90 font-semibold tabular-nums">{formatPrice(feed.low24h) ?? "—"}</span>
-          </div>
-          <div className="flex justify-between items-center text-micro">
-            <span className="text-white/40">24h Vol({base})</span>
-            <span className="text-white/90 font-semibold tabular-nums">{feed.volume24h !== null ? feed.volume24h.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "—"}</span>
-          </div>
-          <div className="flex justify-between items-center text-micro">
-            <span className="text-white/40">24h Vol({quote})</span>
-            <span className="text-white/90 font-semibold tabular-nums">{feed.volume24h !== null && feed.price !== null ? (feed.volume24h * feed.price).toLocaleString("en-US", { maximumFractionDigits: 0 }) : "—"}</span>
-          </div>
-          <div className="flex justify-between items-center text-micro col-span-2">
-            <span className="text-white/40">24h Change</span>
-            <span className={`font-semibold tabular-nums ${changeColor}`}>
-              {feed.change24h !== null ? formatPrice(feed.change24h) : "—"}
-              {feed.changePercent24h !== null ? ` (${feed.changePercent24h >= 0 ? "+" : ""}${feed.changePercent24h.toFixed(2)}%)` : ""}
-            </span>
-          </div>
-        </div>
+        {mobileMode === "chart" && (
+          <ChartViewTabs
+            className="border-b border-white/[0.06] bg-[#181a20] px-2"
+            value={mobileChartView}
+            onChange={(view) => {
+              setMobileChartView(view);
+              setMobileMode("chart");
+            }}
+            onZoomClick={mobileFullscreenControl?.toggle}
+            isFullscreen={mobileFullscreenControl?.isFullscreen}
+          />
+        )}
+        {mobileMode === "chart" && (
+          <MobileMarketStats
+            price={effectiveMarketPrice}
+            changePercent={feed.changePercent24h}
+            high={feed.high24h}
+            low={feed.low24h}
+            change={feed.change24h}
+            volume={feed.volume24h}
+            volumePrice={feed.price}
+            base={base}
+            quote={quote}
+            priceDecimals={displayPriceDecimals}
+          />
+        )}
         {mobileMode === "chart" ? (
           // --- CHART VIEW ---
           <div className="flex flex-col flex-1 overflow-auto custom-scrollbar pb-[65px]">
@@ -633,6 +660,12 @@ function MarginTrades() {
                 onLastPriceChange={setChartLastPrice}
                 pricePrecision={feed.precision.pricePrecision}
                 tickSize={feed.precision.tickSize}
+                insightTabs
+                activeView={mobileChartView}
+                onViewChange={setMobileChartView}
+                hideViewTabs
+                hideFullscreenButton
+                onFullscreenControlChange={setMobileFullscreenControl}
                 recentTrades={recentTrades}
               />
             </div>
@@ -650,6 +683,7 @@ function MarginTrades() {
             <OrderBookTabs
               className="min-[1150px]:hidden shrink-0"
               fixedHeight={320}
+              onOpenLimDiscount={() => openLimDiscountPanel("margin")}
               buyOrders={orderBook.buyOrders}
               sellOrders={orderBook.sellOrders}
               recentTrades={recentTrades}
@@ -671,15 +705,14 @@ function MarginTrades() {
         ) : (
           // --- TRADE VIEW ---
           <div className="flex flex-col flex-1 min-h-0 bg-[#181a20] pb-[65px]">
-            <div className="grid min-w-0 flex-1 min-h-[360px] grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-2 overflow-hidden p-2">
+            <div className="grid min-w-0 flex-1 min-h-[360px] grid-cols-[minmax(0,55fr)_minmax(0,45fr)] gap-2 overflow-hidden p-2">
             <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto rounded-xl border border-white/[0.06] bg-[#181a20]">
               {/* Left Side: Trade Form */}
               <div className="w-full">
-                <div className="px-3 pt-3">{mobileTradeModeSwitcher}</div>
                 <Tabs
                   classNames={{
                     tab: "!py-3 !px-2 flex-1 hover:!bg-transparent data-[active]:!border-b-[2px] data-[active]:!border-primary data-[active]:!text-white !border-b-[2px] !border-transparent !rounded-none font-bold text-xs text-white/40",
-                    list: "border-b border-white/[0.06] flex items-center before:!border-0 w-full mb-3",
+                    list: "border-b border-white/[0.06] flex items-center before:!border-0 w-full",
                     panel: "!px-3 !pb-4",
                   }}
                   value={quickOrderSide}
@@ -689,6 +722,7 @@ function MarginTrades() {
                     <TabsTab value="buy" className="data-[active]:!text-[#2ecc71] data-[active]:!border-[#2ecc71]">Buy</TabsTab>
                     <TabsTab value="sell" className="data-[active]:!text-[#e74c3c] data-[active]:!border-[#e74c3c]">Sell</TabsTab>
                   </TabsList>
+                  <div className="px-3 py-2">{mobileTradeModeSwitcher}</div>
                   <TabsPanel value="buy">
                     <PlaceSpot key={`${selectedPair}-quick-buy`} onFill={setPlacedFill} onTpslChange={setTpslPreview} pair={selectedPair} mode={tradeMode} leverage={leverage} onLeverageChange={setLeverage} onLeverageChangeEnd={(val) => handleSetLeverage(val)} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} compactSide="buy" />
                   </TabsPanel>
@@ -702,6 +736,9 @@ function MarginTrades() {
             <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-white/[0.06]">
             <OrderBookTabs
               className="flex-1 min-h-0"
+              hideRecentTrades
+              onOpenLimDiscount={() => openLimDiscountPanel("margin")}
+              onExpandOrderBook={() => setOrderBookOpen(true)}
               buyOrders={orderBook.buyOrders}
               sellOrders={orderBook.sellOrders}
               recentTrades={recentTrades}
@@ -739,11 +776,10 @@ function MarginTrades() {
 
       <MobileBottomSheet opened={quickOrderOpen} onClose={() => setQuickOrderOpen(false)} title="Quick Order">
         <div className="p-4 flex flex-col">
-          <div className="mb-3">{mobileTradeModeSwitcher}</div>
           <Tabs
             classNames={{
               tab: "!py-3 !px-2 flex-1 hover:!bg-transparent data-[active]:!border-b-[2px] data-[active]:!text-white !border-b-[2px] !border-transparent !rounded-none font-bold text-sm text-white/40",
-              list: "border-b border-white/[0.06] flex items-center before:!border-0 w-full mb-4",
+              list: "border-b border-white/[0.06] flex items-center before:!border-0 w-full",
               panel: "!px-0 !pb-4",
             }}
             value={quickOrderSide}
@@ -753,6 +789,7 @@ function MarginTrades() {
               <TabsTab value="buy" className="data-[active]:!text-[#2ecc71] data-[active]:!border-[#2ecc71]">Buy</TabsTab>
               <TabsTab value="sell" className="data-[active]:!text-[#e74c3c] data-[active]:!border-[#e74c3c]">Sell</TabsTab>
             </TabsList>
+            <div className="py-3">{mobileTradeModeSwitcher}</div>
             <TabsPanel value="buy">
               <PlaceSpot key={`${selectedPair}-sheet-buy`} onFill={setPlacedFill} onTpslChange={setTpslPreview} pair={selectedPair} mode={tradeMode} leverage={leverage} onLeverageChange={setLeverage} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} compactSide="buy" />
             </TabsPanel>
@@ -760,6 +797,32 @@ function MarginTrades() {
               <PlaceSpot key={`${selectedPair}-sheet-sell`} onFill={setPlacedFill} onTpslChange={setTpslPreview} pair={selectedPair} mode={tradeMode} leverage={leverage} onLeverageChange={setLeverage} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} compactSide="sell" />
             </TabsPanel>
           </Tabs>
+        </div>
+      </MobileBottomSheet>
+
+      <MobileBottomSheet opened={orderBookOpen} onClose={() => setOrderBookOpen(false)} title="Order Book">
+        <div className="h-[72vh] min-h-[400px]">
+          <OrderBookTabs
+            className="h-full"
+            expandedMobile
+            hideRecentTrades
+            buyOrders={orderBook.buyOrders}
+            sellOrders={orderBook.sellOrders}
+            recentTrades={recentTrades}
+            recentTradesLoading={recentTradesLoading}
+            base={base}
+            quote={quote}
+            currentPrice={effectiveMarketPrice}
+            bookLastPrice={orderBook.lastPrice}
+            buyPercentage={orderBook.buyPercentage}
+            sellPercentage={orderBook.sellPercentage}
+            isConnected={orderBook.isConnected}
+            lastUpdated={orderBook.lastUpdated}
+            onSelectPrice={setClickedPrice}
+            pricePrecision={feed.precision.pricePrecision}
+            tickSize={feed.precision.tickSize}
+            quantityPrecision={feed.precision.quantityPrecision}
+          />
         </div>
       </MobileBottomSheet>
 

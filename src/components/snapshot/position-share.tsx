@@ -24,8 +24,7 @@ export function PositionShare({ row, className }: PositionShareProps) {
   const { nodeRef, isBusy, error, download, copy, share } = useSnapshot();
   const { value: frozenRow, frozenAt } = useFrozenValue(row, opened);
 
-  const notReady =
-    (row.market === "margin" && row.id === "") || (row.pnl === null && row.roe === null);
+  const notReady = row.pnl === null && row.roe === null;
 
   const capturedAt = frozenAt ?? new Date();
 

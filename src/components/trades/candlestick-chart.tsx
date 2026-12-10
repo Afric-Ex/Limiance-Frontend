@@ -10,6 +10,7 @@ import clsx from "clsx";
 import type { OrderBookEntry } from "@/src/hooks/use-order-book";
 import { TokenOverview } from "@/src/components/trades/token-overview";
 import { TradeFlowPanel } from "@/src/components/trades/trade-flow-panel";
+import { ChartViewTabs, CHART_VIEWS, type ChartView } from "@/src/components/trades/chart-view-tabs";
 import { userKeys, userService } from "@/src/services/user";
 import type {
   ChartExecutionMarker,
@@ -49,7 +50,6 @@ const _INTERVALS = [
   ...MORE_INTERVALS.map(({ value }) => value),
 ] as const;
 type Interval = (typeof _INTERVALS)[number];
-type View = "chart" | "depth" | "overview" | "data";
 
 const CHART_PREFS_KEY = "limiance.chart.prefs.v1";
 
@@ -84,9 +84,13 @@ interface Props {
   priceRange?: { min: number | null; max: number | null };
   lastPrice?: number | null;
   onLastPriceChange?: (price: number | null) => void;
-  // Bybit-style desktop header: Chart / Overview / Data tabs, with Depth as a
-  // checkbox on the chart tab. Off = the original Chart / Depth tabs.
+  // Use the extended Chart / Depth / Overview / Data navigation.
   insightTabs?: boolean;
+  activeView?: ChartView;
+  onViewChange?: (view: ChartView) => void;
+  hideViewTabs?: boolean;
+  hideFullscreenButton?: boolean;
+  onFullscreenControlChange?: (control: { toggle: () => void; isFullscreen: boolean } | null) => void;
   recentTrades?: readonly Record<string, unknown>[];
   pricePrecision?: number;
   tickSize?: number;
@@ -457,6 +461,11 @@ export default function TradingViewChart({
   lastPrice = null,
   onLastPriceChange,
   insightTabs = false,
+  activeView,
+  onViewChange,
+  hideViewTabs = false,
+  hideFullscreenButton = false,
+  onFullscreenControlChange,
   recentTrades = [],
   pricePrecision,
   tickSize,
@@ -466,8 +475,12 @@ export default function TradingViewChart({
   const [interval, setIntervalVal] = useState<Interval>(() =>
     initialPrefs.interval && _INTERVALS.includes(initialPrefs.interval) ? initialPrefs.interval : "15m"
   );
-  const [view, setView] = useState<View>("chart");
-  const [showDepth, setShowDepth] = useState(false);
+  const [internalView, setInternalView] = useState<ChartView>("chart");
+  const view = activeView ?? internalView;
+  const setView = (nextView: ChartView) => {
+    if (activeView === undefined) setInternalView(nextView);
+    onViewChange?.(nextView);
+  };
   const [showOrdersOverlay, setShowOrdersOverlay] = useState<boolean>(
     () => initialPrefs.showOrdersOverlay ?? true
   );
@@ -475,8 +488,7 @@ export default function TradingViewChart({
     () => initialPrefs.showMarkersOverlay ?? true
   );
   const [base = "", quote = ""] = symbol.split("/");
-  const tabs: readonly View[] = insightTabs ? ["chart", "overview", "data"] : ["chart", "depth"];
-  const TAB_LABELS: Record<View, string> = { chart: "Chart", depth: "Depth", overview: "Overview", data: "Data" };
+  const tabs: readonly ChartView[] = insightTabs ? CHART_VIEWS : ["chart", "depth"];
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [usesFullscreenFallback, setUsesFullscreenFallback] = useState(false);
   const chartRootRef = useRef<HTMLDivElement>(null);
@@ -627,6 +639,19 @@ export default function TradingViewChart({
     setIsFullscreen(true);
   }, []);
 
+  const toggleFullscreen = useCallback(() => {
+    if (isFullscreen) {
+      void exitFullscreen();
+    } else {
+      void enterFullscreen();
+    }
+  }, [enterFullscreen, exitFullscreen, isFullscreen]);
+
+  useEffect(() => {
+    onFullscreenControlChange?.({ toggle: toggleFullscreen, isFullscreen });
+    return () => onFullscreenControlChange?.(null);
+  }, [isFullscreen, onFullscreenControlChange, toggleFullscreen]);
+
   useEffect(() => {
     const root = chartRootRef.current;
     if (!root || typeof document === "undefined") return;
@@ -699,79 +724,56 @@ export default function TradingViewChart({
     >
       {/* One shared control surface for all three trading products.
           Row 1: view tabs + market status + fullscreen. Row 2: interval strip. */}
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-2">
-        <div className="flex shrink-0 items-center">
-          {tabs.map((v) => (
-            <button
-              key={v}
-              onClick={() => setView(v)}
-              aria-pressed={view === v}
-              className={clsx(
-                "relative h-10 px-3 text-sm font-semibold capitalize transition-colors",
-                view === v
-                  ? "text-white after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary"
-                  : "text-white/40 hover:text-white/70"
-              )}
-            >
-              {TAB_LABELS[v]}
-            </button>
-          ))}
-        </div>
+      {(!hideViewTabs || !hideFullscreenButton || isFullscreen) && (
+        <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-2">
+          {!hideViewTabs && (
+            <ChartViewTabs value={view} onChange={setView} views={tabs} />
+          )}
 
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="hidden items-center gap-2 text-2xs font-medium text-white/45 sm:flex">
-            <span className="rounded bg-white/[0.06] px-1.5 py-1 text-white/60">{marketLabel}</span>
-            <span className="inline-flex items-center gap-1.5" title="Order book WebSocket status">
-              <span className={clsx("h-1.5 w-1.5 rounded-full", bookLive ? "bg-success-6" : "bg-warning-1")} />
-              {bookLive ? "Live" : "Reconnecting"}
-            </span>
-          </div>
-          {view === "chart" && (
-            <div className="hidden sm:flex items-center gap-2.5 text-xs font-semibold text-white/60">
-              <label className="flex cursor-pointer items-center gap-1 hover:text-white" title="Toggle open order & TP/SL lines">
-                <input
-                  type="checkbox"
-                  checked={showOrdersOverlay}
-                  onChange={() => setShowOrdersOverlay((v) => !v)}
-                  className="h-3 w-3 cursor-pointer accent-primary"
-                />
-                Orders
-              </label>
-              <label className="flex cursor-pointer items-center gap-1 hover:text-white" title="Toggle execution markers on bars">
-                <input
-                  type="checkbox"
-                  checked={showMarkersOverlay}
-                  onChange={() => setShowMarkersOverlay((v) => !v)}
-                  className="h-3 w-3 cursor-pointer accent-primary"
-                />
-                Fills
-              </label>
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="hidden items-center gap-2 text-2xs font-medium text-white/45 sm:flex">
+              <span className="rounded bg-white/[0.06] px-1.5 py-1 text-white/60">{marketLabel}</span>
+              <span className="inline-flex items-center gap-1.5" title="Order book WebSocket status">
+                <span className={clsx("h-1.5 w-1.5 rounded-full", bookLive ? "bg-success-6" : "bg-warning-1")} />
+                {bookLive ? "Live" : "Reconnecting"}
+              </span>
             </div>
-          )}
-          {insightTabs && view === "chart" && (
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-white/60 transition-colors hover:text-white">
-              <input
-                type="checkbox"
-                checked={showDepth}
-                onChange={() => setShowDepth((v) => !v)}
-                className="h-3.5 w-3.5 cursor-pointer accent-primary"
-              />
-              Depth
-            </label>
-          )}
-          {(!insightTabs || view === "chart" || isFullscreen) && (
-          <button
-            type="button"
-            onClick={() => void (isFullscreen ? exitFullscreen() : enterFullscreen())}
-            aria-label={isFullscreen ? "Exit full screen" : "Enter full screen"}
-            title={isFullscreen ? "Exit full screen" : "Enter full screen"}
-            className="inline-flex h-7 w-7 items-center justify-center rounded text-white/55 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:text-white"
-          >
-            {isFullscreen ? <FiMinimize2 size={14} /> : <FiMaximize2 size={14} />}
-          </button>
-          )}
+            {view === "chart" && (
+              <div className="hidden items-center gap-2.5 text-xs font-semibold text-white/60 sm:flex">
+                <label className="flex cursor-pointer items-center gap-1 hover:text-white" title="Toggle open order & TP/SL lines">
+                  <input
+                    type="checkbox"
+                    checked={showOrdersOverlay}
+                    onChange={() => setShowOrdersOverlay((v) => !v)}
+                    className="h-3 w-3 cursor-pointer accent-primary"
+                  />
+                  Orders
+                </label>
+                <label className="flex cursor-pointer items-center gap-1 hover:text-white" title="Toggle execution markers on bars">
+                  <input
+                    type="checkbox"
+                    checked={showMarkersOverlay}
+                    onChange={() => setShowMarkersOverlay((v) => !v)}
+                    className="h-3 w-3 cursor-pointer accent-primary"
+                  />
+                  Fills
+                </label>
+              </div>
+            )}
+            {((!hideFullscreenButton || isFullscreen) && (!insightTabs || view === "chart" || isFullscreen)) && (
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                aria-label={isFullscreen ? "Exit full screen" : "Enter full screen"}
+                title={isFullscreen ? "Exit full screen" : "Enter full screen"}
+                className="inline-flex h-7 w-7 items-center justify-center rounded text-white/55 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:text-white"
+              >
+                {isFullscreen ? <FiMinimize2 size={14} /> : <FiMaximize2 size={14} />}
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {view === "chart" && (
         <div
@@ -1191,17 +1193,6 @@ export default function TradingViewChart({
                 showMarkersOverlay={showMarkersOverlay}
               />
             </div>
-            {insightTabs && showDepth && (
-              <div className="flex w-[340px] shrink-0 border-l border-white/[0.06]">
-                <DepthPanel
-                  symbol={symbol}
-                  buyOrders={bids}
-                  sellOrders={asks}
-                  isConnected={orderBook?.isConnected ?? false}
-                  lastPrice={lastPrice}
-                />
-              </div>
-            )}
           </div>
 
           {/* Bybit-style bottom bar: timezone clock, %/log/auto toggles */}
