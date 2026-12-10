@@ -234,7 +234,7 @@ interface PositionsTableProps {
   loading: boolean;
   emptyState: ReactNode;
   closingIds: ReadonlySet<string>;
-  onClose: (positionId: string) => void;
+  onClose: (row: PositionRow) => void;
   onPartialClose: (positionId: string, quantity: string) => void;
   onUpdateTpsl: (positionId: string, takeProfit: string, stopLoss: string) => void;
   onAutoAddMargin?: (row: PositionRow, enabled: boolean) => void;
@@ -322,7 +322,7 @@ export function PositionsTable({
       ),
       labels: { confirm: t("closeAtMarket"), cancel: t("cancel") },
       confirmProps: { color: "red" },
-      onConfirm: () => onClose(row.id),
+      onConfirm: () => onClose(row),
     });
 
   const openPartialClose = (row: PositionRow) =>
@@ -360,7 +360,8 @@ export function PositionsTable({
         {rows.map((row) => {
           const pnlTone = (row.pnl ?? 0) >= 0 ? "text-[#25AB42]" : "text-[#F6465D]";
           const sign = (row.pnl ?? 0) >= 0 ? "+" : "";
-          const closing = closingIds.has(row.id);
+          const closing = closingIds.has(row.key);
+          const canClose = row.id !== "" || row.market === "margin";
           const canManage = row.market === "futures" && row.id !== "";
           return (
             <div key={row.key} className="px-4 py-3 flex flex-col gap-2.5">
@@ -402,29 +403,33 @@ export function PositionsTable({
                 </div>
               </div>
               {/* Actions */}
-              {canManage && (
+              {canClose && (
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button disabled={closing} onClick={() => confirmClose(row)} className="flex-1 py-1.5 rounded-lg bg-[#F6465D]/10 text-[#F6465D] text-xs font-semibold active:opacity-70 disabled:opacity-50">
                     {closing ? t("closing") : t("marketClose")}
                   </button>
-                  <button disabled={closing} onClick={() => openPartialClose(row)} className="flex-1 py-1.5 rounded-lg bg-white/[0.06] text-white/80 text-xs font-semibold active:opacity-70 disabled:opacity-50">
-                    {t("partialCloseAction")}
-                  </button>
-                  {onAddManualMargin && (
-                    <button onClick={() => openAddMargin(row)} className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] text-white/80 text-xs font-semibold active:opacity-70">
-                      + Margin
-                    </button>
-                  )}
-                  {onAutoAddMargin && (
-                    <button
-                      onClick={() => onAutoAddMargin(row, !row.autoAddMargin)}
-                      className={clsx(
-                        "px-2.5 py-1.5 rounded-lg text-xs font-semibold",
-                        row.autoAddMargin ? "bg-primary/20 text-primary" : "bg-white/[0.06] text-white/60"
+                  {canManage && (
+                    <>
+                      <button disabled={closing} onClick={() => openPartialClose(row)} className="flex-1 py-1.5 rounded-lg bg-white/[0.06] text-white/80 text-xs font-semibold active:opacity-70 disabled:opacity-50">
+                        {t("partialCloseAction")}
+                      </button>
+                      {onAddManualMargin && (
+                        <button onClick={() => openAddMargin(row)} className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] text-white/80 text-xs font-semibold active:opacity-70">
+                          + Margin
+                        </button>
                       )}
-                    >
-                      Auto-Margin {row.autoAddMargin ? "ON" : "OFF"}
-                    </button>
+                      {onAutoAddMargin && (
+                        <button
+                          onClick={() => onAutoAddMargin(row, !row.autoAddMargin)}
+                          className={clsx(
+                            "px-2.5 py-1.5 rounded-lg text-xs font-semibold",
+                            row.autoAddMargin ? "bg-primary/20 text-primary" : "bg-white/[0.06] text-white/60"
+                          )}
+                        >
+                          Auto-Margin {row.autoAddMargin ? "ON" : "OFF"}
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               )}
@@ -458,7 +463,8 @@ export function PositionsTable({
             const tone = row.isLong ? "text-[#25AB42]" : "text-[#F6465D]";
             const pnlTone = (row.pnl ?? 0) >= 0 ? "text-[#25AB42]" : "text-[#F6465D]";
             const sign = (row.pnl ?? 0) >= 0 ? "+" : "";
-            const closing = closingIds.has(row.id);
+            const closing = closingIds.has(row.key);
+            const canClose = row.id !== "" || row.market === "margin";
             const canManage = row.market === "futures" && row.id !== "";
             const subtitle = [row.market === "futures" ? t("futures") : t("margin"), row.modeLabel ? t(row.modeLabel) : "", `${row.leverage}x`]
               .filter(Boolean)
@@ -523,7 +529,7 @@ export function PositionsTable({
                 <td className="px-3 py-2.5">
                   <div className="flex items-center justify-end gap-1.5">
                     <PositionShare row={row} />
-                    {canManage ? (
+                    {canManage && (
                       <>
                         {onAutoAddMargin && (
                           <button
@@ -550,24 +556,29 @@ export function PositionsTable({
                             +Margin
                           </button>
                         )}
-                        <button
-                          type="button"
-                          disabled={closing}
-                          onClick={() => confirmClose(row)}
-                          className="rounded bg-white/[0.06] px-2.5 py-1 text-micro font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
-                        >
-                          {closing ? t("closing") : t("market")}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={closing}
-                          onClick={() => openPartialClose(row)}
-                          className="rounded bg-white/[0.06] px-2.5 py-1 text-micro font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
-                        >
-                          {t("partial")}
-                        </button>
                       </>
-                    ) : (
+                    )}
+                    {canClose && (
+                      <button
+                        type="button"
+                        disabled={closing}
+                        onClick={() => confirmClose(row)}
+                        className="rounded bg-white/[0.06] px-2.5 py-1 text-micro font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
+                      >
+                        {closing ? t("closing") : t("market")}
+                      </button>
+                    )}
+                    {canManage && (
+                      <button
+                        type="button"
+                        disabled={closing}
+                        onClick={() => openPartialClose(row)}
+                        className="rounded bg-white/[0.06] px-2.5 py-1 text-micro font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
+                      >
+                        {t("partial")}
+                      </button>
+                    )}
+                    {!canClose && (
                       <div className="text-right text-white/30" title={t("marginPositionsCannotCloseHere")}>
                         —
                       </div>

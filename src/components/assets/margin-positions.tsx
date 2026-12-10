@@ -1,19 +1,34 @@
 "use client";
 
-import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Table, TableTr, TableTh, TableTd, Menu } from "@mantine/core";
+import { modals } from "@mantine/modals";
 import { MdKeyboardArrowDown } from "react-icons/md";
 import { tradingService } from "@/src/services/trading";
 import { errorMessageHandler } from "@/src/lib/error-handler";
+import { successNotification } from "@/src/lib/notification-handler";
+import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
 import { InlineLoading } from "../shared/inline-loading";
 import clsx from "clsx";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 
+const MODAL_STYLES = {
+  content: { backgroundColor: "#13151c", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "16px" },
+  header: { backgroundColor: "transparent", padding: "16px 20px" },
+  body: { padding: "0 20px 20px" },
+};
+
+const isLongSide = (side: unknown) => /^(buy|long)$/i.test(String(side ?? ""));
+
 export const MarginPositions = () => {
   const t = useTranslations("Wallet");
+  const tc = useTranslations("Trading");
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const [closingKey, setClosingKey] = useState<string | null>(null);
+
   const { data: rawPositions = [], isLoading, error } = useQuery({
     queryKey: ["margin-positions"],
     queryFn: () => tradingService.marginPositions(),
@@ -24,6 +39,57 @@ export const MarginPositions = () => {
   useEffect(() => {
     if (error) errorMessageHandler(error as any);
   }, [error]);
+
+  const { mutate: closePosition } = useMutation({
+    mutationFn: (pos: any) => {
+      const pair = pos.pair || `${pos.base}/${pos.quote}`;
+      const base = pos.base || pair.split("/")[0];
+      const quote = pos.quote || pair.split("/")[1] || "USDT";
+      return tradingService.closeMarginPosition({
+        base,
+        quote,
+        side: pos.side,
+        quantity: Number(pos.quantity || 0),
+        leverage: Number(pos.leverage) || 1,
+      });
+    },
+    onSuccess: () => {
+      successNotification(tc("positionClosed"));
+      queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
+      queryClient.invalidateQueries({ queryKey: ["portfolio"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-balance"] });
+      queryClient.invalidateQueries({ queryKey: ["balance"] });
+    },
+    onError: (e) => errorMessageHandler(e),
+    onSettled: () => setClosingKey(null),
+  });
+
+  const confirmClose = (pos: any, key: string) => {
+    const pair = pos.pair || `${pos.base}/${pos.quote}`;
+    const base = pos.base || pair.split("/")[0];
+    modals.openConfirmModal({
+      ...DEFAULT_MODAL_SETTINGS,
+      size: "sm",
+      styles: MODAL_STYLES,
+      title: <span className="text-base font-bold text-white">{tc("closePosition")}</span>,
+      children: (
+        <p className="text-sm text-white/70">
+          {tc("closePositionConfirm", {
+            direction: isLongSide(pos.side) ? tc("long") : tc("short"),
+            size: Number(pos.quantity || 0).toLocaleString(undefined, { maximumFractionDigits: 6 }),
+            base,
+            pair,
+          })}
+        </p>
+      ),
+      labels: { confirm: tc("closeAtMarket"), cancel: tc("cancel") },
+      confirmProps: { color: "red" },
+      onConfirm: () => {
+        setClosingKey(key);
+        closePosition(pos);
+      },
+    });
+  };
 
   // Normalize positions data - handle both array and object with data property
   const positions = Array.isArray(rawPositions) ? rawPositions : Array.isArray((rawPositions as any)?.data) ? (rawPositions as any).data : [];
@@ -76,9 +142,11 @@ export const MarginPositions = () => {
                 const pair = pos.pair || `${pos.base}/${pos.quote}`;
                 const base = pos.base || pair.split("/")[0];
                 const quote = pos.quote || pair.split("/")[1] || "USDT";
+                const rowKey = String(pos.id || `${pair}-${pos.side}-${idx}`);
+                const isClosing = closingKey === rowKey;
                 
                 return (
-                  <TableTr key={pos.id || idx}>
+                  <TableTr key={rowKey}>
                     <TableTd className="!pl-6">
                       <div className="flex flex-col gap-1">
                         <div className="flex items-center gap-2">
@@ -153,8 +221,12 @@ export const MarginPositions = () => {
                             {t("tradePair", { pair })}
                           </Menu.Item>
                           <Menu.Divider className="!border-white/[0.06]" />
-                          <Menu.Item className="!text-red-400 hover:!bg-red-400/10 hover:!text-red-400">
-                            {t("closePosition")}
+                          <Menu.Item
+                            disabled={isClosing}
+                            onClick={() => confirmClose(pos, rowKey)}
+                            className="!text-red-400 hover:!bg-red-400/10 hover:!text-red-400"
+                          >
+                            {isClosing ? tc("closing") : t("closePosition")}
                           </Menu.Item>
                         </Menu.Dropdown>
                       </Menu>

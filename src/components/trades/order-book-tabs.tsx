@@ -5,7 +5,8 @@ import clsx from "clsx";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { FiChevronDown } from "react-icons/fi";
-import { IoArrowDown, IoArrowUp } from "react-icons/io5";
+import { MdMoreVert } from "react-icons/md";
+import { IoArrowDown, IoArrowForward, IoArrowUp } from "react-icons/io5";
 import type { OrderBookEntry } from "@/src/hooks/use-order-book";
 import type { RecentTrade } from "@/src/hooks/use-recent-trades";
 import { getLatestTradePrice } from "@/src/lib/recent-trades";
@@ -33,6 +34,10 @@ interface OrderBookTabsProps {
   onSelectPrice: (price: number) => void;
   fixedHeight?: number;
   className?: string;
+  hideRecentTrades?: boolean;
+  expandedMobile?: boolean;
+  onExpandOrderBook?: () => void;
+  onOpenLimDiscount?: () => void;
   pricePrecision?: number;
   tickSize?: number;
   quantityPrecision?: number;
@@ -221,6 +226,10 @@ export function OrderBookTabs({
   onSelectPrice,
   fixedHeight,
   className = "",
+  hideRecentTrades = false,
+  expandedMobile = false,
+  onExpandOrderBook,
+  onOpenLimDiscount,
   pricePrecision,
   tickSize,
   quantityPrecision,
@@ -277,7 +286,7 @@ export function OrderBookTabs({
     [rawBids, activeStep, stepOptions, finestDecimals]
   );
 
-  const rowLimit = viewMode === "both" ? 10 : 20;
+  const rowLimit = expandedMobile ? 20 : viewMode === "both" ? 10 : 20;
   const askRows = useMemo(() => withTotals(asks.slice(0, rowLimit)), [asks, rowLimit]);
   const bidRows = useMemo(() => withTotals(bids.slice(0, rowLimit)), [bids, rowLimit]);
   const maxTotal = Math.max(
@@ -413,6 +422,53 @@ export function OrderBookTabs({
     </button>
   );
 
+  const renderExpandedRow = (index: number) => {
+    const bid = bidRows[index];
+    const ask = askRows[index];
+    return (
+      <div key={`expanded-${index}`} className="grid grid-cols-2 border-b border-white/[0.03]">
+        <button
+          type="button"
+          onClick={() => bid && onSelectPrice(bid.price)}
+          disabled={!bid}
+          className="relative grid min-w-0 grid-cols-2 overflow-hidden px-2 py-1 text-left disabled:pointer-events-none"
+        >
+          {bid && (
+            <span
+              className="absolute inset-y-0 right-0 bg-success-6/[0.12]"
+              style={{ width: `${Math.min((bid.total / maxTotal) * 100, 100)}%` }}
+            />
+          )}
+          <span className="z-10 truncate font-mono text-xs tabular-nums text-white/85">
+            {bid ? formatNumber(bid.quantity, qtyDecimals) : ""}
+          </span>
+          <span className="z-10 truncate text-right font-mono text-xs tabular-nums text-success-6">
+            {bid ? formatPrice(bid.price) : ""}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => ask && onSelectPrice(ask.price)}
+          disabled={!ask}
+          className="relative grid min-w-0 grid-cols-2 overflow-hidden px-2 py-1 text-left disabled:pointer-events-none"
+        >
+          {ask && (
+            <span
+              className="absolute inset-y-0 left-0 bg-error-1/[0.12]"
+              style={{ width: `${Math.min((ask.total / maxTotal) * 100, 100)}%` }}
+            />
+          )}
+          <span className="z-10 truncate font-mono text-xs tabular-nums text-error-1">
+            {ask ? formatPrice(ask.price) : ""}
+          </span>
+          <span className="z-10 truncate text-right font-mono text-xs tabular-nums text-white/85">
+            {ask ? formatNumber(ask.quantity, qtyDecimals) : ""}
+          </span>
+        </button>
+      </div>
+    );
+  };
+
   return (
     <Tabs
       defaultValue="orderbook"
@@ -420,19 +476,33 @@ export function OrderBookTabs({
       style={fixedHeight ? { height: fixedHeight, flex: "none" } : undefined}
       classNames={{
         root: "flex h-full min-h-0 flex-col overflow-hidden",
-        list: "shrink-0 border-b border-white/[0.06] px-3",
+        list: "flex-1 shrink-0 border-0 px-3",
         tab: "!py-3 !px-2 !text-xs !font-semibold !text-white/45 data-[active]:!border-b-2 data-[active]:!border-primary data-[active]:!text-white",
         panel: "flex min-h-0 flex-1 flex-col overflow-hidden",
       }}
     >
-      <TabsList>
-        <TabsTab value="orderbook">{t("orderBook")}</TabsTab>
-        <TabsTab value="recentTrades">{t("recentTrade")}</TabsTab>
-      </TabsList>
+      {!expandedMobile && (
+        <div className="flex shrink-0 items-center border-b border-white/[0.06]">
+          <TabsList className="flex-1">
+            <TabsTab value="orderbook">{t("orderBook")}</TabsTab>
+            {!hideRecentTrades && <TabsTab value="recentTrades">{t("recentTrade")}</TabsTab>}
+          </TabsList>
+          {onOpenLimDiscount && (
+            <button
+              type="button"
+              onClick={onOpenLimDiscount}
+              aria-label="LIM fee discount settings"
+              title="LIM fee discount"
+              className="ml-auto inline-flex h-10 w-9 shrink-0 items-center justify-center rounded text-white/55 transition-colors hover:bg-white/[0.06] hover:text-white min-[1150px]:hidden"
+            >
+              <MdMoreVert size={18} />
+            </button>
+          )}
+        </div>
+      )}
       <TabsPanel value="orderbook">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-1">
-          {/* Desktop-only controls: which side to show + price grouping */}
-          <div className="hidden shrink-0 items-center justify-between px-2 pb-1.5 pt-1 min-[1150px]:flex">
+          {!expandedMobile && <div className="hidden shrink-0 items-center justify-between px-2 pb-1.5 pt-1 min-[1150px]:flex">
             <div className="flex items-center gap-1.5">
               {(["both", "bids", "asks"] as const).map((mode) => (
                 <ViewModeButton key={mode} mode={mode} active={viewMode === mode} onSelect={setViewMode} />
@@ -453,12 +523,12 @@ export function OrderBookTabs({
               </select>
               <FiChevronDown aria-hidden="true" className="pointer-events-none absolute right-1.5 text-white/50" size={12} />
             </div>
-          </div>
-          <div className="grid shrink-0 grid-cols-2 px-3 py-1 min-[1150px]:grid-cols-3">
+          </div>}
+          {!expandedMobile && <div className="grid shrink-0 grid-cols-2 px-3 py-1 min-[1150px]:grid-cols-3">
             <span className="text-2xs text-white/40">{t("priceOf", { quote })}</span>
             <span className="text-right text-2xs text-white/40">{t("qtyOf", { base })}</span>
             <span className="hidden text-right text-2xs text-white/40 min-[1150px]:block">{t("totalOf", { base })}</span>
-          </div>
+          </div>}
           {empty ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-1 text-center text-xs text-white/35">
               <span>
@@ -475,6 +545,33 @@ export function OrderBookTabs({
               )}
             </div>
           ) : (
+            expandedMobile ? (
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                <div className="grid shrink-0 grid-cols-4 px-2 py-2 text-[11px] text-white/45">
+                  <span>{t("qtyOf", { base })}</span>
+                  <span className="text-center">{t("priceOf", { quote })}</span>
+                  <span className="text-center">{t("priceOf", { quote })}</span>
+                  <span className="text-right">{t("qtyOf", { base })}</span>
+                </div>
+                <div className="flex shrink-0 flex-col items-center border-y border-white/[0.06] py-2">
+                  <span className={clsx("font-mono text-lg font-bold tabular-nums", priceTone)}>
+                    {lastTradedPrice === null ? "—" : formatCenter(lastTradedPrice)}
+                  </span>
+                  <span className="text-xs tabular-nums text-white/45">{sideNote}</span>
+                </div>
+                {viewMode !== "bids" && viewMode !== "asks" && (
+                  <div className="grid shrink-0 grid-cols-2 px-2 py-1.5 text-xs text-white/45">
+                    <span>{t("buy")}</span>
+                    <span className="text-right">{t("sell")}</span>
+                  </div>
+                )}
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  {Array.from({ length: Math.max(bidRows.length, askRows.length) }, (_, index) =>
+                    renderExpandedRow(index)
+                  )}
+                </div>
+              </div>
+            ) : (
             <>
               {viewMode !== "bids" && (
                 <div className="flex min-h-0 flex-1 flex-col justify-end overflow-y-auto">
@@ -482,13 +579,23 @@ export function OrderBookTabs({
                   {[...askRows].reverse().map((order, index) => renderRow(order, "ask", askRows.length - 1 - index))}
                 </div>
               )}
-              <div className="flex shrink-0 items-center gap-3 border-y border-white/[0.05] px-3 py-2">
-                <span className={clsx("flex items-center gap-1 font-mono text-lg font-bold tabular-nums", priceTone)}>
+              <div className="flex shrink-0 items-center gap-1 border-y border-white/[0.05] px-1.5 py-1.5 min-[1150px]:gap-3 min-[1150px]:px-3 min-[1150px]:py-2">
+                {onExpandOrderBook && (
+                  <button
+                    type="button"
+                    aria-label={t("orderBook")}
+                    onClick={onExpandOrderBook}
+                    className="flex h-7 w-6 shrink-0 items-center justify-center rounded text-white/55 hover:bg-white/[0.06] hover:text-white min-[1150px]:hidden"
+                  >
+                    <IoArrowForward size={15} />
+                  </button>
+                )}
+                <span className={clsx("flex min-w-0 items-center gap-1 truncate font-mono text-sm font-bold tabular-nums min-[1150px]:text-lg", priceTone)}>
                   {shownDir === "up" && <IoArrowUp size={16} />}
                   {shownDir === "down" && <IoArrowDown size={16} />}
                   {lastTradedPrice === null ? "—" : formatCenter(lastTradedPrice)}
                 </span>
-                <span className="text-micro tabular-nums text-white/40">{sideNote}</span>
+                <span className="hidden text-micro tabular-nums text-white/40 min-[1150px]:inline">{sideNote}</span>
               </div>
               {viewMode !== "asks" && (
                 <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -496,6 +603,7 @@ export function OrderBookTabs({
                 </div>
               )}
             </>
+            )
           )}
           {hasPressureData && (
             <div
@@ -533,14 +641,16 @@ export function OrderBookTabs({
           )}
         </div>
       </TabsPanel>
-      <TabsPanel value="recentTrades">
-        <RecentTradesPanel
-          trades={recentTrades}
-          isLoading={recentTradesLoading}
-          priceDecimals={hasConfiguredTick ? decimalsOf(tickSize!) : clampedPricePrecision}
-          quantityDecimals={qtyDecimals}
-        />
-      </TabsPanel>
+      {!hideRecentTrades && !expandedMobile && (
+        <TabsPanel value="recentTrades">
+          <RecentTradesPanel
+            trades={recentTrades}
+            isLoading={recentTradesLoading}
+            priceDecimals={hasConfiguredTick ? decimalsOf(tickSize!) : clampedPricePrecision}
+            quantityDecimals={qtyDecimals}
+          />
+        </TabsPanel>
+      )}
     </Tabs>
   );
 }

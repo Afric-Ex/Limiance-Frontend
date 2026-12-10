@@ -218,13 +218,6 @@ export function MarginToolsPanel({
   });
   const capitalFlowRows = extractRows(capitalFlowQuery.data);
 
-  const tradesQuery = useQuery({
-    queryKey: tradingKeys.marginTradesByPair(pair, 25),
-    queryFn: () => tradingService.fetchMarginTradesByPair(pair, 25),
-    retry: false,
-  });
-  const tradeRows = extractRows(tradesQuery.data);
-
   const conditionalQuery = useQuery({
     queryKey: tradingKeys.marginConditional,
     queryFn: () => tradingService.fetchMarginConditionalOrders(),
@@ -503,10 +496,6 @@ export function MarginToolsPanel({
 
         <Card title={t("capitalFlow")} icon={<MdShowChart size={14} />}>
           {loading(capitalFlowQuery, <DynamicTable rows={capitalFlowRows} />)}
-        </Card>
-
-        <Card title={t("tradesByPair")} icon={<MdShowChart size={14} />}>
-          {loading(tradesQuery, <DynamicTable rows={tradeRows} />)}
         </Card>
 
         <Card title={t("batchOrders")} icon={<MdLayers size={14} />}>

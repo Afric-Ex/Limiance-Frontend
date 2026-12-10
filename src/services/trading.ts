@@ -516,6 +516,87 @@ export const tradingService = {
     return response.data;
   },
 
+  /**
+   * Close a Margin position. Margin has no native close endpoint, so this is
+   * the same two-step flow the exchange UIs use: place an opposing MARKET order
+   * to unwind the spot balance, then repay the borrowed asset (unless auto-repay
+   * is enabled and the backend already settled the debt).
+   *
+   *   long  (borrowed quote, bought base) → SELL base, then repay quote debt
+   *   short (borrowed base, sold for quote) → BUY base, then repay base debt
+   */
+  closeMarginPosition: async (data: {
+    base: string;
+    quote: string;
+    side: string;
+    quantity: number;
+    leverage?: number;
+  }) => {
+    const isLong = /^(buy|long)$/i.test(String(data.side ?? ""));
+    const closingSide: OrderSide = isLong ? "sell" : "buy";
+
+    const orderRes = await tradingService.placeMarginMarketOrder({
+      side: closingSide,
+      base: data.base,
+      quote: data.quote,
+      type: "market",
+      quantity: Number(data.quantity),
+      leverage: Number(data.leverage) || 1,
+    });
+    if (orderRes?.status === false || orderRes?.success === false) {
+      const errorMsg =
+        orderRes?.error || orderRes?.message || orderRes?.data?.message || orderRes?.data?.error;
+      throw new Error(errorMsg || "Failed to place margin close order");
+    }
+
+    const settings = await tradingService.fetchMarginSettings();
+    const autoRepay = Boolean(
+      settings?.auto_repay_enabled ??
+        settings?.autoRepayEnabled ??
+        settings?.data?.auto_repay_enabled ??
+        settings?.data?.autoRepayEnabled
+    );
+    if (autoRepay) {
+      return { repayed: false, reason: "auto_repay" as const };
+    }
+
+    const debtAsset = isLong ? data.quote : data.base;
+
+    // The market order needs a moment to settle before the proceeds are
+    // available to repay with. Retry a couple of times, re-reading the debt.
+    let debt = 0;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const account = await tradingService.getMarginAccount();
+      const assets = account?.assets ?? account?.data?.assets ?? [];
+      const row = Array.isArray(assets)
+        ? assets.find(
+            (a: any) => String(a?.asset ?? "").toUpperCase() === debtAsset.toUpperCase()
+          )
+        : undefined;
+      debt = Number(row?.borrowed ?? 0) + Number(row?.interest ?? 0);
+      if (!(debt > 0)) break;
+
+      try {
+        const repayRes = await tradingService.repayMargin({
+          asset: debtAsset,
+          amount: debt,
+          symbol: `${data.base}/${data.quote}`,
+        });
+        if (repayRes?.status === false || repayRes?.success === false) {
+          const errorMsg =
+            repayRes?.error || repayRes?.message || repayRes?.data?.message || repayRes?.data?.error;
+          throw new Error(errorMsg || "Repay failed");
+        }
+        return { repayed: true };
+      } catch (err) {
+        if (attempt === 2) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 800));
+      }
+    }
+
+    return { repayed: false, reason: "no_debt" as const };
+  },
+
   marginOrderHistory: async (params?: {
     status?: OrderHistoryStatus;
     page?: number;

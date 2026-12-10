@@ -22,7 +22,7 @@ import { readList } from "@/src/lib/api-response";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { usePortfolioWs } from "@/src/hooks/use-portfolio-ws";
-import { PositionsTable, buildPositionRows } from "@/src/components/trades/positions-table";
+import { PositionsTable, buildPositionRows, type PositionRow } from "@/src/components/trades/positions-table";
 import { OpenOrdersShare } from "@/src/components/snapshot/open-orders-share";
 import { OrderHistoryShare } from "@/src/components/snapshot/order-history-share";
 import {
@@ -488,27 +488,38 @@ export function TradingPanel({
     onError: (e) => errorMessageHandler(e),
   });
 
-  // Position actions (futures). Margin positions have no close endpoint yet.
+  // Position close: futures via the WS contract action, margin via the
+  // client-orchestrated opposing-order + repay flow.
   const [closingPositionIds, setClosingPositionIds] = useState<Set<string>>(new Set());
   const { mutate: closePosition } = useMutation({
-    mutationFn: (positionId: string) => closeFuturesPositionWs(positionId),
+    mutationFn: (row: PositionRow) =>
+      row.market === "margin"
+        ? tradingService.closeMarginPosition({
+            base: row.base,
+            quote: row.quote,
+            side: row.isLong ? "buy" : "sell",
+            quantity: row.size,
+            leverage: row.leverage,
+          })
+        : closeFuturesPositionWs(row.id),
     onSuccess: () => {
       successNotification(t("positionClosed"));
       refreshPositions();
       refreshBalances();
+      queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
     },
     onError: (e) => errorMessageHandler(e),
-    onSettled: (_data, _error, positionId) =>
+    onSettled: (_data, _error, row) =>
       setClosingPositionIds((current) => {
         const next = new Set(current);
-        next.delete(positionId);
+        next.delete(row.key);
         return next;
       }),
   });
-  const handleClosePosition = (positionId: string) => {
-    if (!positionId) return;
-    setClosingPositionIds((current) => new Set(current).add(positionId));
-    closePosition(positionId);
+  const handleClosePosition = (row: PositionRow) => {
+    if (row.market === "futures" && !row.id) return;
+    setClosingPositionIds((current) => new Set(current).add(row.key));
+    closePosition(row);
   };
   const { mutate: partialClosePosition } = useMutation({
     mutationFn: (data: { positionId: string; close_quantity: string }) =>

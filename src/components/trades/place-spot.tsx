@@ -114,57 +114,80 @@ function FieldRow({
   maxDecimals?: number;
 }) {
   const t = useTranslations("Trading");
+  const [focused, setFocused] = useState(false);
+  const labelFloated = focused || String(value ?? "").length > 0;
   const focusBorder = color === "buy" ? "focus-within:border-success-6" : color === "sell" ? "focus-within:border-error-1" : "";
   if (floating) {
-    // Bybit-style field: small label on top, value below, unit on the right.
     return (
-      <div className={clsx("flex h-11 items-center rounded-lg border border-transparent bg-white/[0.05] px-3 transition-colors duration-75", !readOnly && focusBorder, readOnly && "opacity-80")}>
-        <div className="flex min-w-0 flex-1 flex-col justify-center">
-          <span className="text-2xs leading-none text-white/40">{label}</span>
+      <div className={clsx("flex h-10 items-center rounded-lg border border-transparent bg-white/[0.05] px-3 transition-colors duration-75", !readOnly && focusBorder, readOnly && "opacity-80")}>
+        <div className="relative flex h-full min-w-0 flex-1 items-center">
+          <span className={clsx(
+            "pointer-events-none absolute left-0 z-10 text-white/40 transition-all duration-150",
+            labelFloated ? "top-1 text-[9px] leading-3" : "top-1/2 -translate-y-1/2 text-xs"
+          )}>
+            {label}
+          </span>
           <input
             type="text"
             inputMode="decimal"
             readOnly={readOnly}
             value={value !== undefined && value !== null ? value : ""}
+            aria-label={label}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             onChange={(e) => {
               const val = e.target.value;
               if (isValidDecimalInput(val, maxDecimals)) onChange?.(val);
             }}
-            className="mt-1 h-5 w-full min-w-0 border-none bg-transparent p-0 font-mono text-sm font-semibold tabular-nums text-white outline-none placeholder-white/20 focus:ring-0"
-            placeholder="0.00"
+            className={clsx(
+              "h-full w-full min-w-0 border-none bg-transparent p-0 font-mono text-xs font-semibold tabular-nums text-left text-white outline-none placeholder-white/20 focus:ring-0",
+              labelFloated && "pt-3"
+            )}
+            placeholder={labelFloated ? "0.00" : ""}
           />
         </div>
-        <span className="ml-2 shrink-0 text-xs font-semibold text-white/50">{unit}</span>
+        <span className="ml-2 shrink-0 text-[10px] font-semibold text-white/50">{unit}</span>
       </div>
     );
   }
   return (
-    <div className={clsx("flex items-center bg-white/[0.03] border border-white/[0.06] rounded-lg px-2 h-10 transition-colors duration-75", !readOnly && focusBorder, readOnly && "opacity-70")}>
-      <span className="text-xs text-white/40 w-10 shrink-0">{label}</span>
+    <div className={clsx("relative flex h-10 items-center rounded-lg border border-white/[0.06] bg-white/[0.03] px-2.5 transition-colors duration-75", !readOnly && focusBorder, readOnly && "opacity-70")}>
+      <span className={clsx(
+        "pointer-events-none absolute left-2.5 z-10 text-white/40 transition-all duration-150",
+        labelFloated ? "top-1 text-[9px] leading-3" : "top-1/2 -translate-y-1/2 text-xs"
+      )}>
+        {label}
+      </span>
       <input
         type="text"
         inputMode="decimal"
         readOnly={readOnly}
         value={value !== undefined && value !== null ? value : ""}
+        aria-label={label}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onChange={(e) => {
           const val = e.target.value;
           if (isValidDecimalInput(val, maxDecimals)) {
             onChange?.(val);
           }
         }}
-        className={clsx("flex-1 min-w-0 outline-none bg-transparent h-full p-0 text-sm font-semibold font-mono tabular-nums text-white border-none text-right focus:ring-0 placeholder-white/20")}
-        placeholder="0.00"
+        className={clsx(
+          "h-full min-w-0 flex-1 border-none bg-transparent p-0 font-mono text-xs font-semibold tabular-nums text-left text-white outline-none placeholder-white/20 focus:ring-0",
+          labelFloated && "pt-3"
+        )}
+        placeholder={labelFloated ? "0.00" : ""}
       />
-        {showMax && (
+      {showMax && (
         <button
           type="button"
           onClick={onMax}
-          className="text-2xs font-bold text-primary hover:text-primary/80 transition-colors ml-1 shrink-0"
+          className="ml-1 shrink-0 text-2xs font-bold text-primary transition-colors hover:text-primary/80"
         >
           {t("max")}
         </button>
       )}
-      <span className="text-xs font-semibold text-white/40 ml-1.5 shrink-0">{unit}</span>
+      <span className="ml-1.5 shrink-0 text-[10px] font-semibold text-white/50">{unit}</span>
     </div>
   );
 }
@@ -175,6 +198,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   const [activeTab, setActiveTab] = useState("market");
   const [advancedTab, setAdvancedTab] = useState<AdvancedTab | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [timeInForceOpen, setTimeInForceOpen] = useState(false);
   const [tpslTriggerType, setTpslTriggerType] = useState<"last" | "mark" | "index">("last");
   const [tpslExecType, setTpslExecType] = useState<"limit" | "market">("limit");
   const [buyTpslTrigger, setBuyTpslTrigger] = useState<number | string>("");
@@ -214,6 +238,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   const [conditionalLoading, setConditionalLoading] = useState(false);
 
   const effectiveTab = advancedTab ?? activeTab;
+  const isCompactSide = compactSide !== undefined;
+  const isCompactSideLimit = isCompactSide && effectiveTab === "limit";
 
   // TP/SL can be attached to Limit and Stop orders only. Market (and OCO)
   // orders never offer it — use the dedicated TP/SL order type instead.
@@ -955,7 +981,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           }
         }} unit={base} color={tone} />
 
-        <div className="px-1.5 pb-5 pt-1">
+        <div className="px-1.5 pb-1 pt-1 min-[1150px]:pb-5">
           <Slider
             min={0}
             max={100}
@@ -988,7 +1014,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           <span className="font-semibold text-white/90">{formatAmount(maxAmount, rules.quantityPrecision)} {base}</span>
         </div>
 
-        {tpslAvailable && (
+        {tpslAvailable && !isCompactSide && (
           <label className="flex cursor-pointer items-center gap-2 self-start text-xs font-semibold text-white/70">
             <input
               type="checkbox"
@@ -999,7 +1025,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             TP/SL
           </label>
         )}
-        {tpslVisible && (
+        {tpslVisible && !isCompactSide && (
           <>
             <FieldRow floating maxDecimals={rules.pricePrecision} label={t("takeProfit")} value={isBuy ? buyTp : sellTp} onChange={isBuy ? setBuyTp : setSellTp} unit={quote} color={tone} />
             <FieldRow floating maxDecimals={rules.pricePrecision} label={t("stopLoss")} value={isBuy ? buySl : sellSl} onChange={isBuy ? setBuySl : setSellSl} unit={quote} color={tone} />
@@ -1007,7 +1033,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         )}
 
         {effectiveTab === "limit" && (
-          <div className="flex items-center justify-between text-xs text-white/60 px-0.5">
+          <div className="flex items-center justify-between text-[10px] text-white/60 px-0.5">
             <label className="flex items-center gap-1.5 cursor-pointer hover:text-white transition-colors">
               <input
                 type="checkbox"
@@ -1048,7 +1074,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               : rawBase > 0 && round2(parseNum(amount)) > round2(rawBase))
           }
           className={clsx(
-            "flex w-full items-center justify-center gap-2 rounded-lg py-3 text-sm font-bold text-white transition-all active:scale-95 disabled:opacity-50",
+            "flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-bold text-white transition-all active:scale-95 disabled:opacity-50 min-[1150px]:py-3 min-[1150px]:text-sm",
             isBuy ? "bg-buy hover:bg-buy/90" : "bg-sell hover:bg-sell/90"
           )}
         >
@@ -1260,7 +1286,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           color={tone}
         />
 
-        <div className="px-1.5 pb-5 pt-1">
+        <div className="px-1.5 pb-1 pt-1 min-[1150px]:pb-5">
           <Slider
             min={0}
             max={100}
@@ -1312,7 +1338,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex justify-end">
+      <div className="hidden justify-end min-[1150px]:flex">
         <button
           type="button"
           onClick={() => openLimDiscountPanel(mode === "spot" ? "spot" : "margin")}
@@ -1348,9 +1374,27 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         )}
 
       {/* Unified order type selector: shared by desktop and mobile */}
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 pb-1">
+      {isCompactSide && (
+        <div className="flex items-center justify-between border-b border-white/[0.04] pb-2 text-[10px]">
+          <span className="text-white/50">{t("available")}</span>
+          <span className="flex items-center gap-1.5 font-semibold text-white/90">
+            {compactSide === "buy" ? availQuote : availBase} {compactSide === "buy" ? quote : base}
+            <button
+              type="button"
+              onClick={refreshBalances}
+              aria-label={compactSide === "buy" ? t("refreshAvailableQuoteBalance") : t("refreshAvailableBaseBalance")}
+              title={t("refreshBalance")}
+              className="text-white/40 transition-colors hover:text-white"
+            >
+              <MdRefresh size={14} className={isRefreshing ? "animate-spin" : ""} />
+            </button>
+          </span>
+        </div>
+      )}
+
+      <div className={clsx("flex flex-wrap items-center gap-x-2 gap-y-1.5 pb-1", isCompactSide ? "justify-start" : "justify-between")}>
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="shrink-0 text-xs font-medium text-white/50">{t("type")}</span>
+          {!isCompactSide && <span className="shrink-0 text-xs font-medium text-white/50">{t("type")}</span>}
           <Popover
             opened={moreOpen}
             onChange={setMoreOpen}
@@ -1364,7 +1408,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
                 onClick={() => setMoreOpen((open) => !open)}
                 aria-label={t("orderTypeOf", { type: selectedOrderTypeLabel })}
                 aria-expanded={moreOpen}
-                className="flex h-9 min-w-0 flex-1 max-w-[190px] items-center justify-between gap-2 rounded-lg border border-white/[0.10] bg-white/[0.05] px-3 text-left text-xs font-semibold text-white transition-colors hover:bg-white/[0.08]"
+                className={clsx(
+                  "flex h-9 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-white/[0.10] bg-white/[0.05] px-3 text-left text-xs font-semibold text-white transition-colors hover:bg-white/[0.08]",
+                  isCompactSide ? "w-full max-w-none" : "max-w-[190px]"
+                )}
               >
                 <span className="truncate">{selectedOrderTypeLabel}</span>
                 <MdExpandMore
@@ -1413,27 +1460,29 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             </Popover.Dropdown>
           </Popover>
         </div>
-        <div className="ml-auto flex items-center gap-2 shrink-0">
-          {mode !== "spot" && (
-            <span 
-              onClick={openBorrowModal}
-              className="pr-2 text-xs text-[#f3ba2f] font-bold border-r border-r-white/[0.06] hover:text-[#f3ba2f]/80 cursor-pointer py-1 transition-colors"
+        {!isCompactSide && (
+          <div className="ml-auto flex items-center gap-2 shrink-0">
+            {mode !== "spot" && !isCompactSide && (
+              <span
+                onClick={openBorrowModal}
+                className="pr-2 text-xs text-[#f3ba2f] font-bold border-r border-r-white/[0.06] hover:text-[#f3ba2f]/80 cursor-pointer py-1 transition-colors"
+              >
+                {t("borrow")}
+              </span>
+            )}
+            <span
+              onClick={openTransferModal}
+              className="pr-2 text-xs text-primary border-r border-r-white/[0.06] hover:bg-white/5 cursor-pointer py-1 transition-colors"
             >
-              {t("borrow")}
+              {t("transfer")}
             </span>
-          )}
-          <span
-            onClick={openTransferModal}
-            className="pr-2 text-xs text-primary border-r border-r-white/[0.06] hover:bg-white/5 cursor-pointer py-1 transition-colors"
-          >
-            {t("transfer")}
-          </span>
-          <Image src={icons.infoCircle} alt="" className="opacity-40 w-4 h-4" />
-        </div>
+            <Image src={icons.infoCircle} alt="" className="opacity-40 w-4 h-4" />
+          </div>
+        )}
       </div>
 
       {/* Leverage selector — cross / isolated only */}
-      {mode !== "spot" && (
+      {mode !== "spot" && !isCompactSide && (
         <div className="flex flex-col gap-2 pb-1 border-b border-white/[0.04]">
           <div className="flex items-center justify-between">
             <span className="text-xs text-white/40">{t("leverage")}</span>
@@ -1485,21 +1534,23 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         {/* BUY COLUMN */}
         {(!compactSide || compactSide === "buy") && (
         <div className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-white/40 text-xs">{t("avail")}</span>
-            <span className="flex items-center gap-1.5 text-micro text-white/90 font-semibold">
-              {availQuote} {quote}
-              <button
-                type="button"
-                onClick={refreshBalances}
-                aria-label={t("refreshAvailableQuoteBalance")}
-                title={t("refreshBalance")}
-                className="text-white/40 hover:text-white transition-colors"
-              >
-                <MdRefresh size={14} className={isRefreshing ? "animate-spin" : ""} />
-              </button>
-            </span>
-          </div>
+          {!isCompactSide && (
+            <div className="flex items-center justify-between">
+              <span className="text-white/40 text-xs">{t("avail")}</span>
+              <span className="flex items-center gap-1.5 text-micro text-white/90 font-semibold">
+                {availQuote} {quote}
+                <button
+                  type="button"
+                  onClick={refreshBalances}
+                  aria-label={t("refreshAvailableQuoteBalance")}
+                  title={t("refreshBalance")}
+                  className="text-white/40 hover:text-white transition-colors"
+                >
+                  <MdRefresh size={14} className={isRefreshing ? "animate-spin" : ""} />
+                </button>
+              </span>
+            </div>
+          )}
 
           {effectiveTab === "oco" ? (
             mode === "spot" ? (
@@ -1541,7 +1592,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             setBuyPct(calcPct("buy", effectivePriceFor("buy"), parseNum(v)));
           }} unit={base} color="buy" showMax onMax={handleBuyMax} />
 
-          <div className="px-1 pt-1 pb-3">
+          <div className={clsx("px-1 pt-1", isCompactSide ? "pb-1" : "pb-3")}>
             <Slider
               min={0} max={100} step={0.1}
               label={formatPct}
@@ -1563,7 +1614,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           <FieldRow label={t("total")} value={buyTotal || ""} unit={quote} readOnly />
 
           {/* TP/SL section */}
-          {tpslVisible && (
+          {tpslVisible && !isCompactSide && (
             <>
               <FieldRow maxDecimals={rules.pricePrecision} label={t("tp")} value={buyTp} onChange={setBuyTp} unit={quote} color="buy" />
               <FieldRow maxDecimals={rules.pricePrecision} label={t("sl")} value={buySl} onChange={setBuySl} unit={quote} color="buy" />
@@ -1579,7 +1630,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               (effectiveTab !== "market" && !(effectivePriceFor("buy") > 0)) ||
               (rawQuote > 0 && round2(buyTotal) > round2(rawQuote))
             }
-            className="mt-0.5 bg-buy hover:bg-buy/90 disabled:opacity-50 transition-all text-white font-bold text-sm py-2.5 rounded-lg flex items-center justify-center gap-2 hover:shadow-[0_0_12px_rgba(37,171,66,0.3)] active:scale-95"
+            className={clsx(
+              "mt-0.5 bg-buy hover:bg-buy/90 disabled:opacity-50 transition-all text-white font-bold rounded-lg flex items-center justify-center gap-2 hover:shadow-[0_0_12px_rgba(37,171,66,0.3)] active:scale-95",
+              isCompactSide ? "text-xs py-2" : "text-sm py-2.5"
+            )}
           >
             {buyLoading && <Loader size={13} color="white" />}
             {t("buy")} {base}
@@ -1590,21 +1644,23 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         {/* SELL COLUMN */}
         {(!compactSide || compactSide === "sell") && (
         <div className="flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-white/40 text-xs">{t("avail")}</span>
-            <span className="flex items-center gap-1.5 text-micro text-white/90 font-semibold">
-              {availBase} {base}
-              <button
-                type="button"
-                onClick={refreshBalances}
-                aria-label={t("refreshAvailableBaseBalance")}
-                title={t("refreshBalance")}
-                className="text-white/40 hover:text-white transition-colors"
-              >
-                <MdRefresh size={14} className={isRefreshing ? "animate-spin" : ""} />
-              </button>
-            </span>
-          </div>
+          {!isCompactSide && (
+            <div className="flex items-center justify-between">
+              <span className="text-white/40 text-xs">{t("avail")}</span>
+              <span className="flex items-center gap-1.5 text-micro text-white/90 font-semibold">
+                {availBase} {base}
+                <button
+                  type="button"
+                  onClick={refreshBalances}
+                  aria-label={t("refreshAvailableBaseBalance")}
+                  title={t("refreshBalance")}
+                  className="text-white/40 hover:text-white transition-colors"
+                >
+                  <MdRefresh size={14} className={isRefreshing ? "animate-spin" : ""} />
+                </button>
+              </span>
+            </div>
+          )}
 
           {effectiveTab === "oco" ? (
             mode === "spot" ? (
@@ -1646,7 +1702,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             setSellPct(calcPct("sell", 0, parseNum(v)));
           }} unit={base} color="sell" showMax onMax={handleSellMax} />
 
-          <div className="px-1 pt-1 pb-3">
+          <div className={clsx("px-1 pt-1", isCompactSide ? "pb-1" : "pb-3")}>
             <Slider
               min={0} max={100} step={0.1}
               label={formatPct}
@@ -1666,7 +1722,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
 
           <FieldRow label={t("total")} value={sellTotal || ""} unit={quote} readOnly />
 
-          {tpslVisible && (
+          {tpslVisible && !isCompactSide && (
             <>
               <FieldRow maxDecimals={rules.pricePrecision} label={t("tp")} value={sellTp} onChange={setSellTp} unit={quote} color="sell" />
               <FieldRow maxDecimals={rules.pricePrecision} label={t("sl")} value={sellSl} onChange={setSellSl} unit={quote} color="sell" />
@@ -1681,7 +1737,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               rawBase === 0 ||
               (rawBase > 0 && round2(parseNum(sellAmount)) > round2(rawBase))
             }
-            className="mt-0.5 bg-sell hover:bg-sell/90 disabled:opacity-50 transition-all text-white font-bold text-sm py-2.5 rounded-lg flex items-center justify-center gap-2 hover:shadow-[0_0_12px_rgba(246,70,93,0.3)] active:scale-95"
+            className={clsx(
+              "mt-0.5 bg-sell hover:bg-sell/90 disabled:opacity-50 transition-all text-white font-bold rounded-lg flex items-center justify-center gap-2 hover:shadow-[0_0_12px_rgba(246,70,93,0.3)] active:scale-95",
+              isCompactSide ? "text-xs py-2" : "text-sm py-2.5"
+            )}
           >
             {sellLoading && <Loader size={13} color="white" />}
             {t("sell")} {base}
@@ -1694,43 +1753,112 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
       {/* TP/SL toggle (split layout; only Limit/Stop offer it, and the stacked
           layout has its own checkbox) */}
       {!sideToggle && tpslAvailable && (
-        <div className="flex items-center justify-between mt-1">
-          <button
-            onClick={() => setTpslEnabled((v) => !v)}
-            className="flex items-center gap-1.5 text-xs font-semibold text-white/40 hover:text-white/70 transition-colors self-start"
-          >
-            <MdExpandMore className={clsx("transition-transform", tpslEnabled ? "rotate-180" : "")} size={16} />
-            TP/SL
-          </button>
+        <div className={clsx("mt-1", isCompactSideLimit ? "flex flex-col items-stretch gap-2" : "flex items-center justify-between")}>
+          {isCompactSideLimit ? (
+            <label className="flex cursor-pointer items-center gap-1.5 text-[10px] font-semibold text-white/70">
+              <input
+                type="checkbox"
+                checked={tpslEnabled}
+                onChange={() => setTpslEnabled((v) => !v)}
+                className="h-3.5 w-3.5 cursor-pointer accent-primary"
+              />
+              TP/SL
+            </label>
+          ) : (
+            <button
+              onClick={() => setTpslEnabled((v) => !v)}
+              className="flex items-center gap-1.5 text-xs font-semibold text-white/40 hover:text-white/70 transition-colors self-start"
+            >
+              <MdExpandMore className={clsx("transition-transform", tpslEnabled ? "rotate-180" : "")} size={16} />
+              TP/SL
+            </button>
+          )}
+
+          {tpslVisible && isCompactSide && (
+            <div className="flex flex-col gap-2">
+              <FieldRow floating maxDecimals={rules.pricePrecision} label={t("takeProfit")} value={compactSide === "buy" ? buyTp : sellTp} onChange={compactSide === "buy" ? setBuyTp : setSellTp} unit={quote} color={compactSide} />
+              <FieldRow floating maxDecimals={rules.pricePrecision} label={t("stopLoss")} value={compactSide === "buy" ? buySl : sellSl} onChange={compactSide === "buy" ? setBuySl : setSellSl} unit={quote} color={compactSide} />
+            </div>
+          )}
 
           {effectiveTab === "limit" && (
-            <div className="flex items-center gap-3 text-xs text-white/60">
-              <label className="flex items-center gap-1 cursor-pointer hover:text-white transition-colors">
-                <input
-                  type="checkbox"
-                  checked={postOnly}
-                  onChange={(e) => setPostOnly(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded bg-white/5 border border-white/20 accent-primary cursor-pointer"
-                />
-                Post-Only
-              </label>
-              <div className="flex items-center gap-1">
-                <span className="text-2xs text-white/40">TIF:</span>
-                {(["GTC", "IOC", "FOK"] as const).map((tif) => (
-                  <button
-                    key={tif}
-                    type="button"
-                    onClick={() => setTimeInForce(tif)}
-                    className={clsx(
-                      "px-1.5 py-0.5 rounded text-2xs font-semibold transition-colors",
-                      timeInForce === tif ? "bg-primary/20 text-primary border border-primary/40" : "text-white/40 hover:text-white/70"
-                    )}
-                  >
-                    {tif}
-                  </button>
-                ))}
+            isCompactSideLimit ? (
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex cursor-pointer items-center gap-1 text-[10px] text-white/60">
+                  <input
+                    type="checkbox"
+                    checked={postOnly}
+                    onChange={(event) => setPostOnly(event.target.checked)}
+                    className="h-3.5 w-3.5 rounded border border-white/20 bg-white/5 accent-primary"
+                  />
+                  {t("postOnlyLabel")}
+                </label>
+                <Popover opened={timeInForceOpen} onChange={setTimeInForceOpen} position="bottom-start" shadow="xl">
+                  <Popover.Target>
+                    <button
+                      type="button"
+                      onClick={() => setTimeInForceOpen((open) => !open)}
+                      aria-label={t("timeInForce")}
+                      aria-expanded={timeInForceOpen}
+                      className="flex h-7 items-center gap-1 rounded-md border border-white/[0.10] bg-white/[0.05] px-2 text-[10px] font-semibold text-white/70"
+                    >
+                      {timeInForce}
+                      <MdExpandMore size={14} className={clsx("transition-transform", timeInForceOpen && "rotate-180")} />
+                    </button>
+                  </Popover.Target>
+                  <Popover.Dropdown className="!z-[300] !w-[190px] !rounded-lg !border !border-white/[0.08] !bg-[#181a20] !p-1">
+                    {([
+                      ["GTC", "timeInForceGtcMeaning"],
+                      ["IOC", "timeInForceIocMeaning"],
+                      ["FOK", "timeInForceFokMeaning"],
+                    ] as const).map(([value, description]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => {
+                          setTimeInForce(value);
+                          setTimeInForceOpen(false);
+                        }}
+                        className={clsx(
+                          "w-full rounded-md px-2.5 py-2 text-left text-[10px] transition-colors hover:bg-white/[0.06]",
+                          timeInForce === value ? "text-primary" : "text-white/70"
+                        )}
+                      >
+                        {value} ({t(description)})
+                      </button>
+                    ))}
+                  </Popover.Dropdown>
+                </Popover>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-center gap-3 text-xs text-white/60">
+                <label className="flex items-center gap-1 cursor-pointer hover:text-white transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={postOnly}
+                    onChange={(e) => setPostOnly(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded bg-white/5 border border-white/20 accent-primary cursor-pointer"
+                  />
+                  Post-Only
+                </label>
+                <div className="flex items-center gap-1">
+                  <span className="text-2xs text-white/40">TIF:</span>
+                  {(["GTC", "IOC", "FOK"] as const).map((tif) => (
+                    <button
+                      key={tif}
+                      type="button"
+                      onClick={() => setTimeInForce(tif)}
+                      className={clsx(
+                        "px-1.5 py-0.5 rounded text-2xs font-semibold transition-colors",
+                        timeInForce === tif ? "bg-primary/20 text-primary border border-primary/40" : "text-white/40 hover:text-white/70"
+                      )}
+                    >
+                      {tif}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
           )}
         </div>
       )}
