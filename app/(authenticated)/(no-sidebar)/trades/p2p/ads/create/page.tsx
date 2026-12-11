@@ -265,7 +265,14 @@ function CreateAdPageInner() {
     paymentWindow !== "" && Number(paymentWindow) >= 5 && Number(paymentWindow) <= 60;
 
   const handleSubmit = () => {
-    if (!price || !totalAmount || !minOrder || !maxOrder || selectedMethodIds.length === 0 || !agreed) return;
+    if (
+      !price ||
+      !totalAmount ||
+      !minOrder ||
+      !maxOrder ||
+      (adMode === "SELL" && selectedMethodIds.length === 0) ||
+      !agreed
+    ) return;
     if (!isPaymentWindowValid || isOverBalance) return;
 
     const payload: CreateOrder = {
@@ -278,7 +285,7 @@ function CreateAdPageInner() {
       minQuantity: String(minOrder),
       maxQuantity: String(maxOrder),
       quantity: String(totalAmount),
-      paymentMethod: selectedMethodIds,
+      ...(adMode === "SELL" ? { paymentMethod: selectedMethodIds } : {}),
       remark: remarks,
       floatingPrice: priceType === "FLOATING",
       numberLinked: true,
@@ -615,35 +622,36 @@ function CreateAdPageInner() {
           <StepCard
             num={4}
             title="Payment Methods"
-            right={
+            right={adMode === "SELL" ? (
               <Button
                 variant="subtle"
                 className="!border !border-white/[0.08] !text-white/70 hover:!text-white hover:!bg-white/[0.06] !rounded-lg !h-8 !px-3 !text-xs !font-medium"
                 size="xs"
                 onClick={() => setIsMethodManagerOpen(true)}
               >
-                Manage Payment Methods
+                Manage Accounts
               </Button>
-            }
+            ) : undefined}
           >
             <div className="flex flex-col gap-3">
               <p className="text-xs text-white/40 leading-relaxed">
                 {adMode === "SELL"
                   ? "Select the bank accounts where buyers will deposit fiat payment (maximum 3 accounts)."
-                  : "Select the payment methods you will use to pay sellers (maximum 3 methods)."}
+                  : "The seller will choose their saved payment method when responding to this Buy ad."}
               </p>
 
-              {selectedMethodIds.length === 0 ? (
-                <div className="text-xs text-[#F6465D] bg-[#F6465D]/10 px-3 py-2.5 rounded-lg border border-[#F6465D]/20">
-                  Select at least one saved payment method for this advertisement.
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {selectedMethodIds.map((id) => (
-                    <PaymentMethodBadge key={id} method={methodName(id)} className="px-3 py-1.5 text-xs" />
-                  ))}
-                </div>
-              )}
+              {adMode === "SELL" &&
+                (selectedMethodIds.length === 0 ? (
+                  <div className="text-xs text-[#F6465D] bg-[#F6465D]/10 px-3 py-2.5 rounded-lg border border-[#F6465D]/20">
+                    Select at least one saved payment method for this advertisement.
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {selectedMethodIds.map((id) => (
+                      <PaymentMethodBadge key={id} method={methodName(id)} className="px-3 py-1.5 text-xs" />
+                    ))}
+                  </div>
+                ))}
             </div>
           </StepCard>
 
@@ -699,7 +707,16 @@ function CreateAdPageInner() {
                     ? "!bg-buy hover:!bg-buy/90"
                     : "!bg-sell hover:!bg-sell/90"
                 )}
-                disabled={!price || !totalAmount || !minOrder || !maxOrder || selectedMethodIds.length === 0 || !agreed || !isPaymentWindowValid || isOverBalance}
+                disabled={
+                  !price ||
+                  !totalAmount ||
+                  !minOrder ||
+                  !maxOrder ||
+                  (adMode === "SELL" && selectedMethodIds.length === 0) ||
+                  !agreed ||
+                  !isPaymentWindowValid ||
+                  isOverBalance
+                }
                 loading={isCreating}
                 onClick={handleSubmit}
               >

@@ -14,7 +14,7 @@ export interface CreateOrder {
   selectedCountry: string;
   maxQuantity: string;
   remark: string;
-  paymentMethod: string[];
+  paymentMethod?: string[];
   floatingPrice: boolean;
   quantity: string;
 }

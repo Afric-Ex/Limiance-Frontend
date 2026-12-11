@@ -108,7 +108,8 @@ export const useCreateAd = () => {
       // Payment-method IDs are the backend contract. Do not convert them to
       // display names here — data-manager resolves IDs against the user's
       // saved methods and rejects names with "payment method not found".
-      return p2p.createOrder(data, data.paymentMethod); // Send payment-method IDs when creating P2P ads over WebSocket
+      // BUY ads omit methods; the responding seller supplies their own method.
+      return p2p.createOrder(data, data.paymentMethod);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: p2pKey.userOrdersRoot });
