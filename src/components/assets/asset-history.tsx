@@ -34,6 +34,7 @@ import {
 import { isZeroAddress, truncateCryptoAddress } from "@/src/utils/truncate-address";
 import { formatTransactionAsset } from "@/src/utils/transaction";
 import { rowTypeLabel, withdrawalMethodKind } from "@/src/utils/asset-history";
+import { useUserStore } from "@/src/stores/user-store";
 import { useTranslations } from "next-intl";
 
 const LIMIT = 30;
@@ -76,6 +77,7 @@ const EMPTY_TITLE_KEYS: Record<TabId, string> = {
 
 const TYPE_LABEL_KEYS: Record<string, string> = {
   p2p: "typeP2p",
+  "p2p trade": "typeP2p",
   deposit: "typeDeposit",
   withdrawal: "typeWithdrawal",
   internal: "typeInternalTransfer",
@@ -104,18 +106,53 @@ const rowSymbolLabel = (row: Record<string, any>): string =>
     )
   );
 
-const rowTypeDisplay = (row: Record<string, any>, t: (key: string, values?: any) => string): string => {
+/**
+ * Viewer-relative P2P side. The backend stores ONE shared p2p_trade row
+ * (seller → buyer) whose metadata carries the ADVERTISER's order type;
+ * showing that type verbatim labels both parties "BUY"/"SELL". Derive the
+ * viewer's side instead: advertiser sees the order type, matcher sees the
+ * opposite; fallback: crypto receiver bought, sender sold.
+ */
+const p2pViewerSide = (row: Record<string, any>, currentUserId?: string | null): "buy" | "sell" | null => {
+  if (!currentUserId) return null;
+  let meta: any = null;
+  try {
+    meta = typeof row.metadata === "string" ? JSON.parse(row.metadata) : row.metadata;
+  } catch {
+    meta = null;
+  }
+  const orderType = String(meta?.type ?? "").trim().toUpperCase();
+  const advertiserId = String(meta?.advertiser_id ?? row.advertiserId ?? "");
+  const matcherId = String(meta?.matcher_id ?? row.matcherId ?? "");
+  if ((orderType === "BUY" || orderType === "SELL") && advertiserId && matcherId) {
+    if (currentUserId === advertiserId) return orderType.toLowerCase() as "buy" | "sell";
+    if (currentUserId === matcherId) return orderType === "BUY" ? "sell" : "buy";
+  }
+  const toUserId = String(row.toUserId ?? row.to_user_id ?? "");
+  const fromUserId = String(row.fromUserId ?? row.from_user_id ?? "");
+  if (toUserId && currentUserId === toUserId) return "buy";
+  if (fromUserId && currentUserId === fromUserId) return "sell";
+  return null;
+};
+
+const rowTypeDisplay = (
+  row: Record<string, any>,
+  t: (key: string, values?: any) => string,
+  currentUserId?: string | null
+): string => {
   const label = rowTypeLabel(row);
   if (!label) return "—";
   const key = label.toLowerCase();
   const labelKey = TYPE_LABEL_KEYS[key];
   const base = labelKey ? t(labelKey) : label;
-  const meta = String(row.metadata ?? "").trim().toLowerCase();
-  if (key === "p2p" && (meta === "buy" || meta === "sell")) {
-    return t("p2pSide", {
-      type: base,
-      side: meta === "buy" ? t("buy") : t("sell"),
-    });
+  if (key.includes("p2p")) {
+    const side = p2pViewerSide(row, currentUserId);
+    if (side) {
+      return t("p2pSide", {
+        type: base,
+        side: side === "buy" ? t("buy") : t("sell"),
+      });
+    }
   }
   return base;
 };
@@ -152,6 +189,7 @@ const rowRouteLabel = (row: Record<string, any>, t: (key: string, values?: any) 
 
 const HistoryTable = ({ tab }: { tab: WalletFlowTab }) => {
   const t = useTranslations("Assets");
+  const currentUserId = useUserStore((s) => s.user?.id);
   const [selectedTransaction, setSelectedTransaction] = useState<any | null>(null);
   const [tokenFilter, setTokenFilter] = useState<string | null>(null);
   const [methodFilter, setMethodFilter] = useState<"all" | "onchain" | "internal">("all");
@@ -280,7 +318,7 @@ const HistoryTable = ({ tab }: { tab: WalletFlowTab }) => {
                 <TableTd className="text-white/50">
                   {fmtDateTime(row.createdAt ?? row.completedAt)}
                 </TableTd>
-                <TableTd>{rowTypeDisplay(row, t)}</TableTd>
+                <TableTd>{rowTypeDisplay(row, t, currentUserId)}</TableTd>
                 <TableTd className="!text-white !font-bold">
                   {rowCoinLabel(row)}
                 </TableTd>
