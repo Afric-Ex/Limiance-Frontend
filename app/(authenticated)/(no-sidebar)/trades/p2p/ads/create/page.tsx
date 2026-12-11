@@ -5,7 +5,7 @@ import Link from "next/link";
 import { P2PLayout } from "@/src/components/p2p/p2p-layout";
 import { PaymentMethodManager } from "@/src/components/p2p/payment-method-manager";
 import { PaymentMethodBadge } from "@/src/components/p2p/payment-method-badge";
-import { Button, Select, NumberInput, Textarea, Checkbox, Tooltip, MultiSelect } from "@mantine/core";
+import { Button, Select, NumberInput, Textarea, Checkbox, Tooltip } from "@mantine/core";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { useCreateAd, useAdvertiserInfo, usePaymentMethods } from "@/src/hooks/p2p/use-p2p";
@@ -18,7 +18,6 @@ import { fiatKeys, fiatService } from "@/src/services/fiat";
 import { IoMdInformationCircleOutline } from "react-icons/io";
 import { IoChevronBack } from "react-icons/io5";
 import { MdPersonOff } from "react-icons/md";
-import { getBanksForFiat } from "@/src/lib/banks";
 import { PageSuspense } from "@/src/components/shared/page-suspense";
 import { P2PCreateAdSkeleton } from "@/src/components/skeletons/p2p";
 import clsx from "clsx";
@@ -86,8 +85,6 @@ const descriptionClass = "!text-micro !text-white/40 !mt-1";
 const dropdownClass = "!bg-[#181a20] !border !border-white/[0.1] !shadow-2xl !rounded-lg";
 const optionClass =
   "hover:!bg-white/5 data-[combobox-selected]:!bg-primary/20 data-[combobox-selected]:!text-primary !rounded-md !mx-1 !my-0.5 !text-xs !transition-colors";
-const pillBuy = "!bg-buy/15 !border !border-buy/30 !text-buy !font-semibold !rounded-md !text-xs";
-
 function CreateAdPageInner() {
   const router = useRouter();
 
@@ -110,18 +107,12 @@ function CreateAdPageInner() {
   const [paymentWindow, setPaymentWindow] = useState("15");
   const [remarks, setRemarks] = useState("");
 
-  // SELL and BUY ad modes select from different value domains (saved payment
-  // method IDs vs. bank names). Keeping them separate stops stale selections
-  // from one mode blocking the other mode's 3-method cap.
-  const [selectedSellMethodIds, setSelectedSellMethodIds] = useState<string[]>([]);
-  const [selectedBuyMethods, setSelectedBuyMethods] = useState<string[]>([]);
-  const selectedMethodIds = adMode === "SELL" ? selectedSellMethodIds : selectedBuyMethods;
-  const setSelectedMethodIds = adMode === "SELL" ? setSelectedSellMethodIds : setSelectedBuyMethods;
+  const [selectedMethodIds, setSelectedMethodIds] = useState<string[]>([]);
 
   const [isMethodManagerOpen, setIsMethodManagerOpen] = useState(false);
   const [agreed, setAgreed] = useState(false);
 
-  // Resolve selected method names for SELL chips (matches edit-ad flow)
+  // Resolve selected saved payment-method IDs to names for display.
   const { data: pmData } = usePaymentMethods();
   const pmBody = (pmData as any)?.data;
   const paymentMethodsList: any[] = Array.isArray(pmBody?.data)
@@ -625,44 +616,26 @@ function CreateAdPageInner() {
             num={4}
             title="Payment Methods"
             right={
-              adMode === "SELL" ? (
-                <Button
-                  variant="subtle"
-                  className="!border !border-white/[0.08] !text-white/70 hover:!text-white hover:!bg-white/[0.06] !rounded-lg !h-8 !px-3 !text-xs !font-medium"
-                  size="xs"
-                  onClick={() => setIsMethodManagerOpen(true)}
-                >
-                  Manage Accounts
-                </Button>
-              ) : undefined
+              <Button
+                variant="subtle"
+                className="!border !border-white/[0.08] !text-white/70 hover:!text-white hover:!bg-white/[0.06] !rounded-lg !h-8 !px-3 !text-xs !font-medium"
+                size="xs"
+                onClick={() => setIsMethodManagerOpen(true)}
+              >
+                Manage Payment Methods
+              </Button>
             }
           >
             <div className="flex flex-col gap-3">
               <p className="text-xs text-white/40 leading-relaxed">
                 {adMode === "SELL"
                   ? "Select the bank accounts where buyers will deposit fiat payment (maximum 3 accounts)."
-                  : "Select the payment methods you accept from sellers (maximum 3 methods)."}
+                  : "Select the payment methods you will use to pay sellers (maximum 3 methods)."}
               </p>
 
-              {adMode === "BUY" ? (
-                <MultiSelect
-                  data={getBanksForFiat(fiat)}
-                  value={selectedMethodIds}
-                  onChange={(val) => {
-                    if (val.length <= 3) setSelectedMethodIds(val);
-                  }}
-                  searchable
-                  placeholder="Select up to 3 payment methods"
-                  classNames={{
-                    input: "!bg-white/[0.03] !border !border-white/[0.08] hover:!border-white/[0.18] focus:!border-primary/60 !text-white !text-xs !transition-all !duration-150 !rounded-lg !min-h-[44px]",
-                    dropdown: dropdownClass,
-                    option: optionClass,
-                    pill: pillBuy,
-                  }}
-                />
-              ) : selectedMethodIds.length === 0 ? (
+              {selectedMethodIds.length === 0 ? (
                 <div className="text-xs text-[#F6465D] bg-[#F6465D]/10 px-3 py-2.5 rounded-lg border border-[#F6465D]/20">
-                  You must select at least one payment method to receive funds.
+                  Select at least one saved payment method for this advertisement.
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-2">
