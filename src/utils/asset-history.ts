@@ -32,6 +32,53 @@ export function rowTypeLabel(row: Record<string, any>): string {
   return String(raw).replace(/[_-]+/g, " ").trim();
 }
 
+/** Resolve a P2P transaction's Buy/Sell side from the current viewer's role. */
+export function p2pViewerSide(
+  row: Record<string, any>,
+  currentUserId?: string | null
+): "buy" | "sell" | null {
+  if (!currentUserId) return null;
+
+  let metadata: any = null;
+  try {
+    metadata =
+      typeof row.metadata === "string" ? JSON.parse(row.metadata) : row.metadata;
+  } catch {
+    metadata = null;
+  }
+
+  const orderType = String(metadata?.type ?? "").trim().toUpperCase();
+  const advertiserId = String(
+    metadata?.advertiser_id ??
+      metadata?.advertiserId ??
+      row.advertiserId ??
+      row.advertiser_id ??
+      ""
+  );
+  const matcherId = String(
+    metadata?.matcher_id ??
+      metadata?.matcherId ??
+      row.matcherId ??
+      row.matcher_id ??
+      ""
+  );
+
+  if (orderType === "BUY" || orderType === "SELL") {
+    if (advertiserId && currentUserId === advertiserId) {
+      return orderType.toLowerCase() as "buy" | "sell";
+    }
+    if (matcherId && currentUserId === matcherId) {
+      return orderType === "BUY" ? "sell" : "buy";
+    }
+  }
+
+  const toUserId = String(row.toUserId ?? row.to_user_id ?? "");
+  const fromUserId = String(row.fromUserId ?? row.from_user_id ?? "");
+  if (toUserId && currentUserId === toUserId) return "buy";
+  if (fromUserId && currentUserId === fromUserId) return "sell";
+  return null;
+}
+
 /**
  * On-chain vs internal for a row already classified as a withdrawal. Internal
  * legs are explicitly named by the backend across its API (`internal_transfer`,
