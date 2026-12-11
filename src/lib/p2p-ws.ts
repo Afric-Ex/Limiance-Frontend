@@ -518,8 +518,9 @@ export function createP2POrderWs(
   data: CreateOrder,
   paymentMethodIds?: string[]
 ): Promise<any> {
+  const isSellAd = String(data.type).toUpperCase() === "SELL";
   const payload: Record<string, unknown> = {
-    type: String(data.type).toUpperCase() === "SELL" ? "SELL" : "BUY",
+    type: isSellAd ? "SELL" : "BUY",
     asset: data.asset.toUpperCase(),
     fiat: (data.fiat || "USD").toUpperCase(),
     price: Number(data.fixedPrice),
@@ -528,13 +529,14 @@ export function createP2POrderWs(
     min_quantity: Number(data.minQuantity),
     max_quantity: Number(data.maxQuantity),
     payment_duration: String(data.paymentDuration || "15"),
-    // IDs, not display names — the backend validates against the caller's
-    // saved payment methods by ID.
-    payment_methods:
-      paymentMethodIds && paymentMethodIds.length > 0
-        ? paymentMethodIds
-        : data.paymentMethod,
   };
+  const paymentMethods =
+    paymentMethodIds && paymentMethodIds.length > 0
+      ? paymentMethodIds
+      : data.paymentMethod;
+  if (isSellAd && paymentMethods?.length) {
+    payload.payment_methods = paymentMethods;
+  }
   if (data.selectedCountry) payload.selected_country = data.selectedCountry;
   if (data.remark) payload.remark = data.remark;
   if (data.assetLogo) payload.asset_logo = data.assetLogo;

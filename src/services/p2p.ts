@@ -299,9 +299,12 @@ export const p2p = {
         const payload = await createP2POrderWs(data, paymentMethodIds);
         return { data: payload } as unknown as ApiResponse<CreateOrderResponseDatum>;
       },
-      () =>
-        api.post("trading/p2p/create_order", {
-          ...data,
+      () => {
+        const { paymentMethod, ...orderData } = data;
+        const isSellAd = data.type === "Sell";
+        return api.post("trading/p2p/create_order", {
+          ...orderData,
+          ...(isSellAd && paymentMethod ? { paymentMethod } : {}),
           active: true,
           // Prefer the logo the caller resolved from `listed_tokens`; the local
           // map only covers the handful of majors and returns "" for the rest.
@@ -313,7 +316,8 @@ export const p2p = {
           completedOrders: data?.completedOrders ? +data.completedOrders : null,
           daysSinceAccountCreation: data?.daysSinceAccountCreation ? +data.daysSinceAccountCreation : null,
           fixedPrice: data.fixedPrice ? +data.fixedPrice : null,
-        })
+        });
+      }
     );
   },
 
