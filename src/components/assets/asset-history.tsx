@@ -33,7 +33,11 @@ import {
 } from "@/src/components/orders/orders-shared";
 import { isZeroAddress, truncateCryptoAddress } from "@/src/utils/truncate-address";
 import { formatTransactionAsset } from "@/src/utils/transaction";
-import { rowTypeLabel, withdrawalMethodKind } from "@/src/utils/asset-history";
+import {
+  p2pViewerSide,
+  rowTypeLabel,
+  withdrawalMethodKind,
+} from "@/src/utils/asset-history";
 import { useUserStore } from "@/src/stores/user-store";
 import { useTranslations } from "next-intl";
 
@@ -105,35 +109,6 @@ const rowSymbolLabel = (row: Record<string, any>): string =>
       row.chain ?? row.network
     )
   );
-
-/**
- * Viewer-relative P2P side. The backend stores ONE shared p2p_trade row
- * (seller → buyer) whose metadata carries the ADVERTISER's order type;
- * showing that type verbatim labels both parties "BUY"/"SELL". Derive the
- * viewer's side instead: advertiser sees the order type, matcher sees the
- * opposite; fallback: crypto receiver bought, sender sold.
- */
-const p2pViewerSide = (row: Record<string, any>, currentUserId?: string | null): "buy" | "sell" | null => {
-  if (!currentUserId) return null;
-  let meta: any = null;
-  try {
-    meta = typeof row.metadata === "string" ? JSON.parse(row.metadata) : row.metadata;
-  } catch {
-    meta = null;
-  }
-  const orderType = String(meta?.type ?? "").trim().toUpperCase();
-  const advertiserId = String(meta?.advertiser_id ?? row.advertiserId ?? "");
-  const matcherId = String(meta?.matcher_id ?? row.matcherId ?? "");
-  if ((orderType === "BUY" || orderType === "SELL") && advertiserId && matcherId) {
-    if (currentUserId === advertiserId) return orderType.toLowerCase() as "buy" | "sell";
-    if (currentUserId === matcherId) return orderType === "BUY" ? "sell" : "buy";
-  }
-  const toUserId = String(row.toUserId ?? row.to_user_id ?? "");
-  const fromUserId = String(row.fromUserId ?? row.from_user_id ?? "");
-  if (toUserId && currentUserId === toUserId) return "buy";
-  if (fromUserId && currentUserId === fromUserId) return "sell";
-  return null;
-};
 
 const rowTypeDisplay = (
   row: Record<string, any>,

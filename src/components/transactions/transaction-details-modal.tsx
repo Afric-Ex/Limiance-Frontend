@@ -19,6 +19,8 @@ import {
   truncateCryptoAddress,
 } from "@/src/utils/truncate-address";
 import { formatTransactionAmount } from "@/src/utils/transaction";
+import { p2pViewerSide } from "@/src/utils/asset-history";
+import { useUserStore } from "@/src/stores/user-store";
 
 /** Raw transaction record as returned by the history endpoints. */
 export type TransactionRecord = Record<string, any>;
@@ -297,6 +299,7 @@ export const TransactionDetailsModal = ({
   onClose,
 }: TransactionDetailsModalProps) => {
   const t = useTranslations("Transactions");
+  const currentUserId = useUserStore((state) => state.user?.id);
   const tx = transaction ?? {};
   const metadata = parseMetadata(tx.metadata);
 
@@ -308,7 +311,13 @@ export const TransactionDetailsModal = ({
     return entry ? metaValue(entry[1]) : "";
   };
 
-  const type = firstText(tx.type, tx.transactionType, tx.operation);
+  const type = firstText(
+    tx.type,
+    tx.transactionType,
+    tx.transaction_type,
+    tx.operation,
+    tx.method
+  );
   const status = firstText(tx.status, tx.state);
   const typeKey = TYPE_LABEL_KEYS[type.toLowerCase()];
   const typeLabel = typeKey ? t(typeKey) : type ? humanize(type) : "";
@@ -350,20 +359,29 @@ export const TransactionDetailsModal = ({
   const metaRole = readMeta("role");
   const metaType = readMeta("type");
   const metaNote = readMeta("note");
-  const side = normalizeSide(metaRole || metaType || metaNote);
   const description = readMeta("description");
 
   const normalizedType = type.toLowerCase();
-  const isIncoming =
-    side === "Buy" ||
-    normalizedType.includes("deposit") ||
-    normalizedType.includes("buy") ||
-    normalizedType.includes("received");
-  const isOutgoing =
-    side === "Sell" ||
-    normalizedType.includes("withdraw") ||
-    normalizedType.includes("sell") ||
-    normalizedType.includes("send");
+  const p2pSide = normalizedType.includes("p2p")
+    ? p2pViewerSide(tx, currentUserId)
+    : null;
+  const side = p2pSide
+    ? p2pSide === "buy"
+      ? "Buy"
+      : "Sell"
+    : normalizeSide(metaRole || metaType || metaNote);
+  const isIncoming = p2pSide
+    ? p2pSide === "buy"
+    : side === "Buy" ||
+      normalizedType.includes("deposit") ||
+      normalizedType.includes("buy") ||
+      normalizedType.includes("received");
+  const isOutgoing = p2pSide
+    ? p2pSide === "sell"
+    : side === "Sell" ||
+      normalizedType.includes("withdraw") ||
+      normalizedType.includes("sell") ||
+      normalizedType.includes("send");
   const direction: "in" | "out" | "neutral" = isOutgoing
     ? "out"
     : isIncoming
