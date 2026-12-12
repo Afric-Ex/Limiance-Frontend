@@ -144,7 +144,10 @@ export function normalizePortfolioCoins(coins: any[]): PortfolioCoin[] {
 }
 
 /** Derive per-account USD totals + server 24h P&L from per-coin portfolio data */
-export function deriveAccountBalances(coins: any[]): Record<string, AccountBalance> {
+export function deriveAccountBalances(
+  coins: any[],
+  rates?: { ngnPerUsd?: number; btcPriceUsd?: number }
+): Record<string, AccountBalance> {
   const totals: Record<string, number> = { spot: 0, funding: 0, futures: 0, margin: 0 };
   const pnl: Record<string, number> = { spot: 0, funding: 0, futures: 0, margin: 0 };
   const pnlPctWeighted: Record<string, number> = { spot: 0, funding: 0, futures: 0, margin: 0 };
@@ -197,12 +200,22 @@ export function deriveAccountBalances(coins: any[]): Record<string, AccountBalan
   });
 
   const btcCoin = coins.find((c) => c.symbol === "BTC");
-  const btcPrice = parseFloat(btcCoin?.currencyPrice || btcCoin?.price || "1") || 1;
+  const coinBtcPrice = parseFloat(btcCoin?.currencyPrice || btcCoin?.price || "0");
+  const btcPrice =
+    Number.isFinite(coinBtcPrice) && coinBtcPrice > 0
+      ? coinBtcPrice
+      : rates?.btcPriceUsd && Number.isFinite(rates.btcPriceUsd) && rates.btcPriceUsd > 0
+        ? rates.btcPriceUsd
+        : 0;
+  const ngnPerUsd =
+    rates?.ngnPerUsd && Number.isFinite(rates.ngnPerUsd) && rates.ngnPerUsd > 0
+      ? rates.ngnPerUsd
+      : 0;
 
   const makeBalance = (usd: number, key: string): AccountBalance => ({
     inUsd: usd.toFixed(8),
-    inBtc: (usd / btcPrice).toFixed(8),
-    inNgn: (usd * 1600).toFixed(2),
+    inBtc: btcPrice > 0 ? (usd / btcPrice).toFixed(8) : "0",
+    inNgn: ngnPerUsd > 0 ? (usd * ngnPerUsd).toFixed(2) : "0",
     pnl: hasServerPnl[key] ? pnl[key].toFixed(8) : "0",
     pnlPercentage:
       hasServerPnl[key] && pnl[key] !== 0 ? (pnlPctWeighted[key] / pnl[key]).toFixed(8) : "0",

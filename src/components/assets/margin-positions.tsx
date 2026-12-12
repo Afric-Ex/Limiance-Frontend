@@ -9,6 +9,7 @@ import { tradingService } from "@/src/services/trading";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { successNotification } from "@/src/lib/notification-handler";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
+import { isDustPositionSize } from "@/src/components/trades/positions-table";
 import { InlineLoading } from "../shared/inline-loading";
 import clsx from "clsx";
 import { useRouter } from "next/navigation";
@@ -52,12 +53,24 @@ export const MarginPositions = () => {
         quantity: Number(pos.quantity || 0),
       });
     },
-    onSuccess: () => {
-      successNotification(tc("positionClosed"));
+    onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
       queryClient.invalidateQueries({ queryKey: ["portfolio"] });
       queryClient.invalidateQueries({ queryKey: ["margin-balance"] });
       queryClient.invalidateQueries({ queryKey: ["balance"] });
+      if (res?.flipped) {
+        errorMessageHandler(
+          new Error("Close order created an opposing margin position — please review your open positions.")
+        );
+        return;
+      }
+      if (res?.closed === false) {
+        errorMessageHandler(
+          new Error("Close order submitted, but the margin position is still open.")
+        );
+        return;
+      }
+      successNotification(tc("positionClosed"));
     },
     onError: (e) => errorMessageHandler(e),
     onSettled: () => setClosingKey(null),
@@ -90,8 +103,14 @@ export const MarginPositions = () => {
     });
   };
 
-  // Normalize positions data - handle both array and object with data property
-  const positions = Array.isArray(rawPositions) ? rawPositions : Array.isArray((rawPositions as any)?.data) ? (rawPositions as any).data : [];
+  // Normalize positions data - handle both array and object with data property, and filter dust
+  const rawList = Array.isArray(rawPositions) ? rawPositions : Array.isArray((rawPositions as any)?.data) ? (rawPositions as any).data : [];
+  const positions = rawList.filter((pos: any) =>
+    !isDustPositionSize(
+      Math.abs(Number(pos?.quantity ?? pos?.size ?? 0)),
+      Number(pos?.markPrice ?? pos?.mark_price ?? pos?.price ?? 0)
+    )
+  );
 
   if (isLoading) return <InlineLoading />;
 
@@ -186,7 +205,7 @@ export const MarginPositions = () => {
                     </TableTd>
                     <TableTd>
                       <span className="inline-flex items-center gap-1 bg-primary/10 text-primary text-xs font-bold px-2 py-1 rounded">
-                        {pos.leverage || "1"}x
+                        {Number(pos.leverage) > 0 ? pos.leverage : 1}x
                       </span>
                     </TableTd>
                     <TableTd>

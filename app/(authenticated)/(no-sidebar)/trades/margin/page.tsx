@@ -69,8 +69,26 @@ function MarginTrades() {
   // need separate state — sharing it would open both dropdowns at once.
   const [pairMenuOpen, setPairMenuOpen] = useState(false);
   const [pairMenuDesktopOpen, setPairMenuDesktopOpen] = useState(false);
-  const [tradeMode, setTradeMode] = useState<TradeMode>("cross");
-  const [leverage, setLeverage] = useState(3);
+  const MARGIN_PREFS_KEY = "limiance.margin.prefs.v1";
+  const [tradeMode, setTradeMode] = useState<TradeMode>(() => {
+    if (typeof window === "undefined") return "cross";
+    try {
+      const saved = JSON.parse(localStorage.getItem(MARGIN_PREFS_KEY) || "{}");
+      return saved.mode === "isolated" ? "isolated" : "cross";
+    } catch {
+      return "cross";
+    }
+  });
+  const [leverage, setLeverage] = useState<number>(() => {
+    if (typeof window === "undefined") return 3;
+    try {
+      const saved = JSON.parse(localStorage.getItem(MARGIN_PREFS_KEY) || "{}");
+      const lev = Number(saved.leverage);
+      return Number.isFinite(lev) && lev >= 1 ? lev : 3;
+    } catch {
+      return 3;
+    }
+  });
   const [clickedPrice, setClickedPrice] = useState<number | null>(null);
   const [chartLastPrice, setChartLastPrice] = useState<number | null>(null);
   
@@ -130,6 +148,7 @@ function MarginTrades() {
         pair: hideOtherPairs ? selectedPair : undefined,
         market: "margin",
       }),
+    refetchInterval: 5000,
     retry: false,
     throwOnError: false,
   });
@@ -165,47 +184,53 @@ function MarginTrades() {
 
   const { mutate: handleSetLeverage } = useMutation({
     mutationFn: (newLeverage: number) => tradingService.setMarginLeverage(newLeverage),
-    onSuccess: (data, newLeverage) => {
+    onSuccess: (_data, newLeverage) => {
       setLeverage(newLeverage);
+      try {
+        localStorage.setItem(MARGIN_PREFS_KEY, JSON.stringify({ mode: tradeMode, leverage: newLeverage }));
+      } catch { /* ignore storage failure */ }
       successNotification(`Margin leverage set to ${newLeverage}x`);
     },
     onError: (e) => errorMessageHandler(e),
   });
 
-  const { mutate: handleSetMarginMode } = useMutation({
+  const MARGIN_MODE_TOAST_ID = "margin-mode-switch";
+  useEffect(() => () => dismissNotification(MARGIN_MODE_TOAST_ID), []);
+
+  const { mutate: handleSetMarginMode, isPending: switchingMarginMode } = useMutation({
     mutationFn: (mode: TradeMode) => tradingService.setMarginMode(mode),
-    onSuccess: (data, mode) => {
+    onSuccess: (_data, mode) => {
       setTradeMode(mode);
-      successNotification(`Margin mode set to ${mode === 'cross' ? 'Cross' : 'Isolated'}`);
+      const cap = mode === "cross" ? 10 : 125;
+      const nextLev = leverage > cap ? cap : leverage;
+      try {
+        localStorage.setItem(MARGIN_PREFS_KEY, JSON.stringify({ mode, leverage: nextLev }));
+      } catch { /* ignore storage failure */ }
+      successNotification(`Margin mode set to ${mode === "cross" ? "Cross" : "Isolated"}`);
+      if (leverage > cap) {
+        setLeverage(cap);
+        handleSetLeverage(cap);
+      }
     },
     onError: (e) => errorMessageHandler(e),
+    onSettled: () => dismissNotification(MARGIN_MODE_TOAST_ID),
   });
 
   // Desktop mode tabs retain their existing leverage caps.
   const handleTradeModeChange = (v: string | null) => {
     const m = (v ?? "cross") as TradeMode;
+    if (m === tradeMode || switchingMarginMode) return;
     const label = m === "cross" ? "Cross" : "Isolated";
-    const toastId = loadingNotification(`Switching to ${label}…`);
-    handleSetMarginMode(m, {
-      onSuccess: () => dismissNotification(toastId),
-      onError: () => dismissNotification(toastId),
-    });
-    if (m === "cross" && leverage > 10) handleSetLeverage(10);
+    loadingNotification(`Switching to ${label}…`, MARGIN_MODE_TOAST_ID);
+    handleSetMarginMode(m);
   };
 
   const handleMobileTradeModeChange = (v: string) => {
     const m = v as TradeMode;
+    if (m === tradeMode || switchingMarginMode) return;
     const label = m === "cross" ? "Cross" : "Isolated";
-    const toastId = loadingNotification(`Switching to ${label}…`);
-    handleSetMarginMode(m, {
-      onSuccess: () => dismissNotification(toastId),
-      onError: () => dismissNotification(toastId),
-    });
-    const maxLeverage = m === "cross" ? 50 : 10;
-    if (leverage > maxLeverage) {
-      setLeverage(maxLeverage);
-      handleSetLeverage(maxLeverage);
-    }
+    loadingNotification(`Switching to ${label}…`, MARGIN_MODE_TOAST_ID);
+    handleSetMarginMode(m);
   };
 
   const maxMobileLeverage = tradeMode === "cross" ? 50 : 10;
@@ -594,6 +619,7 @@ function MarginTrades() {
                 marketPrice={effectiveMarketPrice}
                 clickedPrice={clickedPrice}
                 marketPrecision={feed.precision}
+                orderBook={orderBook}
               />
             </TabsPanel>
             <TabsPanel value="isolated">
@@ -610,6 +636,7 @@ function MarginTrades() {
                 marketPrice={effectiveMarketPrice}
                 clickedPrice={clickedPrice}
                 marketPrecision={feed.precision}
+                orderBook={orderBook}
               />
             </TabsPanel>
           </Tabs>
@@ -725,10 +752,10 @@ function MarginTrades() {
                   </TabsList>
                   <div className="px-3 py-2">{mobileTradeModeSwitcher}</div>
                   <TabsPanel value="buy">
-                    <PlaceSpot key={`${selectedPair}-quick-buy`} onFill={setPlacedFill} onTpslChange={setTpslPreview} pair={selectedPair} mode={tradeMode} leverage={leverage} onLeverageChange={setLeverage} onLeverageChangeEnd={(val) => handleSetLeverage(val)} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} compactSide="buy" />
+                    <PlaceSpot key={`${selectedPair}-quick-buy`} onFill={setPlacedFill} onTpslChange={setTpslPreview} pair={selectedPair} mode={tradeMode} leverage={leverage} onLeverageChange={setLeverage} onLeverageChangeEnd={(val) => handleSetLeverage(val)} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} orderBook={orderBook} compactSide="buy" />
                   </TabsPanel>
                   <TabsPanel value="sell">
-                    <PlaceSpot key={`${selectedPair}-quick-sell`} onFill={setPlacedFill} onTpslChange={setTpslPreview} pair={selectedPair} mode={tradeMode} leverage={leverage} onLeverageChange={setLeverage} onLeverageChangeEnd={(val) => handleSetLeverage(val)} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} compactSide="sell" />
+                    <PlaceSpot key={`${selectedPair}-quick-sell`} onFill={setPlacedFill} onTpslChange={setTpslPreview} pair={selectedPair} mode={tradeMode} leverage={leverage} onLeverageChange={setLeverage} onLeverageChangeEnd={(val) => handleSetLeverage(val)} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} orderBook={orderBook} compactSide="sell" />
                   </TabsPanel>
                 </Tabs>
               </div>
@@ -793,10 +820,10 @@ function MarginTrades() {
             </TabsList>
             <div className="py-3">{mobileTradeModeSwitcher}</div>
             <TabsPanel value="buy">
-              <PlaceSpot key={`${selectedPair}-sheet-buy`} onFill={setPlacedFill} onTpslChange={setTpslPreview} pair={selectedPair} mode={tradeMode} leverage={leverage} onLeverageChange={setLeverage} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} compactSide="buy" />
+              <PlaceSpot key={`${selectedPair}-sheet-buy`} onFill={setPlacedFill} onTpslChange={setTpslPreview} pair={selectedPair} mode={tradeMode} leverage={leverage} onLeverageChange={setLeverage} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} orderBook={orderBook} compactSide="buy" />
             </TabsPanel>
             <TabsPanel value="sell">
-              <PlaceSpot key={`${selectedPair}-sheet-sell`} onFill={setPlacedFill} onTpslChange={setTpslPreview} pair={selectedPair} mode={tradeMode} leverage={leverage} onLeverageChange={setLeverage} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} compactSide="sell" />
+              <PlaceSpot key={`${selectedPair}-sheet-sell`} onFill={setPlacedFill} onTpslChange={setTpslPreview} pair={selectedPair} mode={tradeMode} leverage={leverage} onLeverageChange={setLeverage} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} orderBook={orderBook} compactSide="sell" />
             </TabsPanel>
           </Tabs>
         </div>

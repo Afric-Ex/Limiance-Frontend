@@ -41,7 +41,7 @@ const marketItems = [
     key: "convert",
     titleKey: "convert",
     descKey: "convertDesc",
-    link: "/trades/spot",
+    link: "/convert",
     icon: LuRepeat2,
     showPairs: false,
   },

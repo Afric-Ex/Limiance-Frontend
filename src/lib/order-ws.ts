@@ -274,8 +274,13 @@ export function placeSpotOrderWs(input: {
   if (input.type === "limit") payload.price = price;
   if (input.type === "market" && Number(input.price) > 0) payload.price = Number(input.price);
   if (input.type === "stop") {
+    const trigger = Number(input.stopPrice ?? price);
+    if (!Number.isFinite(trigger) || trigger <= 0) {
+      throw new Error("Trigger price must be greater than zero");
+    }
     payload.price = price;
-    payload.stopPrice = Number(input.stopPrice ?? price);
+    payload.triggerPrice = trigger;
+    payload.stopPrice = trigger;
   }
   if (Number(input.takeProfit) > 0) payload.takeProfit = Number(input.takeProfit);
   if (Number(input.stopLoss) > 0) payload.stopLoss = Number(input.stopLoss);
@@ -391,8 +396,11 @@ export function placeMarginOrderWs(data: {
   if (kind === "limit") payload.price = price;
   if (kind === "market" && Number(data.price) > 0) payload.price = Number(data.price);
   if (kind === "stop") {
+    const trigger = Number(data.stopPrice);
     payload.price = price;
-    payload.stopPrice = Number(data.stopPrice);
+    payload.triggerPrice = trigger;
+    payload.trigger_price = trigger;
+    payload.stopPrice = trigger;
   }
   if (Number(data.takeProfit) > 0) payload.takeProfit = Number(data.takeProfit);
   if (Number(data.stopLoss) > 0) payload.stopLoss = Number(data.stopLoss);

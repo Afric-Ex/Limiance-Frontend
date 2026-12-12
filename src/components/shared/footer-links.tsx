@@ -127,7 +127,7 @@ const footerLinks = [
         },
         {
           name: "Convert",
-          link: "",
+          link: "/convert",
         },
         {
           name: "NFT",

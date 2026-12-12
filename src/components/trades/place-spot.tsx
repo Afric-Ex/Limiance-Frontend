@@ -23,7 +23,8 @@ import { icons } from "../assets/icons";
 import Image from "next/image";
 import { useState, useEffect } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { tradingService } from "@/src/services/trading";
+import { tradingKeys, tradingService } from "@/src/services/trading";
+import { readList } from "@/src/lib/api-response";
 import { placeSpotOrderWs, placeMarginOrderWs, placeMarginOcoOrderWs } from "@/src/lib/order-ws";
 import { usePortfolioWs } from "@/src/hooks/use-portfolio-ws";
 import { FeeRiskBanner } from "./fee-risk-banner";
@@ -53,6 +54,11 @@ interface Props {
   sideToggle?: boolean;
   onLeverageChangeEnd?: (val: number) => void;
   onTpslChange?: (preview: TpslPreview) => void;
+  orderBook?: {
+    buyOrders: readonly { price: number; quantity: number }[];
+    sellOrders: readonly { price: number; quantity: number }[];
+    isConnected?: boolean;
+  };
   onFill?: (fill: {
     side: "buy" | "sell";
     price: number;
@@ -192,7 +198,7 @@ function FieldRow({
   );
 }
 
-export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLeverageChange, marketPrice, clickedPrice, marketPrecision, compactSide, sideToggle = false, onLeverageChangeEnd, onTpslChange, onFill }: Props) => {
+export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLeverageChange, marketPrice, clickedPrice, marketPrecision, compactSide, sideToggle = false, onLeverageChangeEnd, onTpslChange, orderBook, onFill }: Props) => {
   const t = useTranslations("Trading");
   const rules = marketPrecision ?? DEFAULT_MARKET_PRECISION;
   const [activeTab, setActiveTab] = useState("market");
@@ -418,10 +424,62 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     };
   };
 
+  const assertOrderResponseOk = (res: any, fallback: string) => {
+    const body = res?.data && typeof res.data === "object" ? res.data : res;
+    if (res?.success === false || res?.status === false || body?.success === false || body?.status === false) {
+      const msg = body?.message ?? body?.error ?? body?.reason ?? res?.message ?? res?.error ?? fallback;
+      throw new Error(String(msg));
+    }
+  };
+
+  const extractAckFill = (res: any) => {
+    const body = res?.data && typeof res.data === "object" ? res.data : res;
+    const filledQty = Number(
+      body?.filledQuantity ??
+        body?.filled_quantity ??
+        body?.cumExecQty ??
+        body?.executedQty ??
+        body?.fill_qty ??
+        0
+    );
+    // An order acknowledgement may report FILLED without returning execution
+    // quantity. Status alone is not enough evidence to draw a fill on the chart.
+    const isFilled = Number.isFinite(filledQty) && filledQty > 0;
+    return { isFilled, filledQty };
+  };
+
+  const hasReturnedOrderId = (res: any) => {
+    const body = res?.data && typeof res.data === "object" ? res.data : res;
+    return Boolean(
+      body?.id ??
+        body?.orderId ??
+        body?.order_id ??
+        body?.ocoId ??
+        body?.oco_id ??
+        body?.conditionalId ??
+        res?.id ??
+        res?.orderId ??
+        res?.ocoId
+    );
+  };
+
   const validateOrder = (payload: ReturnType<typeof buildPayload>) => {
     if (!Number.isFinite(Number(payload.quantity)) || Number(payload.quantity) <= 0) {
       errorMessageHandler(new Error(t("quantityMustBeGreaterThanZero")));
       return false;
+    }
+    if (activeTab === "market" && orderBook) {
+      const relevantSide = payload.side === "buy" ? orderBook.sellOrders : orderBook.buyOrders;
+      if (relevantSide.length === 0) {
+        errorMessageHandler(
+          new Error(
+            payload.side === "buy"
+              ? "Insufficient market depth: no ask liquidity on the order book. Use a Limit order or wait for the book to populate."
+              : "Insufficient market depth: no bid liquidity on the order book. Use a Limit order or wait for the book to populate."
+          )
+        );
+        return false;
+      }
     }
     if (
       activeTab !== "market" &&
@@ -507,18 +565,33 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
 
   const placeOrder = async (side: "buy" | "sell") => {
     const payload = buildPayload(side);
-    if (!validateOrder(payload)) return;
+    if (!validateOrder(payload)) {
+      throw new Error("Validation failed");
+    }
 
     // Spot orders go over the trading WebSocket (place_spot_order frame),
     // or REST for Spot OCO (dedicated endpoint).
     if (mode === "spot") {
       if (activeTab === "oco") {
-        return tradingService.placeSpotOCOOrder({
+        const res = await tradingService.placeSpotOCOOrder({
           pair: `${base}/${quote}`.toUpperCase(),
           quantity: String(payload.quantity),
           takeProfit: String(side === "buy" ? buyOcoPrice : sellOcoPrice),
           stopLoss: String(side === "buy" ? buyOcoStop : sellOcoStop),
         });
+        assertOrderResponseOk(res, "Spot OCO placement failed");
+        if (!hasReturnedOrderId(res)) {
+          const check = await tradingService.fetchSpotOCOs({ page: 1, limit: 10 }).catch(() => null);
+          const list = readList<Record<string, any>>(check);
+          const pairNorm = `${base}${quote}`.toUpperCase();
+          const matched = list.some(
+            (o) => String(o?.pair ?? o?.symbol ?? "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase() === pairNorm
+          );
+          if (!matched) {
+            throw new Error("Spot OCO was not recorded by the server");
+          }
+        }
+        return res;
       }
       return placeSpotOrderWs({
         symbol: `${base}/${quote}`.toUpperCase(),
@@ -542,16 +615,22 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
       });
     }
     if (activeTab === "stop") {
-      return placeMarginOrderWs({
-        ...payload,
+      const res = await tradingService.placeMarginStopOrder({
+        side,
+        base,
+        quote,
         type: payload.type as "buy_stop" | "sell_stop",
-        price: Number(payload.price),
         stopPrice: Number(payload.stopPrice),
-        ...buildTpslPayload(side),
+        quantity: Number(payload.quantity),
+        orderType: "stop_limit",
+        limitPrice: Number(payload.price),
+        leverage: payload.leverage,
       });
+      assertOrderResponseOk(res, "Margin stop-limit order was rejected");
+      return res;
     }
     if (activeTab === "oco") {
-      return placeMarginOcoOrderWs({
+      const res = await placeMarginOcoOrderWs({
         symbol: `${base}/${quote}`.toUpperCase(),
         order_side: side.toUpperCase(),
         tp_trigger_price: String(side === "buy" ? buyOcoPrice : sellOcoPrice),
@@ -560,6 +639,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         sl_limit_price: String(side === "buy" ? buyOcoLimit : sellOcoLimit),
         quantity: String(payload.quantity),
       });
+      assertOrderResponseOk(res, "Margin OCO placement failed");
+      return res;
     }
     return placeMarginOrderWs({
       ...payload,
@@ -571,11 +652,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   };
 
   const refreshTradingBalances = () => {
-    // Open orders are seeded from the placement ack and reconciled by the
-    // `order_filled` stream, so no refetch is needed here.
+    queryClient.invalidateQueries({ queryKey: ["open-orders"] });
     queryClient.invalidateQueries({ queryKey: ["order-history"] });
     queryClient.invalidateQueries({ queryKey: ["spot-ocos"] });
-    queryClient.invalidateQueries({ queryKey: ["margin-conditional-orders"] });
+    queryClient.invalidateQueries({ queryKey: tradingKeys.marginConditional });
     queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
     refreshActivePortfolioTopics();
   };
@@ -583,7 +663,9 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   const { mutate: placeBuy, isPending: buyLoading } = useMutation({
     mutationFn: () => placeOrder("buy"),
     onSuccess: (res: any) => {
-      if (onFill) {
+      assertOrderResponseOk(res, "Buy order was rejected");
+      const { isFilled, filledQty } = extractAckFill(res);
+      if (onFill && isFilled) {
         const p = buildPayload("buy");
         const resPrice = Number(
           res?.data?.price ??
@@ -602,7 +684,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         onFill({
           side: "buy",
           price: effectivePrice,
-          quantity: +p.quantity,
+          quantity: filledQty,
           takeProfit: tpslVisible ? parseNum(buyTp) || undefined : undefined,
           stopLoss: tpslVisible ? parseNum(buySl) || undefined : undefined,
         });
@@ -625,7 +707,9 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   const { mutate: placeSell, isPending: sellLoading } = useMutation({
     mutationFn: () => placeOrder("sell"),
     onSuccess: (res: any) => {
-      if (onFill) {
+      assertOrderResponseOk(res, "Sell order was rejected");
+      const { isFilled, filledQty } = extractAckFill(res);
+      if (onFill && isFilled) {
         const p = buildPayload("sell");
         const resPrice = Number(
           res?.data?.price ??
@@ -644,7 +728,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         onFill({
           side: "sell",
           price: effectivePrice,
-          quantity: +p.quantity,
+          quantity: filledQty,
           takeProfit: tpslVisible ? parseNum(sellTp) || undefined : undefined,
           stopLoss: tpslVisible ? parseNum(sellSl) || undefined : undefined,
         });
@@ -1134,8 +1218,27 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               quote,
               stopPrice: trigger,
               quantity: amount,
+              orderType: tpslExecType === "limit" ? "stop_limit" : "stop_market",
               ...(tpslExecType === "limit" ? { limitPrice } : {}),
             });
+      assertOrderResponseOk(res, "Conditional order was rejected");
+      if (mode !== "spot" && !hasReturnedOrderId(res)) {
+        const [condRes, openRes] = await Promise.all([
+          tradingService.fetchMarginConditionalOrders().catch(() => null),
+          tradingService.fetchMarginOpenOrders({ pair: symbol }).catch(() => null),
+        ]);
+        const condRows = readList<Record<string, any>>(condRes);
+        const openRows = readList<Record<string, any>>(openRes);
+        const targetNorm = symbol.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+        const matches = [...condRows, ...openRows].some((row) => {
+          const rowSym = String(row?.symbol ?? row?.pair ?? "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+          const rowTrigger = Number(row?.trigger_price ?? row?.triggerPrice ?? row?.stopPrice ?? 0);
+          return rowSym === targetNorm && Math.abs(rowTrigger - trigger) <= Math.max(1e-6, trigger * 1e-4);
+        });
+        if (!matches) {
+          throw new Error("Conditional order was not recorded by the server");
+        }
+      }
       successNotification(t("success"));
       applyOrderPlaced(queryClient, res, {
         market: mode === "spot" ? "spot" : "margin",

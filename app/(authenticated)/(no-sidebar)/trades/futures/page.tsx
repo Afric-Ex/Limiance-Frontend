@@ -44,7 +44,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import { modals } from '@mantine/modals';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -137,12 +137,37 @@ function FloatingFuturesInput({
   );
 }
 
-type OrderType = 'limit' | 'market' | 'stop';
+type OrderType = 'limit' | 'market' | 'stop' | 'conditional';
 type TradeSide = 'buy' | 'sell';
 type MarginMode = 'cross' | 'isolated';
+type TimeInForce = 'GTC' | 'IOC' | 'FOK';
+
+const FUTURES_PREFS_KEY = 'limiance.futures.prefs.v1';
+const FUTURES_MODE_TOAST_ID = 'futures-margin-mode-switch';
+
+function readFuturesPrefs(): { marginMode?: MarginMode; leverage?: number } {
+  if (typeof window === 'undefined') return {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(FUTURES_PREFS_KEY) || '{}');
+    return {
+      marginMode: parsed.marginMode === 'isolated' ? 'isolated' : parsed.marginMode === 'cross' ? 'cross' : undefined,
+      leverage: Number.isFinite(Number(parsed.leverage)) && Number(parsed.leverage) >= 1 ? Number(parsed.leverage) : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
+function writeFuturesPrefs(marginMode: MarginMode, leverage: number) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(FUTURES_PREFS_KEY, JSON.stringify({ marginMode, leverage }));
+  } catch { /* ignore storage errors */ }
+}
 
 function FuturesTradesInner() {
   const t = useTranslations("Trading");
+  const queryClient = useQueryClient();
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
   // Futures is deep-linkable like spot/margin: /trades/futures?pair=BTC_USDT
@@ -160,8 +185,13 @@ function FuturesTradesInner() {
   const [sliderValue, setSliderValue] = useState(0);
   const [buyingSide, setBuyingSide] = useState<TradeSide | null>(null);
   const [orderType, setOrderType] = useState<OrderType>('limit');
-  const [marginMode, setMarginMode] = useState<MarginMode>('cross');
-  const [leverage, setLeverage] = useState(15);
+  const [conditionalKind, setConditionalKind] = useState<'stop' | 'take_profit'>('stop');
+  const [conditionalExecType, setConditionalExecType] = useState<'market' | 'limit'>('market');
+  const [timeInForce, setTimeInForce] = useState<TimeInForce>('GTC');
+  const [postOnly, setPostOnly] = useState(false);
+  const [marginMode, setMarginMode] = useState<MarginMode>(() => readFuturesPrefs().marginMode ?? 'cross');
+  const [leverage, setLeverage] = useState<number>(() => readFuturesPrefs().leverage ?? 10);
+  const prefsHydratedFromServerRef = useRef(false);
   const [tpslEnabled, setTpslEnabled] = useState(false);
   const [takeProfit, setTakeProfit] = useState<number | string>('');
   const [stopLoss, setStopLoss] = useState<number | string>('');
@@ -228,6 +258,7 @@ function FuturesTradesInner() {
         pair: selectedPair,
         market: "futures",
       }),
+    refetchInterval: 5000,
     retry: false,
     throwOnError: false,
   });
@@ -263,22 +294,35 @@ function FuturesTradesInner() {
   const mobileDisplayedPrice = futuresPriceView === "mark" ? markPrice : lastTradedPrice;
   const mobileAlternatePrice = futuresPriceView === "mark" ? lastTradedPrice : markPrice;
 
-  const { mutate: handleSetFuturesMode } = useMutation({
-    mutationFn: (mode: MarginMode) => tradingService.setFuturesMode(mode),
-    onSuccess: (_, mode) => {
-      setMarginMode(mode);
-      successNotification(`Margin mode set to ${mode === 'cross' ? 'Cross' : 'Isolated'}`);
-    },
-    onError: (err: any) => {
-      errorMessageHandler(err);
-      // Revert UI on error if needed (optional)
-    },
+  useEffect(() => () => dismissNotification(FUTURES_MODE_TOAST_ID), []);
+
+  const { data: serverMarginMode } = useQuery({
+    queryKey: tradingKeys.futuresMarginMode,
+    queryFn: () => tradingService.fetchFuturesMarginMode(),
+    retry: false,
+    throwOnError: false,
   });
+
+  useEffect(() => {
+    if (prefsHydratedFromServerRef.current || !serverMarginMode) return;
+    const saved = readFuturesPrefs();
+    const raw = (serverMarginMode as any)?.data ?? serverMarginMode;
+    const modeCandidate = String(raw?.mode ?? raw?.marginMode ?? raw?.margin_mode ?? '').toLowerCase();
+    const levCandidate = Number(raw?.leverage ?? raw?.maxLeverage ?? raw?.max_leverage);
+    const nextMode: MarginMode | undefined =
+      saved.marginMode ?? (modeCandidate === 'isolated' ? 'isolated' : modeCandidate === 'cross' ? 'cross' : undefined);
+    const nextLev =
+      saved.leverage ?? (Number.isFinite(levCandidate) && levCandidate >= 1 ? levCandidate : undefined);
+    if (nextMode) setMarginMode(nextMode);
+    if (nextLev) setLeverage(nextLev);
+    prefsHydratedFromServerRef.current = true;
+  }, [serverMarginMode]);
 
   const { mutate: handleSetFuturesLeverage } = useMutation({
     mutationFn: (lev: number) => tradingService.setFuturesLeverage(lev),
     onSuccess: (_, lev) => {
       setLeverage(lev);
+      writeFuturesPrefs(marginMode, lev);
       successNotification(`Leverage set to ${lev}x`);
     },
     onError: (err: any) => {
@@ -286,18 +330,33 @@ function FuturesTradesInner() {
     },
   });
 
-  // Cross 50x max, Isolated 10x max. Switching to Cross clamps leverage down to its cap.
+  const { mutate: handleSetFuturesMode, isPending: switchingFuturesMode } = useMutation({
+    mutationFn: (mode: MarginMode) => tradingService.setFuturesMode(mode),
+    onSuccess: (_, mode) => {
+      setMarginMode(mode);
+      const cap = mode === 'cross' ? 50 : 10;
+      const nextLev = leverage > cap ? cap : leverage;
+      writeFuturesPrefs(mode, nextLev);
+      successNotification(`Margin mode set to ${mode === 'cross' ? 'Cross' : 'Isolated'}`);
+      if (leverage > cap) {
+        setLeverage(cap);
+        handleSetFuturesLeverage(cap);
+      }
+    },
+    onError: (err: any) => {
+      errorMessageHandler(err);
+    },
+    onSettled: () => dismissNotification(FUTURES_MODE_TOAST_ID),
+  });
+
+  // Cross 50x max, Isolated 10x max. Switching to Isolated clamps leverage down to its cap.
   const maxLeverage = marginMode === 'cross' ? 50 : 10;
   const handleFuturesModeChange = (v: string | null) => {
     const m = (v ?? 'cross') as MarginMode;
+    if (m === marginMode || switchingFuturesMode) return;
     const label = m === 'cross' ? 'Cross' : 'Isolated';
-    const toastId = loadingNotification(`Switching to ${label}…`);
-    handleSetFuturesMode(m, {
-      onSuccess: () => dismissNotification(toastId),
-      onError: () => dismissNotification(toastId),
-    });
-    const cap = m === 'cross' ? 50 : 10;
-    if (leverage > cap) handleSetFuturesLeverage(cap);
+    loadingNotification(`Switching to ${label}…`, FUTURES_MODE_TOAST_ID);
+    handleSetFuturesMode(m);
   };
 
   // Leverage chip + popover, shared by the desktop form header and the mobile switcher.
@@ -394,7 +453,7 @@ function FuturesTradesInner() {
   const confirmationKey: TradeConfirmationKey =
     orderType === 'market'
       ? 'marketOrder'
-      : orderType === 'stop'
+      : orderType === 'stop' || orderType === 'conditional'
         ? 'stopOrder'
         : 'limitOrder';
 
@@ -565,9 +624,12 @@ function FuturesTradesInner() {
   }, [feed.price, prevPrice]);
 
   const [baseAsset, quoteAsset = "USDT"] = selectedPair.split('/');
-  // For stop-limit: futuresPrice is the TRIGGER price, stopLimitPrice is the LIMIT price
+  // For stop-limit / conditional: futuresPrice is the TRIGGER price, stopLimitPrice is the LIMIT price
   const workingPrice = Number(futuresPrice) || feed.price || 0;
-  const effectiveLimitPrice = orderType === 'stop' ? (Number(stopLimitPrice) || workingPrice) : workingPrice;
+  const effectiveLimitPrice =
+    orderType === 'stop' || (orderType === 'conditional' && conditionalExecType === 'limit')
+      ? (Number(stopLimitPrice) || workingPrice)
+      : workingPrice;
   const quantity = Number(futuresAmount) || 0;
   const orderValue = effectiveLimitPrice * quantity;
   const cost = leverage > 0 ? orderValue / leverage : 0;
@@ -704,18 +766,19 @@ function FuturesTradesInner() {
     validateOrderPrecision({
       rules: feed.precision,
       price:
-        orderType === 'market'
+        orderType === 'market' || (orderType === 'conditional' && conditionalExecType === 'market')
           ? null
-          : orderType === 'stop'
+          : orderType === 'stop' || orderType === 'conditional'
             ? stopLimitPrice || futuresPrice
             : futuresPrice,
-      stopPrice: orderType === 'stop' ? futuresPrice : null,
+      stopPrice: orderType === 'stop' || orderType === 'conditional' ? futuresPrice : null,
       quantity: futuresAmount,
       takeProfit: tpslEnabled ? takeProfit : null,
       stopLoss: tpslEnabled ? stopLoss : null,
-      skipPriceCheck: orderType === 'market',
+      skipPriceCheck:
+        orderType === 'market' || (orderType === 'conditional' && conditionalExecType === 'market'),
       effectiveMarketPrice: effectiveMarketPrice ?? feed.price,
-      priceLabel: orderType === 'stop' ? 'Limit price' : 'Price',
+      priceLabel: orderType === 'stop' || orderType === 'conditional' ? 'Limit price' : 'Price',
     });
 
   const validateTpsl = (side: TradeSide) => {
@@ -741,7 +804,9 @@ function FuturesTradesInner() {
         throw new Error('Enter a valid quantity.');
       }
       if (orderType !== 'market' && !workingPrice) {
-        throw new Error(orderType === 'stop' ? 'Enter a trigger price.' : 'Enter a valid price.');
+        throw new Error(
+          orderType === 'stop' || orderType === 'conditional' ? 'Enter a trigger price.' : 'Enter a valid price.'
+        );
       }
       if (cost > availableQuote && availableQuote > 0) {
         throw new Error('Insufficient futures balance for this margin requirement.');
@@ -751,6 +816,34 @@ function FuturesTradesInner() {
       const precisionErr = validateFuturesPrecision();
       if (precisionErr) {
         throw new Error(precisionErr);
+      }
+
+      if (orderType === 'conditional') {
+        const condType =
+          conditionalKind === 'take_profit'
+            ? conditionalExecType === 'limit'
+              ? ('take_profit_limit' as const)
+              : ('take_profit_market' as const)
+            : conditionalExecType === 'limit'
+              ? ('stop_limit' as const)
+              : ('stop_market' as const);
+        const res = await tradingService.placeFuturesOrder({
+          pair: selectedPair,
+          side,
+          type: condType,
+          quantity,
+          leverage,
+          triggerPrice: workingPrice,
+          ...(conditionalExecType === 'limit' ? { price: effectiveLimitPrice } : {}),
+          marginMode,
+          ...(tpslEnabled && Number(takeProfit) > 0 ? { takeProfit: Number(takeProfit) } : {}),
+          ...(tpslEnabled && Number(stopLoss) > 0 ? { stopLoss: Number(stopLoss) } : {}),
+        });
+        const body = res?.data && typeof res.data === 'object' ? res.data : res;
+        if (res?.success === false || res?.status === false || body?.success === false || body?.status === false) {
+          throw new Error(String(body?.message ?? body?.error ?? res?.message ?? res?.error ?? 'Futures conditional order was rejected.'));
+        }
+        return res;
       }
 
       const payload = {
@@ -766,7 +859,7 @@ function FuturesTradesInner() {
               : ('limit' as const),
         quantity,
         leverage,
-        ...(orderType === 'limit' ? { price: workingPrice } : {}),
+        ...(orderType === 'limit' ? { price: workingPrice, timeInForce, ...(postOnly ? { postOnly: true } : {}) } : {}),
         // Stop-limit: stopPrice = trigger, price = limit execution price
         ...(orderType === 'stop' ? { stopPrice: workingPrice, price: effectiveLimitPrice } : {}),
         marginMode,
@@ -776,17 +869,30 @@ function FuturesTradesInner() {
 
       return placeFuturesOrderWs(payload);
     },
-    onSuccess: (_, side) => {
-      setPlacedFill({
-        side,
-        price: workingPrice,
-        quantity,
-        takeProfit: Number(takeProfit) > 0 ? Number(takeProfit) : undefined,
-        stopLoss: Number(stopLoss) > 0 ? Number(stopLoss) : undefined,
-      });
+    onSuccess: (res, side) => {
+      const body = res?.data && typeof res.data === 'object' ? res.data : res;
+      const filledQty = Number(
+        body?.filledQuantity ?? body?.filled_quantity ?? body?.cumExecQty ?? body?.executedQty ?? body?.fill_qty ?? 0
+      );
+      // Only draw a fill when the acknowledgement includes executed quantity.
+      // A terminal status without execution data must not be rendered as a fill.
+      const isFilled = Number.isFinite(filledQty) && filledQty > 0;
+      if (isFilled) {
+        const resPrice = Number(body?.avgPrice ?? body?.fillPrice ?? body?.executionPrice ?? body?.price);
+        setPlacedFill({
+          side,
+          price: Number.isFinite(resPrice) && resPrice > 0 ? resPrice : workingPrice,
+          quantity: filledQty,
+          takeProfit: Number(takeProfit) > 0 ? Number(takeProfit) : undefined,
+          stopLoss: Number(stopLoss) > 0 ? Number(stopLoss) : undefined,
+        });
+      }
       successNotification(`Futures ${side} order placed successfully`);
       refreshBalances();
       refetchOpenOrders();
+      queryClient.invalidateQueries({ queryKey: ['open-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['futures-open-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['order-history'] });
       setBuyingSide(null);
       setFuturesAmount('');
       setSliderValue(0);
@@ -889,17 +995,32 @@ function FuturesTradesInner() {
       { label: 'Side', value: side === 'buy' ? 'Buy / Long' : 'Sell / Short', tone: side },
       {
         label: 'Order type',
-        value: orderType === 'stop' ? 'Stop Limit' : orderType === 'market' ? 'Market' : 'Limit',
+        value:
+          orderType === 'conditional'
+            ? `${conditionalKind === 'take_profit' ? 'Take Profit' : 'Stop'} ${conditionalExecType === 'limit' ? 'Limit' : 'Market'}`
+            : orderType === 'stop'
+              ? 'Stop Limit'
+              : orderType === 'market'
+                ? 'Market'
+                : 'Limit',
       },
     ];
 
-    if (orderType === 'stop') {
-      rows.push(
-        { label: 'Trigger price', value: fmtPx(workingPrice) },
-        { label: 'Limit price', value: fmtPx(effectiveLimitPrice) }
-      );
+    if (orderType === 'stop' || orderType === 'conditional') {
+      rows.push({ label: 'Trigger price', value: fmtPx(workingPrice) });
+      rows.push({
+        label: 'Execution price',
+        value:
+          orderType === 'conditional' && conditionalExecType === 'market'
+            ? 'Market price'
+            : fmtPx(effectiveLimitPrice),
+      });
     } else {
       rows.push({ label: 'Price', value: orderType === 'market' ? 'Market price' : fmtPx(referencePrice) });
+    }
+    if (orderType === 'limit') {
+      rows.push({ label: 'Time in force', value: timeInForce });
+      if (postOnly) rows.push({ label: 'Post-Only', value: 'Yes' });
     }
 
     rows.push(
@@ -962,9 +1083,34 @@ function FuturesTradesInner() {
     setFuturesAmount(fmtFuturesQty(nextQuantity));
   };
 
-  const inputLabel = orderType === 'stop' ? 'Trigger' : 'Price';
+  const inputLabel = orderType === 'stop' || orderType === 'conditional' ? 'Trigger' : 'Price';
   const inputPlaceholder = feed.price ? toPriceInput(feed.price) : '0';
   const stopLimitPlaceholder = workingPrice > 0 ? toPriceInput(workingPrice) : inputPlaceholder;
+
+  const mobileOrderTypeSelector = (
+    <div className="grid grid-cols-4 gap-1 rounded-lg border border-white/[0.06] bg-white/[0.03] p-1">
+      {(
+        [
+          ['limit', 'Limit'],
+          ['market', 'Market'],
+          ['stop', 'Stop-limit'],
+          ['conditional', 'Conditional'],
+        ] as const
+      ).map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          onClick={() => setOrderType(value)}
+          className={clsx(
+            'rounded-md px-1.5 py-1.5 text-[11px] font-bold transition-colors truncate',
+            orderType === value ? 'bg-white/[0.12] text-white' : 'text-white/45 hover:text-white/80'
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
 
   const tradeFormPanel = (
     <div className="flex flex-col gap-4">
@@ -1051,6 +1197,50 @@ function FuturesTradesInner() {
       </div>
 
       <div className="flex flex-col gap-3">
+        {orderType === 'conditional' && (
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-0.5">
+              {(
+                [
+                  ['stop', 'Stop'],
+                  ['take_profit', 'Take Profit'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setConditionalKind(value)}
+                  className={clsx(
+                    'rounded-md py-1 text-[11px] font-semibold transition-colors',
+                    conditionalKind === value ? 'bg-primary/20 text-primary' : 'text-white/50 hover:text-white/80'
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-0.5">
+              {(
+                [
+                  ['market', 'Trigger Market'],
+                  ['limit', 'Trigger Limit'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setConditionalExecType(value)}
+                  className={clsx(
+                    'rounded-md py-1 text-[11px] font-semibold transition-colors',
+                    conditionalExecType === value ? 'bg-white/[0.12] text-white' : 'text-white/50 hover:text-white/80'
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {orderType !== 'market' && (
           <FloatingFuturesInput
             label={inputLabel}
@@ -1063,7 +1253,7 @@ function FuturesTradesInner() {
                 priceUserEditedRef.current = val !== '' && val !== feed.price;
                 // Price edits keep qty; the slider follows the current qty.
                 const limitPrice =
-                  orderType === 'stop'
+                  orderType === 'stop' || (orderType === 'conditional' && conditionalExecType === 'limit')
                     ? Number(stopLimitPrice) || Number(val) || feed.price || 0
                     : Number(val) || feed.price || 0;
                 const q = Number(futuresAmount) || 0;
@@ -1076,8 +1266,8 @@ function FuturesTradesInner() {
             }}
           />
         )}
-        {/* Stop-limit: second field for the limit execution price */}
-        {orderType === 'stop' && (
+        {/* Stop-limit / Conditional Limit: second field for the limit execution price */}
+        {(orderType === 'stop' || (orderType === 'conditional' && conditionalExecType === 'limit')) && (
           <FloatingFuturesInput
             label="Limit Price"
             value={stopLimitPrice}
@@ -1166,6 +1356,38 @@ function FuturesTradesInner() {
               decimalScale={feed.precision.pricePrecision}
               accent="error"
             />
+          </div>
+        )}
+
+        {orderType === 'limit' && (
+          <div className="flex items-center justify-between gap-2 text-xs text-white/60">
+            <label className="flex cursor-pointer items-center gap-1.5 hover:text-white transition-colors">
+              <input
+                type="checkbox"
+                checked={postOnly}
+                onChange={(e) => setPostOnly(e.target.checked)}
+                className="h-3.5 w-3.5 cursor-pointer rounded border border-white/20 bg-white/5 accent-primary"
+              />
+              Post-Only
+            </label>
+            <div className="flex items-center gap-1">
+              <span className="text-2xs text-white/40">TIF:</span>
+              {(['GTC', 'IOC', 'FOK'] as const).map((tif) => (
+                <button
+                  key={tif}
+                  type="button"
+                  onClick={() => setTimeInForce(tif)}
+                  className={clsx(
+                    'rounded px-1.5 py-0.5 text-2xs font-semibold transition-colors',
+                    timeInForce === tif
+                      ? 'border border-primary/40 bg-primary/20 text-primary'
+                      : 'text-white/40 hover:text-white/70'
+                  )}
+                >
+                  {tif}
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -1532,10 +1754,12 @@ function FuturesTradesInner() {
               <TabsTab value="limit">Limit</TabsTab>
               <TabsTab value="market">Market</TabsTab>
               <TabsTab value="stop">Stop-limit</TabsTab>
+              <TabsTab value="conditional">Conditional</TabsTab>
             </TabsList>
             <TabsPanel value="limit">{tradeFormPanel}</TabsPanel>
             <TabsPanel value="market">{tradeFormPanel}</TabsPanel>
             <TabsPanel value="stop">{tradeFormPanel}</TabsPanel>
+            <TabsPanel value="conditional">{tradeFormPanel}</TabsPanel>
           </Tabs>
         </div>
       </div>
@@ -1640,7 +1864,10 @@ function FuturesTradesInner() {
               <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto rounded-xl border border-white/[0.06] bg-[#181a20]">
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[#181a20]">
                   <div className="w-full px-3 py-4">
-                    <div className="mb-3">{mobileMarginModeSwitcher}</div>
+                    <div className="mb-3 flex flex-col gap-2">
+                      {mobileMarginModeSwitcher}
+                      {mobileOrderTypeSelector}
+                    </div>
                     {tradeFormPanel}
                   </div>
                 </div>
@@ -1692,7 +1919,10 @@ function FuturesTradesInner() {
 
       <MobileBottomSheet opened={quickOrderOpen} onClose={() => setQuickOrderOpen(false)} title="Quick Order">
         <div className="p-4 flex flex-col">
-          <div className="mb-3">{mobileMarginModeSwitcher}</div>
+          <div className="mb-3 flex flex-col gap-2">
+            {mobileMarginModeSwitcher}
+            {mobileOrderTypeSelector}
+          </div>
           {tradeFormPanel}
         </div>
       </MobileBottomSheet>

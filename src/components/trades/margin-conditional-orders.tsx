@@ -24,7 +24,13 @@ const rawType = (record: CondRecord) =>
 
 const kindOf = (record: CondRecord): Kind => {
   const type = rawType(record);
-  if (type.includes("oco")) return "oco";
+  if (
+    type.includes("oco") ||
+    Boolean(record?.ocoId ?? record?.oco_id ?? record?.orderListId ?? record?.order_list_id) ||
+    (pick(record, ["tp_trigger_price", "takeProfit"]) && pick(record, ["sl_trigger_price", "stopLoss"]))
+  ) {
+    return "oco";
+  }
   if (/tp|sl|take|stop|loss/.test(type)) return "tpsl";
   if (pick(record, ["tp_trigger_price", "sl_trigger_price", "takeProfit", "stopLoss"])) return "tpsl";
   return "conditional";

@@ -612,25 +612,45 @@ class PortfolioStore {
           return Array.isArray(list);
         }
         this.state.coins = items;
+        const totalBal = this.state.balances.total;
+        const totalUsd = Number(totalBal?.inUsd ?? 0);
+        const totalNgn = Number(totalBal?.inNgn ?? 0);
+        const totalBtc = Number(totalBal?.inBtc ?? 0);
+        const rates = {
+          ngnPerUsd: totalUsd > 0 && totalNgn > 0 ? totalNgn / totalUsd : undefined,
+          btcPriceUsd: totalUsd > 0 && totalBtc > 0 ? totalUsd / totalBtc : undefined,
+        };
         this.state.balances = {
           ...this.state.balances,
-          ...deriveAccountBalances(items),
+          ...deriveAccountBalances(items, rates),
         };
         break;
       }
       case "balance": {
         if (!raw || raw.inUsd === undefined) return false;
+        const total = {
+          inUsd: raw.inUsd ?? "0",
+          inBtc: raw.inBtc ?? "0",
+          inNgn: raw.inNgn ?? "0",
+          pnl: raw.pnl ?? "0",
+          pnlPercentage: raw.pnlPercentage ?? "0",
+          fundingBalance: raw.fundingBalance,
+          unifiedTradingBalance: raw.unifiedTradingBalance,
+        };
+        const totalUsd = Number(total.inUsd ?? 0);
+        const totalNgn = Number(total.inNgn ?? 0);
+        const totalBtc = Number(total.inBtc ?? 0);
+        const derived =
+          this.state.coins.length > 0
+            ? deriveAccountBalances(this.state.coins, {
+                ngnPerUsd: totalUsd > 0 && totalNgn > 0 ? totalNgn / totalUsd : undefined,
+                btcPriceUsd: totalUsd > 0 && totalBtc > 0 ? totalUsd / totalBtc : undefined,
+              })
+            : {};
         this.state.balances = {
           ...this.state.balances,
-          total: {
-            inUsd: raw.inUsd ?? "0",
-            inBtc: raw.inBtc ?? "0",
-            inNgn: raw.inNgn ?? "0",
-            pnl: raw.pnl ?? "0",
-            pnlPercentage: raw.pnlPercentage ?? "0",
-            fundingBalance: raw.fundingBalance,
-            unifiedTradingBalance: raw.unifiedTradingBalance,
-          },
+          ...derived,
+          total,
         };
         break;
       }

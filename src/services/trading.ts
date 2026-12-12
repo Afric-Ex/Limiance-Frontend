@@ -2,6 +2,7 @@ import { api } from "../lib/axios";
 import type { OrderHistoryStatus } from "../lib/order-ws";
 import { ApiResponse } from "../types/api";
 import { OrderBooksResponse } from "../types/trading";
+import { snapToStep } from "../utils/market-precision";
 
 export type OrderSide = "buy" | "sell";
 export type TradingMarket = "spot" | "margin" | "futures";
@@ -136,6 +137,8 @@ export interface SpotBatchOrderInput {
   type: "MARKET" | "LIMIT" | "STOP";
   price?: number;
   quantity: number;
+  takeProfit?: number;
+  stopLoss?: number;
 }
 
 /** Body accepted by `POST trading/spot/pre_check`. */
@@ -157,6 +160,8 @@ export interface FuturesBatchOrderInput {
   quantity: number;
   leverage?: number;
   marginMode?: "cross" | "isolated";
+  takeProfit?: number;
+  stopLoss?: number;
 }
 
 /** Body accepted by `POST trading/futures/pre_check`. */
@@ -178,6 +183,8 @@ export interface MarginBatchOrderInput {
   price?: number;
   quantity: number;
   leverage?: number;
+  takeProfit?: number;
+  stopLoss?: number;
 }
 
 /** Body accepted by `POST trading/margin/pre_check`. */
@@ -530,22 +537,50 @@ export const tradingService = {
     quote: string;
     side: string;
     quantity: number;
+    lotSize?: number;
+    quantityPrecision?: number;
   }) => {
     const isLong = /^(buy|long)$/i.test(String(data.side ?? ""));
     const closingSide: OrderSide = isLong ? "sell" : "buy";
+    const maxPrecision = Math.min(data.quantityPrecision ?? 6, 6);
+    const snappedText = snapToStep(data.quantity, data.lotSize ?? 0, maxPrecision, "floor");
+    const snappedQty = Number(snappedText);
+    if (!Number.isFinite(snappedQty) || snappedQty <= 0) {
+      throw new Error("Position size is too small to close at market (dust below 6-decimal precision).");
+    }
 
     const orderRes = await tradingService.placeMarginMarketOrder({
       side: closingSide,
       base: data.base,
       quote: data.quote,
       type: "market",
-      quantity: Number(data.quantity),
+      quantity: snappedQty,
     });
     if (orderRes?.status === false || orderRes?.success === false) {
       const errorMsg =
         orderRes?.error || orderRes?.message || orderRes?.data?.message || orderRes?.data?.error;
       throw new Error(errorMsg || "Failed to place margin close order");
     }
+
+    const verifyPositionState = async () => {
+      const pairKey = `${data.base}${data.quote}`.toUpperCase();
+      const positions = await tradingService.marginPositions().catch(() => []);
+      const matching = positions.filter((p: any) => {
+        const pPair = String(p?.pair ?? p?.symbol ?? `${p?.base ?? ""}${p?.quote ?? ""}`)
+          .replace(/[/\\\-_\s]/g, "")
+          .toUpperCase();
+        return pPair === pairKey && Math.abs(Number(p?.quantity ?? p?.size ?? 0)) > 1e-6;
+      });
+      const sameSideStillOpen = matching.some((p: any) =>
+        isLong ? /^(buy|long)$/i.test(String(p?.side ?? "")) : /^(sell|short)$/i.test(String(p?.side ?? ""))
+      );
+      const flipped =
+        !sameSideStillOpen &&
+        matching.some((p: any) =>
+          isLong ? /^(sell|short)$/i.test(String(p?.side ?? "")) : /^(buy|long)$/i.test(String(p?.side ?? ""))
+        );
+      return { closed: !sameSideStillOpen && !flipped, flipped };
+    };
 
     const settings = await tradingService.fetchMarginSettings();
     const autoRepay = Boolean(
@@ -555,7 +590,8 @@ export const tradingService = {
         settings?.data?.autoRepayEnabled
     );
     if (autoRepay) {
-      return { repayed: false, reason: "auto_repay" as const };
+      const state = await verifyPositionState();
+      return { repayed: false, reason: "auto_repay" as const, ...state };
     }
 
     const debtAsset = isLong ? data.quote : data.base;
@@ -585,14 +621,16 @@ export const tradingService = {
             repayRes?.error || repayRes?.message || repayRes?.data?.message || repayRes?.data?.error;
           throw new Error(errorMsg || "Repay failed");
         }
-        return { repayed: true };
+        const state = await verifyPositionState();
+        return { repayed: true, ...state };
       } catch (err) {
         if (attempt === 2) throw err;
         await new Promise((resolve) => setTimeout(resolve, 800));
       }
     }
 
-    return { repayed: false, reason: "no_debt" as const };
+    const state = await verifyPositionState();
+    return { repayed: false, reason: "no_debt" as const, ...state };
   },
 
   marginOrderHistory: async (params?: {
@@ -684,6 +722,8 @@ export const tradingService = {
           : {}),
         quantity: Number(order.quantity),
         ...(Number.isFinite(Number(order.leverage)) ? { leverage: Number(order.leverage) } : {}),
+        ...(Number(order.takeProfit) > 0 ? { takeProfit: Number(order.takeProfit) } : {}),
+        ...(Number(order.stopLoss) > 0 ? { stopLoss: Number(order.stopLoss) } : {}),
       })),
     });
     return response.data;
@@ -982,6 +1022,8 @@ export const tradingService = {
         quantity: Number(order.quantity),
         ...(Number.isFinite(Number(order.leverage)) ? { leverage: Number(order.leverage) } : {}),
         ...(order.marginMode ? { marginMode: order.marginMode } : {}),
+        ...(Number(order.takeProfit) > 0 ? { takeProfit: Number(order.takeProfit) } : {}),
+        ...(Number(order.stopLoss) > 0 ? { stopLoss: Number(order.stopLoss) } : {}),
       })),
     });
     return response.data;
@@ -1124,6 +1166,8 @@ export const tradingService = {
           ? { price: Number(order.price) }
           : {}),
         quantity: Number(order.quantity),
+        ...(Number(order.takeProfit) > 0 ? { takeProfit: Number(order.takeProfit) } : {}),
+        ...(Number(order.stopLoss) > 0 ? { stopLoss: Number(order.stopLoss) } : {}),
       })),
     });
     return response.data;

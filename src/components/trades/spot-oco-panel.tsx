@@ -227,6 +227,11 @@ export function SpotOcoPanel({ pair, mobile = false }: { pair?: string; mobile?:
               </div>
               <MdChevronRight size={16} className="text-white/30" />
             </div>
+            {oco.id && (
+              <span className="font-mono text-2xs text-white/35">
+                ID: {oco.id.length > 14 ? `${oco.id.slice(0, 6)}…${oco.id.slice(-4)}` : oco.id}
+              </span>
+            )}
             <div className="grid grid-cols-3 gap-2 text-2xs">
               <span className="flex flex-col">
                 <span className="text-white/35">{t("quantity")}</span>
@@ -258,6 +263,7 @@ export function SpotOcoPanel({ pair, mobile = false }: { pair?: string; mobile?:
             <th className="px-3 py-2 text-left font-medium text-white/40">{t("takeProfit")}</th>
             <th className="px-3 py-2 text-left font-medium text-white/40">{t("stopLoss")}</th>
             <th className="px-3 py-2 text-left font-medium text-white/40">{t("status")}</th>
+            <th className="px-3 py-2 text-left font-medium text-white/40">{t("orderId")}</th>
             <th className="px-3 py-2 text-left font-medium text-white/40">{t("orderTime")}</th>
             <th className="px-3 py-2 text-right font-medium text-white/40">{t("action")}</th>
           </tr>
@@ -284,6 +290,9 @@ export function SpotOcoPanel({ pair, mobile = false }: { pair?: string; mobile?:
               <td className="px-3 py-2.5 font-mono text-success-6">{fmt(oco.takeProfit)}</td>
               <td className="px-3 py-2.5 font-mono text-error-1">{fmt(oco.stopLoss)}</td>
               <td className="px-3 py-2.5 capitalize text-white/60">{oco.status || "—"}</td>
+              <td className="px-3 py-2.5 font-mono text-white/50">
+                {oco.id ? (oco.id.length > 14 ? `${oco.id.slice(0, 6)}…${oco.id.slice(-4)}` : oco.id) : "—"}
+              </td>
               <td className="px-3 py-2.5 font-mono text-white/50">{fmtDate(oco.createdAt)}</td>
               <td className="px-3 py-2.5 text-right">
                 <span className="inline-flex items-center gap-1 text-2xs font-semibold text-primary">

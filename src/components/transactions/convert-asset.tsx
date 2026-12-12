@@ -20,9 +20,10 @@ import { refreshFinancialData } from "@/src/lib/refresh-financial-data";
 
 interface ConvertAssetProps {
   defaultFromAsset?: string;
+  embedded?: boolean;
 }
 
-export const ConvertAsset = ({ defaultFromAsset }: ConvertAssetProps) => {
+export const ConvertAsset = ({ defaultFromAsset, embedded = false }: ConvertAssetProps) => {
   const t = useTranslations("Transactions");
   const queryClient = useQueryClient();
   const [fromCoin, setFromCoin] = useState<SelectedCoin>({
@@ -130,7 +131,12 @@ export const ConvertAsset = ({ defaultFromAsset }: ConvertAssetProps) => {
         amount,
         sourceWallet,
       }),
-    onSuccess: () => {
+    onSuccess: (res: any) => {
+      if (res?.success === false || res?.status === false || res?.data?.success === false) {
+        const msg = res?.error ?? res?.message ?? res?.data?.error ?? res?.data?.message ?? "Conversion failed";
+        errorMessageHandler(new Error(String(msg)));
+        return;
+      }
       // Refresh every mounted balance surface (source & destination wallets)
       // plus the convert/transaction history lists.
       refreshFinancialData(queryClient);
@@ -178,12 +184,14 @@ export const ConvertAsset = ({ defaultFromAsset }: ConvertAssetProps) => {
           <h4 className="text-xl font-bold text-white">{t("convertTitle")}</h4>
           <p className="text-sm text-white/40 mt-1">{t("convertSubtitle")}</p>
         </div>
-        <button
-          onClick={() => modals.closeAll()}
-          className="w-8 h-8 rounded-full flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.1] transition-all active:scale-95 text-white/60 hover:text-white"
-        >
-          <MdOutlineClose size={16} />
-        </button>
+        {!embedded && (
+          <button
+            onClick={() => modals.closeAll()}
+            className="w-8 h-8 rounded-full flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.1] transition-all active:scale-95 text-white/60 hover:text-white"
+          >
+            <MdOutlineClose size={16} />
+          </button>
+        )}
       </div>
 
       {/* From */}

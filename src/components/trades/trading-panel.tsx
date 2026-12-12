@@ -50,7 +50,7 @@ import {
   DATE_RANGES,
   type StatusFilter,
 } from "@/src/components/trades/order-history-table";
-import { useOrderHistory, ORDER_HISTORY_QUERY_KEY } from "@/src/hooks/use-order-history";
+import { useOrderHistory, ORDER_HISTORY_QUERY_KEY, type MarketHistoryPage } from "@/src/hooks/use-order-history";
 import {
   isPendingOrderId,
   mergeLiveOpenOrders,
@@ -261,6 +261,7 @@ export function TradingPanel({
         pair: openOrdersPair,
         market: selectedMarket,
       }),
+    refetchInterval: 5000,
     retry: false,
   });
 
@@ -283,6 +284,7 @@ export function TradingPanel({
       activeMainTab === "open_orders" &&
       (selectedMarket === "spot" || selectedMarket === "all") &&
       (activeOrderTypeTab === "oco" || activeOrderTypeTab === "conditional" || activeOrderTypeTab === "tpsl"),
+    refetchInterval: 5000,
     retry: false,
     throwOnError: false,
   });
@@ -306,6 +308,7 @@ export function TradingPanel({
       activeMainTab === "open_orders" &&
       (selectedMarket === "margin" || selectedMarket === "all") &&
       (activeOrderTypeTab === "conditional" || activeOrderTypeTab === "tpsl" || activeOrderTypeTab === "oco"),
+    refetchInterval: 5000,
     retry: false,
     throwOnError: false,
   });
@@ -325,7 +328,62 @@ export function TradingPanel({
     from: historyDateWindow.from,
     to: historyDateWindow.to,
   });
-  const allHistoryRows = useMemo(() => buildOrderHistoryRows(historyPages), [historyPages]);
+  const { data: historySpotOcos = [] } = useQuery({
+    queryKey: tradingKeys.spotOcos("history"),
+    queryFn: () => tradingService.fetchSpotOCOs({ page: 1, limit: 50 }),
+    select: (res: unknown) =>
+      readList<Record<string, any>>(res).map((o) => ({
+        ...o,
+        id: String(o.id ?? o.ocoId ?? o.oco_id ?? o.orderId ?? ""),
+        pair: o.pair ?? o.symbol ?? (o.base && o.quote ? `${o.base}/${o.quote}` : ""),
+        market_type: "spot",
+        orderType: "oco",
+        _source: "spot_oco",
+      })),
+    enabled:
+      activeMainTab === "order_history" &&
+      (historyMarketType === "spot" || historyMarketType === "all"),
+    retry: false,
+    throwOnError: false,
+  });
+  const { data: historyMarginConditionals = [] } = useQuery({
+    queryKey: [...tradingKeys.marginConditional, "history"],
+    queryFn: () => tradingService.fetchMarginConditionalOrders(),
+    select: (res: unknown) =>
+      readList<Record<string, any>>(res).map((c) => ({
+        ...c,
+        id: String(c.id ?? c.order_id ?? c.orderId ?? c.conditionalId ?? ""),
+        pair: c.symbol ?? c.pair ?? "",
+        side: c.order_side ?? c.orderSide ?? c.side ?? "",
+        price: c.limit_price ?? c.trigger_price ?? c.price ?? 0,
+        quantity: c.quantity ?? 0,
+        market_type: "margin",
+        orderType: c.order_type ?? c.orderType ?? c.type ?? "conditional",
+        _source: "margin_conditional",
+      })),
+    enabled:
+      activeMainTab === "order_history" &&
+      (historyMarketType === "margin" || historyMarketType === "all"),
+    retry: false,
+    throwOnError: false,
+  });
+  const allHistoryRows = useMemo(() => {
+    const baseRows = buildOrderHistoryRows(historyPages);
+    const extraPages: MarketHistoryPage[] = [];
+    if (historySpotOcos.length > 0) extraPages.push({ market: "spot", rows: historySpotOcos });
+    if (historyMarginConditionals.length > 0) extraPages.push({ market: "margin", rows: historyMarginConditionals });
+    if (extraPages.length === 0) return baseRows;
+    const extraRows = buildOrderHistoryRows(extraPages);
+    const seen = new Set(baseRows.map((r) => `${r.market}:${r.id}`).filter((k) => !k.endsWith(":")));
+    const merged = [...baseRows];
+    for (const row of extraRows) {
+      const k = `${row.market}:${row.id}`;
+      if (row.id && seen.has(k)) continue;
+      if (row.id) seen.add(k);
+      merged.push(row);
+    }
+    return merged.sort((a, b) => (b.timeMs ?? -Infinity) - (a.timeMs ?? -Infinity));
+  }, [historyPages, historySpotOcos, historyMarginConditionals]);
   const historyTotalPages = historyPages[0]?.totalPages ?? 1;
 
   // Trade History — query durable unified executions (`GET /trading/history`)
@@ -514,13 +572,29 @@ export function TradingPanel({
             quote: row.quote,
             side: row.isLong ? "buy" : "sell",
             quantity: row.size,
+            lotSize: precision?.lotSize,
+            quantityPrecision: precision?.quantityPrecision,
           })
         : closeFuturesPositionWs(row.id),
-    onSuccess: () => {
-      successNotification(t("positionClosed"));
+    onSuccess: (res: any, row) => {
       refreshPositions();
       refreshBalances();
       queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
+      if (row.market === "margin") {
+        if (res?.flipped) {
+          errorMessageHandler(
+            new Error("Close order created an opposing margin position — please review your open positions.")
+          );
+          return;
+        }
+        if (res?.closed === false) {
+          errorMessageHandler(
+            new Error("Close order submitted, but the margin position is still open.")
+          );
+          return;
+        }
+      }
+      successNotification(t("positionClosed"));
     },
     onError: (e) => errorMessageHandler(e),
     onSettled: (_data, _error, row) =>
@@ -1316,7 +1390,7 @@ function OpenOrdersTable({
               <MobileRow label={tp("amount")} value={`${formatOrderNumber(getFilledQuantity(order))} / ${formatOrderNumber(getOrderQuantity(order))}`} />
               <MobileRow
                 label={tp("total")}
-                value={`${getOrderTotal(order)?.toLocaleString(undefined, { maximumFractionDigits: 2 }) ?? "—"} (${tp("filled")} ${formatOrderNumber(getFilledValue(order) ?? 0)})`}
+                value={`${getOrderTotal(order)?.toLocaleString(undefined, { maximumFractionDigits: 2 }) ?? "—"} (${tp("filled")} ${getFilledValue(order) !== null ? formatOrderNumber(getFilledValue(order)) : "—"})`}
               />
               <MobileRow label={tp("fee")} value={getFee(order) ? `${formatOrderNumber(getFee(order))} ${order.feeCurrency ?? ""}`.trim() : "—"} />
               <MobileRow label={tp("status")} value={formatStatus(getOrderStatus(order))} />
@@ -1414,7 +1488,7 @@ function OpenOrdersTable({
               <td className="px-3 py-2.5 text-white/90 font-mono">
                 <div>{getOrderTotal(order)?.toLocaleString(undefined, { maximumFractionDigits: 2 }) ?? "—"}</div>
                 <div className="text-2xs text-white/40">
-                  {tp("filled")} {formatOrderNumber(getFilledValue(order) ?? 0)}
+                  {tp("filled")} {getFilledValue(order) !== null ? formatOrderNumber(getFilledValue(order)) : "—"}
                 </div>
               </td>
               <td className="px-3 py-2.5 text-white/70">
@@ -1498,6 +1572,11 @@ function TradeHistoryTable({
   // Apply filters
   const cutoff = Date.now() - (days ?? 7) * 864e5;
   const filtered = (trades ?? []).filter((t: any) => {
+    const status = String(t?.status ?? t?.orderStatus ?? "").toUpperCase();
+    const execQty = Number(first(t, ["filledQuantity", "filled_quantity", "executedQuantity", "cumExecQty", "fillQty", "fill_qty", "qty"]));
+    if (["CANCELLED", "CANCELED", "REJECTED", "EXPIRED", "OPEN", "NEW"].includes(status) && !(Number.isFinite(execQty) && execQty > 0)) {
+      return false;
+    }
     const timeStr = first(t, ["createdAt", "created_at", "executedAt", "timestamp", "time"]);
     const timeMs = parseDate(timeStr)?.getTime() ?? 0;
     if (timeMs && timeMs < cutoff) return false;
@@ -1517,6 +1596,32 @@ function TradeHistoryTable({
 
   if (!filtered.length) return <EmptyState message={tp("noTradeHistory")} />;
 
+  const readTradeExecution = (trade: any) => {
+    const hasExecId = Boolean(trade?.tradeId ?? trade?.trade_id ?? trade?.execId ?? trade?.fillId);
+    const rawFilledQty = Number(first(trade, ["filledQuantity", "filled_quantity", "executedQuantity", "cumExecQty", "fillQty", "fill_qty", "qty"]));
+    const filledQty =
+      Number.isFinite(rawFilledQty) && rawFilledQty > 0
+        ? rawFilledQty
+        : hasExecId
+          ? Number(first(trade, ["quantity", "amount", "size"]) ?? 0)
+          : 0;
+    const rawFilledPrice = Number(first(trade, ["filledPrice", "fill_price", "avgPrice", "avg_price", "executionPrice", "execPrice"]));
+    const filledPrice =
+      Number.isFinite(rawFilledPrice) && rawFilledPrice > 0
+        ? rawFilledPrice
+        : filledQty > 0 && (hasExecId || Number(trade?.price) > 0)
+          ? Number(trade?.price ?? 0)
+          : 0;
+    const rawFilledVal = Number(first(trade, ["filledValue", "filled_value", "cumExecValue", "executedValue", "total"]));
+    const filledValue =
+      Number.isFinite(rawFilledVal) && rawFilledVal > 0
+        ? rawFilledVal
+        : filledQty > 0 && filledPrice > 0
+          ? filledPrice * filledQty
+          : 0;
+    return { filledPrice, filledQty, filledValue };
+  };
+
   if (mobile) {
     return (
       <div className="flex flex-col divide-y divide-white/[0.04]">
@@ -1524,13 +1629,7 @@ function TradeHistoryTable({
           const pair = getPair(trade);
           const side = String(first(trade, ["side","orderSide","direction"]) ?? "").toUpperCase();
           const isBuy = side === "BUY";
-          const isFilledTrade = String(trade?.status ?? trade?.orderStatus ?? "").toUpperCase() === "FILLED";
-          const rawFilledPrice = Number(first(trade, ["filledPrice","fill_price","avgPrice","avg_price","price","executionPrice"]));
-          const filledPrice = rawFilledPrice > 0 ? rawFilledPrice : Number(trade?.price ?? 0);
-          const rawFilledQty = Number(first(trade, ["filledQuantity","filled_quantity","executedQuantity","qty","quantity","amount","size"]));
-          const filledQty = rawFilledQty > 0 ? rawFilledQty : (isFilledTrade ? Number(trade?.quantity ?? 0) : 0);
-          const rawFilledVal = Number(first(trade, ["filledValue","filled_value","total"]));
-          const filledValue = rawFilledVal > 0 ? rawFilledVal : (filledPrice * filledQty);
+          const { filledPrice, filledQty, filledValue } = readTradeExecution(trade);
           const fee = Number(first(trade, ["fee","commission","tradingFee","trading_fee"]));
           const feeAsset = String(first(trade, ["feeAsset","fee_asset","commissionAsset"]) ?? "");
           const txId = String(first(trade, ["id","tradeId","trade_id","transactionId","transaction_id","fillId"]) ?? "");
@@ -1589,15 +1688,9 @@ function TradeHistoryTable({
             const mkt = String(first(trade, ["market","market_type"]) ?? "Spot");
             const side = String(first(trade, ["side","orderSide","direction"]) ?? "").toUpperCase();
             const isBuy = side === "BUY" || side === "LONG";
-            const isFilledTrade = String(trade?.status ?? trade?.orderStatus ?? "").toUpperCase() === "FILLED";
             const orderType = String(first(trade, ["orderType","order_type","type"]) ?? "Limit");
             const filledType = String(first(trade, ["filledType","filled_type","execType","exec_type","tradeType"]) ?? "Normal");
-            const rawFilledPrice = Number(first(trade, ["filledPrice","fill_price","avgPrice","avg_price","price","executionPrice"]));
-            const filledPrice = rawFilledPrice > 0 ? rawFilledPrice : Number(trade?.price ?? 0);
-            const rawFilledQty = Number(first(trade, ["filledQuantity","filled_quantity","executedQuantity","qty","quantity","amount","size"]));
-            const filledQty = rawFilledQty > 0 ? rawFilledQty : (isFilledTrade ? Number(trade?.quantity ?? 0) : 0);
-            const rawFilledVal = Number(first(trade, ["filledValue","filled_value","total"]));
-            const filledValue = rawFilledVal > 0 ? rawFilledVal : (filledPrice * filledQty);
+            const { filledPrice, filledQty, filledValue } = readTradeExecution(trade);
             const fee = Number(first(trade, ["fee","commission","tradingFee","trading_fee"]));
             const feeAsset = String(first(trade, ["feeAsset","fee_asset","commissionAsset"]) ?? "");
             const txId = String(first(trade, ["id","tradeId","trade_id","transactionId","transaction_id","fillId"]) ?? "");
@@ -2001,6 +2094,13 @@ function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; ma
             const fee = row.cumExecFee ?? row.fee;
             const feeCurrency = String(row.feeCurrency || quote || "").trim();
             const status = row.orderStatus || row.status || row.execType || "—";
+            const closedNum = Number(closedQuantity ?? 0);
+            const exitValNum = Number(exitValue ?? 0);
+            const maxRefVal = Math.max(Math.abs(entryValue ?? 0), Math.abs(exitValNum));
+            const anomalousPnl =
+              pnl !== null &&
+              ((Number.isFinite(closedNum) && closedNum > 0 && closedNum <= 1e-6 && Math.abs(pnl) > 1) ||
+                (maxRefVal > 0 && Math.abs(pnl) > maxRefVal * 5));
             return (
               <tr
                 key={row.id ?? i}
@@ -2040,6 +2140,14 @@ function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; ma
                 <td className={clsx("whitespace-nowrap px-3 py-2 text-right font-mono font-bold", pnl === null ? "text-white/50" : isProfit ? "text-buy" : "text-sell")}>
                   {pnl === null ? "—" : `${isProfit ? "+" : ""}${formatPnlNumber(pnl)}`}
                   {pnl !== null && <span className="ml-1 text-white/40">{quote}</span>}
+                  {anomalousPnl && (
+                    <span
+                      title="Reported PnL is unusually large relative to closed size/notional"
+                      className="ml-1.5 rounded bg-amber-500/15 px-1 py-0.5 text-[10px] font-semibold text-amber-300"
+                    >
+                      Check
+                    </span>
+                  )}
                 </td>
                 <td className="whitespace-nowrap px-3 py-2 text-white/60">{status}</td>
               </tr>
@@ -2203,7 +2311,13 @@ function MarginTpSlQuickForm({
         ? tradingService.placeMarginTP(payload)
         : tradingService.placeMarginSL(payload);
     },
-    onSuccess: () => {
+    onSuccess: (res: any) => {
+      const body = res?.data && typeof res.data === "object" ? res.data : res;
+      if (res?.success === false || res?.status === false || body?.success === false || body?.status === false) {
+        const msg = body?.message ?? body?.error ?? res?.message ?? res?.error ?? "Conditional order was rejected";
+        errorMessageHandler(new Error(String(msg)));
+        return;
+      }
       successNotification(`Margin ${kind.toUpperCase()} conditional order placed`);
       onDone();
     },
