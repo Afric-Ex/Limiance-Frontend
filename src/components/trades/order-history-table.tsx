@@ -12,10 +12,9 @@ import type { HistoryMarket, MarketHistoryPage } from "@/src/hooks/use-order-his
 /* ─────────────────────────────────────────────────────────────────────────────
  * Order History tab.
  *
- * Reads what the existing order-history endpoints return. Fields those
- * endpoints don't send (average fill price, filled quantity, filled value) fall
- * back to the order's own numbers only when the order is FILLED, and otherwise
- * show "—" — never an invented figure.
+ * Reads what the order-history endpoints return. Fields those endpoints don't
+ * send (average fill price, filled quantity, filled value) show "—" — never
+ * fabricated from limit order price/quantity or status alone.
  * ──────────────────────────────────────────────────────────────────────────── */
 
 export type StatusFilter = "all" | "closed" | "FILLED" | "CANCELLED" | "REJECTED";
@@ -68,12 +67,17 @@ function toRow(raw: any, market: HistoryMarket, index: number): OrderHistoryRow 
   const pair = base ? `${base}/${quote}` : pairText || "—";
 
   const status = normalizeStatus(raw?.status);
-  const filled = status === "FILLED";
 
   const MARKET_SET = new Set(["spot", "futures", "margin"]);
   const rawTypeCandidate = text(firstDefined(raw?.orderType, raw?.order_type, raw?.type)).toLowerCase();
   const rawType = MARKET_SET.has(rawTypeCandidate) ? "" : rawTypeCandidate;
-  const type = rawType.replace(/^(buy|sell|long|short)_/, "") || (num(raw?.price) ? "limit" : "market");
+  const isOco =
+    rawType.includes("oco") ||
+    raw?._source === "spot_oco" ||
+    Boolean(raw?.ocoId ?? raw?.oco_id ?? raw?.orderListId ?? raw?.order_list_id);
+  const type = isOco
+    ? "oco"
+    : rawType.replace(/^(buy|sell|long|short)_/, "") || (num(raw?.price) ? "limit" : "market");
 
   const rowMarket = (raw?.market_type || raw?.marketType || raw?.market || market) as HistoryMarket;
 
@@ -81,29 +85,37 @@ function toRow(raw: any, market: HistoryMarket, index: number): OrderHistoryRow 
   const direction =
     side === "long" ? "long" : side === "short" ? "short" : side === "buy" ? "buy" : side === "sell" ? "sell" : text(raw?.side) || "—";
 
-  const price = num(firstDefined(raw?.price, raw?.orderPrice, raw?.order_price));
+  const price = num(firstDefined(raw?.price, raw?.orderPrice, raw?.order_price, raw?.limit_price, raw?.trigger_price, raw?.takeProfit));
   const quantity = num(firstDefined(raw?.quantity, raw?.amount, raw?.size, raw?.origQty));
-  const avgPrice =
-    num(firstDefined(raw?.avgPrice, raw?.avg_price, raw?.averagePrice, raw?.average_price, raw?.avgFillPrice, raw?.filledPrice)) ??
-    (filled ? price : null);
-  const filledQuantity =
-    num(firstDefined(raw?.filledQuantity, raw?.filled_quantity, raw?.executedQty, raw?.executedQuantity, raw?.filled)) ??
-    (filled ? quantity : null);
+  const rawAvgPrice = num(
+    firstDefined(raw?.avgPrice, raw?.avg_price, raw?.averagePrice, raw?.average_price, raw?.avgFillPrice, raw?.filledPrice)
+  );
+  const avgPrice = rawAvgPrice !== null && rawAvgPrice > 0 ? rawAvgPrice : null;
+  const rawFilledQuantity = num(
+    firstDefined(raw?.filledQuantity, raw?.filled_quantity, raw?.executedQty, raw?.executedQuantity, raw?.cumExecQty, raw?.filled)
+  );
+  const filledQuantity = rawFilledQuantity !== null && rawFilledQuantity > 0 ? rawFilledQuantity : null;
   const orderValue =
     num(firstDefined(raw?.total, raw?.orderValue, raw?.order_value, raw?.value)) ??
     (price && quantity ? price * quantity : null);
+  const rawFilledValue = num(
+    firstDefined(raw?.filledValue, raw?.filled_value, raw?.executedValue, raw?.cumExecValue, raw?.cummulativeQuoteQty)
+  );
   const filledValue =
-    num(firstDefined(raw?.filledValue, raw?.filled_value, raw?.executedValue, raw?.cummulativeQuoteQty)) ??
-    (avgPrice && filledQuantity ? avgPrice * filledQuantity : null);
+    rawFilledValue !== null && rawFilledValue > 0
+      ? rawFilledValue
+      : avgPrice !== null && filledQuantity !== null
+        ? avgPrice * filledQuantity
+        : null;
 
   const timeRaw = text(firstDefined(raw?.createdAt, raw?.created_at, raw?.timestamp, raw?.time));
   const parsed = parseDate(timeRaw)?.getTime() ?? NaN;
-  const id = text(firstDefined(raw?.id, raw?.orderId, raw?.order_id));
+  const id = text(firstDefined(raw?.id, raw?.orderId, raw?.order_id, raw?.ocoId, raw?.oco_id));
 
   const hasValue = (v: unknown) => v !== undefined && v !== null && v !== "" && Number(v) !== 0;
 
   return {
-    key: `${rowMarket}-${id || index}`,
+    key: `${rowMarket}-${type}-${id || index}`,
     id,
     market: rowMarket,
     pair,
@@ -119,7 +131,9 @@ function toRow(raw: any, market: HistoryMarket, index: number): OrderHistoryRow 
     filledQuantity,
     orderValue,
     filledValue,
-    hasTpsl: [raw?.takeProfit, raw?.stopLoss, raw?.tp_trigger_price, raw?.sl_trigger_price, raw?.takeProfitPrice, raw?.stopLossPrice].some(hasValue),
+    hasTpsl:
+      [raw?.takeProfit, raw?.stopLoss, raw?.tp_trigger_price, raw?.sl_trigger_price, raw?.takeProfitPrice, raw?.stopLossPrice].some(hasValue) ||
+      /\b(tp|sl|tpsl|take_profit|stop_loss)\b|tp_sl/i.test(type),
     timeMs: Number.isFinite(parsed) ? parsed : null,
     timeRaw,
   };
@@ -182,6 +196,7 @@ const typeLabelKey = (type: string) => {
   if (type === "stop" || type === "stop_limit" || type === "stop_limit_order") return "stopLimit";
   if (type === "stop_market" || type === "stop_market_order") return "stopMarket";
   if (type === "tpsl") return "tpSl";
+  if (type === "oco" || type.includes("oco")) return "oco";
   return null;
 };
 

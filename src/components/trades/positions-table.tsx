@@ -73,7 +73,7 @@ function toRow(raw: any, market: "futures" | "margin", index: number): PositionR
   const size = Math.abs(rawQty);
   const entryPrice = num(firstDefined(raw?.entryPrice, raw?.entry_price, raw?.average_entry_price, raw?.price, raw?.entry)) ?? 0;
   const markPrice = positive(firstDefined(raw?.markPrice, raw?.mark_price));
-  const leverage = num(raw?.leverage) ?? 1;
+  const leverage = positive(raw?.leverage) ?? 1;
   const priceForValue = markPrice ?? entryPrice;
 
   const initialMargin =
@@ -119,12 +119,20 @@ function toRow(raw: any, market: "futures" | "margin", index: number): PositionR
   };
 }
 
+const DUST_POSITION_SIZE = 1e-6;
+const DUST_POSITION_VALUE = 0.05;
+
+export const isDustPositionSize = (size: number, price = 0): boolean =>
+  !Number.isFinite(size) ||
+  size <= DUST_POSITION_SIZE ||
+  (Number.isFinite(price) && price > 0 && size * price < DUST_POSITION_VALUE);
+
 /** Futures + margin positions as one list, in a stable order (so rows don't jump on live updates). */
 export function buildPositionRows(futures: unknown, margin: unknown): PositionRow[] {
   const rows = [
     ...(Array.isArray(futures) ? futures : []).map((p, i) => toRow(p, "futures", i)),
     ...(Array.isArray(margin) ? margin : []).map((p, i) => toRow(p, "margin", i)),
-  ];
+  ].filter((row) => !isDustPositionSize(row.size, row.markPrice ?? row.entryPrice));
   return rows.sort(
     (a, b) =>
       a.pair.localeCompare(b.pair) ||

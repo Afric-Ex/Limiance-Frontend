@@ -30,8 +30,14 @@ export const errorNotification = (message: string) =>
     icon: <MdErrorOutline size={22} className="text-red-500" />,
   });
 
-export const loadingNotification = (message: string, onCancel?: () => void) =>
-  toast.loading(
+export const loadingNotification = (
+  message: string,
+  onCancelOrId?: (() => void) | string,
+  id?: string
+) => {
+  const onCancel = typeof onCancelOrId === "function" ? onCancelOrId : undefined;
+  const toastId = typeof onCancelOrId === "string" ? onCancelOrId : id;
+  return toast.loading(
     (t) => (
       <span className="flex items-center justify-between gap-3 w-full">
         <span>{message}</span>
@@ -51,7 +57,9 @@ export const loadingNotification = (message: string, onCancel?: () => void) =>
     {
       ...toastDarkModeStyles,
       duration: Infinity,
+      ...(toastId ? { id: toastId } : {}),
     }
   );
+};
 
 export const dismissNotification = (id?: string) => toast.dismiss(id);

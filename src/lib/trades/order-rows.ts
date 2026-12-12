@@ -17,16 +17,30 @@ export const hasConditional = (order: any) =>
   Number(order?.tp_trigger_price) > 0 ||
   Number(order?.sl_trigger_price) > 0;
 
+export const isOcoOrder = (order: any) => {
+  const type = getOrderType(order);
+  if (type.includes("oco") || order?._source === "spot_oco") return true;
+  if (order?.ocoId || order?.oco_id || order?.orderListId || order?.order_list_id) return true;
+  if (order?._source === "margin_conditional" && Number(order?.tp_trigger_price) > 0 && Number(order?.sl_trigger_price) > 0) {
+    return true;
+  }
+  return false;
+};
+
 export function filterOpenOrdersByType(
   orders: readonly any[] | null | undefined,
   tab: string
 ): any[] {
   if (!orders) return [];
-  if (tab === "tpsl") return orders.filter((order) => hasConditional(order));
-  if (tab === "oco") {
+  if (tab === "tpsl") {
     return orders.filter(
-      (order) => getOrderType(order) === "oco" || order?._source === "spot_oco"
+      (order) =>
+        hasConditional(order) ||
+        /^(tp|sl|tpsl|take_profit|stop_loss)$/i.test(getOrderType(order))
     );
+  }
+  if (tab === "oco") {
+    return orders.filter(isOcoOrder);
   }
   if (tab === "conditional") {
     return orders.filter(
@@ -55,6 +69,7 @@ export const getOrderPair = (order: any) =>
   (order?.base && order?.quote ? `${order.base}/${order.quote}` : order?.symbol || "—");
 
 export const getOrderTypeLabel = (order: any) => {
+  if (isOcoOrder(order)) return "OCO";
   const type = getOrderType(order);
   if (type) return type.replace(/^(buy|sell|long|short)_/, "");
   if (hasConditional(order)) return "TP/SL";
@@ -82,10 +97,8 @@ export const getAvgPrice = (order: any) => {
     order?.average_price ??
     order?.fillPrice ??
     order?.fill_price;
-  if (val === "0" || val === 0 || !val) {
-    if (isOrderFilled(order) || Number(getFilledQuantity(order)) > 0) return getOrderPrice(order);
-    return null;
-  }
+  const parsed = Number(val);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
   return val;
 };
 
@@ -98,11 +111,12 @@ export const getFilledValue = (order: any) => {
     order?.filled_value ??
     order?.executedValue ??
     order?.executed_value;
-  if (val === "0" || val === 0 || !val) {
+  const parsed = Number(val);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
     const quantity = Number(getFilledQuantity(order));
-    if (quantity > 0) {
-      const price = Number(getAvgPrice(order) ?? getOrderPrice(order));
-      if (price > 0) return price * quantity;
+    const avg = Number(getAvgPrice(order));
+    if (Number.isFinite(quantity) && quantity > 0 && Number.isFinite(avg) && avg > 0) {
+      return avg * quantity;
     }
     return null;
   }
@@ -140,11 +154,9 @@ export const getFilledQuantity = (order: any) => {
     order?.cumulativeExecutedQuantity ??
     order?.executedQty ??
     order?.executedQuantity;
-  if (val === "0" || val === 0 || !val) {
-    if (isOrderFilled(order)) return getOrderQuantity(order) ?? 0;
-    return 0;
-  }
-  return val;
+  if (val === undefined || val === null || val === "") return 0;
+  const parsed = Number(val);
+  return Number.isFinite(parsed) && parsed > 0 ? val : 0;
 };
 
 export const getOrderTotal = (order: any) => {
@@ -187,10 +199,10 @@ export function buildOpenOrderRows(orders: readonly any[]): OpenOrderRow[] {
     const quantity = num(getOrderQuantity(order));
     const filledQuantity = num(getFilledQuantity(order));
     const filledPercent =
-      quantity && quantity > 0 && filledQuantity !== null
+      quantity && quantity > 0 && filledQuantity !== null && filledQuantity > 0
         ? Math.min(100, (filledQuantity / quantity) * 100)
-        : isOrderFilled(order)
-          ? 100
+        : filledQuantity === 0
+          ? 0
           : null;
     const id = String(order?.id ?? order?.orderId ?? order?.order_id ?? "");
     const pair = getOrderPair(order);

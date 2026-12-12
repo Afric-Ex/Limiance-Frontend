@@ -164,6 +164,20 @@ export const useOrderBook = (pair: string, market: OrderBookMarket = "spot"): Or
 
   // --- real mode: single shared WebSocket connection via wsClient ---
   useEffect(() => {
+    setData((prev) => ({
+      ...prev,
+      buyOrders: [],
+      sellOrders: [],
+      buyPercentage: null,
+      sellPercentage: null,
+      totalBuyVolume: null,
+      totalSellVolume: null,
+      lastPrice: null,
+      lastPriceTs: null,
+      markPrice: null,
+      markPriceTs: null,
+      lastUpdated: null,
+    }));
     fetchHttpFallback();
     receivedBookRef.current = false;
     healSucceeded.current = false;
@@ -219,12 +233,24 @@ export const useOrderBook = (pair: string, market: OrderBookMarket = "spot"): Or
       const rawSell = book.sellOrders ?? book.asks ?? book.sell ?? book.a;
       if (!Array.isArray(rawBuy) && !Array.isArray(rawSell)) return;
 
-      receivedBookRef.current = true;
+      const parsedBuy = Array.isArray(rawBuy) ? normalize(rawBuy) : null;
+      const parsedSell = Array.isArray(rawSell) ? normalize(rawSell) : null;
+      const hasLevels = (parsedBuy?.length ?? 0) > 0 || (parsedSell?.length ?? 0) > 0;
+      if (hasLevels) {
+        receivedBookRef.current = true;
+      } else {
+        // Keep the heal timer ready to re-request when the backend pushes an empty book.
+        healSucceeded.current = false;
+      }
       setData((previous) => {
+        // Preserve a live book rather than wiping it with an empty backend frame.
+        if (!hasLevels && (previous.buyOrders.length > 0 || previous.sellOrders.length > 0)) {
+          return previous;
+        }
         // Some futures feeds send incremental bid/ask updates instead of a
         // complete snapshot. Preserve the missing side rather than blanking it.
-        const buyOrders = Array.isArray(rawBuy) ? normalize(rawBuy) : previous.buyOrders;
-        const sellOrders = Array.isArray(rawSell) ? normalize(rawSell) : previous.sellOrders;
+        const buyOrders = parsedBuy ?? previous.buyOrders;
+        const sellOrders = parsedSell ?? previous.sellOrders;
         const totalBuyVolume = buyOrders.reduce((sum, entry) => sum + entry.quantity, 0);
         const totalSellVolume = sellOrders.reduce((sum, entry) => sum + entry.quantity, 0);
         const total = totalBuyVolume + totalSellVolume;

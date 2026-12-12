@@ -9,9 +9,11 @@ import {
   tradingService,
   type SpotBatchOrderInput,
 } from "@/src/services/trading";
-import { successNotification } from "@/src/lib/notification-handler";
+import { errorNotification, successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { refreshActivePortfolioTopics } from "@/src/lib/portfolio-store";
+import { inspectBatchOrderResult } from "@/src/lib/trades/batch-orders";
+import { openTradeOrderConfirmation } from "./trade-order-confirmation-modal";
 import {
   isValidDecimalInput,
   type MarketPrecisionRules,
@@ -26,6 +28,8 @@ type BatchRow = {
   type: BatchType;
   price: string;
   quantity: string;
+  takeProfit: string;
+  stopLoss: string;
 };
 
 const makeRow = (
@@ -37,6 +41,8 @@ const makeRow = (
   type,
   price,
   quantity: "",
+  takeProfit: "",
+  stopLoss: "",
 });
 
 const parse = (value: string) => {
@@ -76,17 +82,31 @@ export function SpotBatchOrderForm({
       current.length <= 1 ? current : current.filter((row) => row.id !== id)
     );
 
+  const validRows = useMemo(
+    () =>
+      rows.filter((row) => {
+        const qty = parse(row.quantity);
+        const px = parse(row.price);
+        return qty > 0 && (row.type === "MARKET" || px > 0);
+      }),
+    [rows]
+  );
+
   const normalized = useMemo<SpotBatchOrderInput[]>(() => {
-    return rows
-      .map((row) => ({
+    return validRows.map((row) => {
+      const tp = parse(row.takeProfit);
+      const sl = parse(row.stopLoss);
+      return {
         symbol: pair.toUpperCase(),
         side: row.side,
         type: row.type,
         price: row.type === "MARKET" ? undefined : parse(row.price),
         quantity: parse(row.quantity),
-      }))
-      .filter((row) => row.quantity > 0 && (row.type === "MARKET" || (row.price ?? 0) > 0));
-  }, [rows, pair]);
+        ...(tp > 0 ? { takeProfit: tp } : {}),
+        ...(sl > 0 ? { stopLoss: sl } : {}),
+      };
+    });
+  }, [validRows, pair]);
 
   const totalNotional = useMemo(
     () =>
@@ -102,17 +122,53 @@ export function SpotBatchOrderForm({
 
   const { mutate: submitBatch, isPending } = useMutation({
     mutationFn: () => tradingService.placeSpotBatchOrders(normalized),
-    onSuccess: () => {
-      successNotification(t("batchSubmitted"));
+    onSuccess: (res: any) => {
+      const summary = inspectBatchOrderResult(res, normalized.length);
       queryClient.invalidateQueries({ queryKey: ["order-history"] });
       queryClient.invalidateQueries({ queryKey: ["open-orders"] });
       refreshActivePortfolioTopics();
+      if (summary.failedCount > 0) {
+        const firstErr = summary.failures[0]?.message ?? "Some batch orders were rejected";
+        if (summary.succeededCount === 0) {
+          errorMessageHandler(new Error(firstErr));
+          return;
+        }
+        errorNotification(`${summary.succeededCount} placed, ${summary.failedCount} failed: ${firstErr}`);
+        const failedIds = new Set(
+          summary.failures.map((f) => validRows[f.index]?.id).filter(Boolean)
+        );
+        if (failedIds.size > 0) {
+          setRows((current) => current.filter((row) => failedIds.has(row.id)));
+        }
+        return;
+      }
+      successNotification(t("batchSubmitted"));
       setRows([makeRow("LIMIT", defaultPrice)]);
     },
     onError: (error) => errorMessageHandler(error),
   });
 
   const canSubmit = normalized.length > 0 && !isPending;
+
+  const confirmAndSubmit = () => {
+    if (!canSubmit) return;
+    const tpslCount = normalized.filter((o) => (o.takeProfit ?? 0) > 0 || (o.stopLoss ?? 0) > 0).length;
+    openTradeOrderConfirmation({
+      title: `Confirm Batch (${normalized.length})`,
+      description: `Review ${normalized.length} spot orders for ${pair} before submitting.`,
+      rows: [
+        { label: "Pair", value: pair },
+        { label: "Orders", value: `${normalized.length} (${buyCount} Buy / ${sellCount} Sell)` },
+        ...(tpslCount > 0 ? [{ label: "With TP/SL", value: `${tpslCount}` }] : []),
+        {
+          label: t("estimatedTotal"),
+          value: totalNotional > 0 ? `${totalNotional.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${pair.split("/")[1] ?? ""}` : "—",
+        },
+      ],
+      confirmLabel: t("submitBatch"),
+      onConfirm: () => submitBatch(),
+    });
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -250,6 +306,43 @@ export function SpotBatchOrderForm({
                 </label>
               </div>
 
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1">
+                  <span className="text-2xs text-white/40">{t("takeProfit")}</span>
+                  <div className="flex h-8 items-center rounded-lg border border-transparent bg-white/[0.04] px-2.5 transition-colors focus-within:border-success-6/60">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={row.takeProfit}
+                      placeholder={t("optional")}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (isValidDecimalInput(value, priceDecimals))
+                          updateRow(row.id, { takeProfit: value });
+                      }}
+                      className="w-full min-w-0 border-none bg-transparent p-0 font-mono text-xs font-semibold tabular-nums text-white outline-none placeholder:text-white/25 focus:ring-0"
+                    />
+                  </div>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-2xs text-white/40">{t("stopLoss")}</span>
+                  <div className="flex h-8 items-center rounded-lg border border-transparent bg-white/[0.04] px-2.5 transition-colors focus-within:border-error-1/60">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={row.stopLoss}
+                      placeholder={t("optional")}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (isValidDecimalInput(value, priceDecimals))
+                          updateRow(row.id, { stopLoss: value });
+                      }}
+                      className="w-full min-w-0 border-none bg-transparent p-0 font-mono text-xs font-semibold tabular-nums text-white outline-none placeholder:text-white/25 focus:ring-0"
+                    />
+                  </div>
+                </label>
+              </div>
+
               <div className="flex items-center justify-between text-2xs">
                 <span className="text-white/35">{t("orderValue")}</span>
                 <span className="font-mono font-semibold tabular-nums text-white/70">
@@ -290,7 +383,7 @@ export function SpotBatchOrderForm({
 
       <button
         type="button"
-        onClick={() => submitBatch()}
+        onClick={confirmAndSubmit}
         disabled={!canSubmit}
         className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-3 text-sm font-bold text-white transition-all hover:bg-primary-strong active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
       >

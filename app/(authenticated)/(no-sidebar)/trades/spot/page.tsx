@@ -112,6 +112,7 @@ function SpotTrades() {
         pair: selectedPair,
         market: "spot",
       }),
+    refetchInterval: 5000,
     retry: false,
     throwOnError: false,
   });
@@ -483,7 +484,7 @@ function SpotTrades() {
               <TabsTab value="isolated">Isolated {tradeMode === "isolated" ? `${leverage}x` : "10x"}</TabsTab>
             </TabsList>
             <TabsPanel value="spot">
-              <PlaceSpot key={selectedPair} pair={selectedPair} mode="spot" sideToggle leverage={1} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} onTpslChange={setTpslPreview} onFill={setPlacedFill} />
+              <PlaceSpot key={selectedPair} pair={selectedPair} mode="spot" sideToggle leverage={1} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} orderBook={orderBook} onTpslChange={setTpslPreview} onFill={setPlacedFill} />
             </TabsPanel>
             <TabsPanel value="cross">
               <PlaceSpot
@@ -497,6 +498,7 @@ function SpotTrades() {
                 marketPrice={effectiveMarketPrice}
                 clickedPrice={clickedPrice}
                 marketPrecision={feed.precision}
+                orderBook={orderBook}
                 onTpslChange={setTpslPreview} onFill={setPlacedFill}
               />
             </TabsPanel>
@@ -512,6 +514,7 @@ function SpotTrades() {
                 marketPrice={effectiveMarketPrice}
                 clickedPrice={clickedPrice}
                 marketPrecision={feed.precision}
+                orderBook={orderBook}
                 onTpslChange={setTpslPreview} onFill={setPlacedFill}
               />
             </TabsPanel>
@@ -685,10 +688,10 @@ function SpotTrades() {
                     <TabsTab value="sell" className="data-[active]:!text-[#e74c3c] data-[active]:!border-[#e74c3c]">Sell</TabsTab>
                   </TabsList>
                   <TabsPanel value="buy">
-                    <PlaceSpot key={`${selectedPair}-quick-buy`} pair={selectedPair} mode="spot" leverage={1} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} compactSide="buy" onTpslChange={setTpslPreview} onFill={setPlacedFill} />
+                    <PlaceSpot key={`${selectedPair}-quick-buy`} pair={selectedPair} mode="spot" leverage={1} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} orderBook={orderBook} compactSide="buy" onTpslChange={setTpslPreview} onFill={setPlacedFill} />
                   </TabsPanel>
                   <TabsPanel value="sell">
-                    <PlaceSpot key={`${selectedPair}-quick-sell`} pair={selectedPair} mode="spot" leverage={1} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} compactSide="sell" onTpslChange={setTpslPreview} onFill={setPlacedFill} />
+                    <PlaceSpot key={`${selectedPair}-quick-sell`} pair={selectedPair} mode="spot" leverage={1} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} orderBook={orderBook} compactSide="sell" onTpslChange={setTpslPreview} onFill={setPlacedFill} />
                   </TabsPanel>
                 </Tabs>
               </div>
@@ -745,10 +748,10 @@ function SpotTrades() {
               <TabsTab value="sell" className="data-[active]:!text-[#e74c3c] data-[active]:!border-[#e74c3c]">Sell</TabsTab>
             </TabsList>
             <TabsPanel value="buy">
-              <PlaceSpot key={`${selectedPair}-sheet-buy`} pair={selectedPair} mode="spot" leverage={1} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} compactSide="buy" onTpslChange={setTpslPreview} onFill={setPlacedFill} />
+              <PlaceSpot key={`${selectedPair}-sheet-buy`} pair={selectedPair} mode="spot" leverage={1} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} orderBook={orderBook} compactSide="buy" onTpslChange={setTpslPreview} onFill={setPlacedFill} />
             </TabsPanel>
             <TabsPanel value="sell">
-              <PlaceSpot key={`${selectedPair}-sheet-sell`} pair={selectedPair} mode="spot" leverage={1} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} compactSide="sell" onTpslChange={setTpslPreview} onFill={setPlacedFill} />
+              <PlaceSpot key={`${selectedPair}-sheet-sell`} pair={selectedPair} mode="spot" leverage={1} marketPrice={effectiveMarketPrice} clickedPrice={clickedPrice} marketPrecision={feed.precision} orderBook={orderBook} compactSide="sell" onTpslChange={setTpslPreview} onFill={setPlacedFill} />
             </TabsPanel>
           </Tabs>
         </div>

@@ -108,6 +108,7 @@ export const asset = {
       fromSymbol: data.fromAsset?.toUpperCase(),
       toSymbol: data.toAsset?.toUpperCase(),
       amount: data.amount,
+      ...(data.sourceWallet ? { sourceWallet: data.sourceWallet } : {}),
     });
     return response.data;
   },

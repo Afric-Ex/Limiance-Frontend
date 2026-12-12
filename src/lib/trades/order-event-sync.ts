@@ -549,9 +549,8 @@ export function applyOrderPlaced(
   if (data.success === false) return;
 
   const type = String(meta.type ?? data.type ?? "").toLowerCase();
-  // Immediate/conditional orders either never rest or need trigger metadata the
-  // ack does not carry, so only plain resting orders are seeded optimistically.
-  if (type.includes("market") || type === "stop" || type === "oco") return;
+  // Immediate market orders do not rest on the book; skip optimistic seeding for them.
+  if (type === "market" || type === "buy_market" || type === "sell_market") return;
 
   const pair = str(data.symbol ?? data.pair) ?? meta.pair;
   if (!pair) return;
