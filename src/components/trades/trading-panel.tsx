@@ -336,7 +336,11 @@ export function TradingPanel({
         ...o,
         id: String(o.id ?? o.ocoId ?? o.oco_id ?? o.orderId ?? ""),
         pair: o.pair ?? o.symbol ?? (o.base && o.quote ? `${o.base}/${o.quote}` : ""),
-        market_type: "spot",
+        type: "oco",
+        side: o.side ?? o.orderSide ?? o.direction ?? "",
+        status: o.status ?? o.state ?? "",
+        createdAt: o.createdAt ?? o.created_at ?? o.timestamp ?? o.time ?? "",
+        market_type: "spot" as const,
         orderType: "oco",
         _source: "spot_oco",
       })),
@@ -354,10 +358,13 @@ export function TradingPanel({
         ...c,
         id: String(c.id ?? c.order_id ?? c.orderId ?? c.conditionalId ?? ""),
         pair: c.symbol ?? c.pair ?? "",
+        type: c.order_type ?? c.orderType ?? c.type ?? "conditional",
         side: c.order_side ?? c.orderSide ?? c.side ?? "",
+        status: c.status ?? c.state ?? "",
         price: c.limit_price ?? c.trigger_price ?? c.price ?? 0,
         quantity: c.quantity ?? 0,
-        market_type: "margin",
+        createdAt: c.createdAt ?? c.created_at ?? c.timestamp ?? c.time ?? "",
+        market_type: "margin" as const,
         orderType: c.order_type ?? c.orderType ?? c.type ?? "conditional",
         _source: "margin_conditional",
       })),
@@ -370,8 +377,12 @@ export function TradingPanel({
   const allHistoryRows = useMemo(() => {
     const baseRows = buildOrderHistoryRows(historyPages);
     const extraPages: MarketHistoryPage[] = [];
-    if (historySpotOcos.length > 0) extraPages.push({ market: "spot", rows: historySpotOcos });
-    if (historyMarginConditionals.length > 0) extraPages.push({ market: "margin", rows: historyMarginConditionals });
+    if (historySpotOcos.length > 0) {
+      extraPages.push({ market: "spot", rows: historySpotOcos, currentPage: 1, totalPages: 1 });
+    }
+    if (historyMarginConditionals.length > 0) {
+      extraPages.push({ market: "margin", rows: historyMarginConditionals, currentPage: 1, totalPages: 1 });
+    }
     if (extraPages.length === 0) return baseRows;
     const extraRows = buildOrderHistoryRows(extraPages);
     const seen = new Set(baseRows.map((r) => `${r.market}:${r.id}`).filter((k) => !k.endsWith(":")));
