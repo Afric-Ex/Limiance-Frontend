@@ -25,9 +25,10 @@ export const successNotification = (message: string, id?: string) =>
     icon: <MdCheckCircle size={22} className="text-primary" />,
   });
 
-export const errorNotification = (message: string) =>
+export const errorNotification = (message: string, id?: string) =>
   toast.error(message, {
     ...toastDarkModeStyles,
+    ...(id ? { id } : {}),
     icon: <MdErrorOutline size={22} className="text-red-500" />,
   });
 

@@ -133,7 +133,9 @@ function toRow(raw: any, market: HistoryMarket, index: number): OrderHistoryRow 
     filledValue,
     hasTpsl:
       [raw?.takeProfit, raw?.stopLoss, raw?.tp_trigger_price, raw?.sl_trigger_price, raw?.takeProfitPrice, raw?.stopLossPrice].some(hasValue) ||
-      /\b(tp|sl|tpsl|take_profit|stop_loss)\b|tp_sl/i.test(type),
+      // TP/SL-tab orders are recorded as buy_stop/sell_stop/stop_limit
+      // conditionals; the word-boundary regex missed "buy_stop".
+      /\b(tp|sl|tpsl|take_profit|stop_loss)\b|tp_sl|buy_stop|sell_stop|stop_limit|stop_market/i.test(type),
     timeMs: Number.isFinite(parsed) ? parsed : null,
     timeRaw,
   };
