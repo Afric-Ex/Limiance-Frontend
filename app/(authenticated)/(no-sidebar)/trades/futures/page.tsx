@@ -303,27 +303,40 @@ function FuturesTradesInner() {
     throwOnError: false,
   });
 
+  const { data: serverLeverage } = useQuery({
+    queryKey: tradingKeys.futuresLeverage,
+    queryFn: () => tradingService.fetchFuturesLeverage(),
+    retry: false,
+    throwOnError: false,
+  });
+
   useEffect(() => {
-    if (prefsHydratedFromServerRef.current || !serverMarginMode) return;
+    if (prefsHydratedFromServerRef.current) return;
+    if (!serverMarginMode && !serverLeverage) return;
     const saved = readFuturesPrefs();
-    const raw = (serverMarginMode as any)?.data ?? serverMarginMode;
-    const modeCandidate = String(raw?.mode ?? raw?.marginMode ?? raw?.margin_mode ?? '').toLowerCase();
-    const levCandidate = Number(raw?.leverage ?? raw?.maxLeverage ?? raw?.max_leverage);
+    const rawMode = (serverMarginMode as any)?.data ?? serverMarginMode;
+    const modeCandidate = String(rawMode?.mode ?? rawMode?.marginMode ?? rawMode?.margin_mode ?? '').toLowerCase();
+    const rawLev = (serverLeverage as any)?.data ?? serverLeverage;
+    const levCandidate = Number(rawLev?.leverage ?? rawLev?.maxLeverage ?? rawLev?.max_leverage);
+    // Server settings are the source of truth (persist across devices);
+    // localStorage is only a fallback while the server has no value.
     const nextMode: MarginMode | undefined =
-      saved.marginMode ?? (modeCandidate === 'isolated' ? 'isolated' : modeCandidate === 'cross' ? 'cross' : undefined);
+      modeCandidate === 'isolated' || modeCandidate === 'cross'
+        ? modeCandidate
+        : saved.marginMode;
     const nextLev =
-      saved.leverage ?? (Number.isFinite(levCandidate) && levCandidate >= 1 ? levCandidate : undefined);
+      Number.isFinite(levCandidate) && levCandidate >= 1 ? levCandidate : saved.leverage;
     if (nextMode) setMarginMode(nextMode);
     if (nextLev) setLeverage(nextLev);
     prefsHydratedFromServerRef.current = true;
-  }, [serverMarginMode]);
+  }, [serverMarginMode, serverLeverage]);
 
   const { mutate: handleSetFuturesLeverage } = useMutation({
     mutationFn: (lev: number) => tradingService.setFuturesLeverage(lev),
     onSuccess: (_, lev) => {
       setLeverage(lev);
       writeFuturesPrefs(marginMode, lev);
-      successNotification(`Leverage set to ${lev}x`);
+      successNotification(`Leverage set to ${lev}x`, FUTURES_MODE_TOAST_ID);
     },
     onError: (err: any) => {
       errorMessageHandler(err);
@@ -337,16 +350,16 @@ function FuturesTradesInner() {
       const cap = mode === 'cross' ? 50 : 10;
       const nextLev = leverage > cap ? cap : leverage;
       writeFuturesPrefs(mode, nextLev);
-      successNotification(`Margin mode set to ${mode === 'cross' ? 'Cross' : 'Isolated'}`);
+      successNotification(`Margin mode set to ${mode === 'cross' ? 'Cross' : 'Isolated'}`, FUTURES_MODE_TOAST_ID);
       if (leverage > cap) {
         setLeverage(cap);
         handleSetFuturesLeverage(cap);
       }
     },
     onError: (err: any) => {
+      dismissNotification(FUTURES_MODE_TOAST_ID);
       errorMessageHandler(err);
     },
-    onSettled: () => dismissNotification(FUTURES_MODE_TOAST_ID),
   });
 
   // Cross 50x max, Isolated 10x max. Switching to Isolated clamps leverage down to its cap.
@@ -585,11 +598,11 @@ function FuturesTradesInner() {
       setFuturesPrice('');
       return;
     }
-    // Only auto-fill if the user hasn't manually typed their own price
-    if (feed.price !== null && futuresPrice === '' && !priceUserEditedRef.current) {
-      setFuturesPrice(toPriceInput(feed.price));
-    }
-  }, [feed.price, futuresPrice, orderType, toPriceInput]);
+    // NOTE: no tick-by-tick auto-fill here. Refilling the field whenever
+    // it became empty corrupted typed values (clear-to-retype was
+    // instantly overwritten by the live price, prepending digits).
+    // Pair/order-type changes pre-fill once in the effect below.
+  }, [orderType]);
 
   // When user switches pair or order type, reset amounts but only pre-fill price if the field is empty
   const prevOrderTypeRef = useRef(orderType);

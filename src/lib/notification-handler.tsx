@@ -18,9 +18,10 @@ const toastDarkModeStyles = {
   position: "top-center" as const,
 };
 
-export const successNotification = (message: string) =>
+export const successNotification = (message: string, id?: string) =>
   toast.success(message, {
     ...toastDarkModeStyles,
+    ...(id ? { id } : {}),
     icon: <MdCheckCircle size={22} className="text-primary" />,
   });
 
