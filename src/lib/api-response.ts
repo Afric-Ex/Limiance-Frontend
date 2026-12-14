@@ -75,5 +75,11 @@ export function readList<T = unknown>(res: unknown): T[] {
   if (Array.isArray(record.data)) return record.data as T[];
   const nested = (record.data as PlainObject | null | undefined)?.data;
   if (Array.isArray(nested)) return nested as T[];
+  // Margin conditional orders endpoint returns { orders: [...] } at the
+  // top level; without this the conditional panel always rendered empty
+  // while orders existed server-side (verified live 14 Dec).
+  if (Array.isArray(record.orders)) return record.orders as T[];
+  const nestedOrders = (record.data as PlainObject | null | undefined)?.orders;
+  if (Array.isArray(nestedOrders)) return nestedOrders as T[];
   return [];
 }

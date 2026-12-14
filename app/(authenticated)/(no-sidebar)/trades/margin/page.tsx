@@ -15,7 +15,7 @@ import { countDecimalPlaces } from "@/src/utils/market-precision";
 import { TradingPanel } from "@/src/components/trades/trading-panel";
 import { Skeleton } from "@/src/components/shared/skeleton";
 import { MarginTradePageSkeleton } from "@/src/components/skeletons/trades";
-import { successNotification, loadingNotification, dismissNotification } from "@/src/lib/notification-handler";
+import { successNotification, errorNotification, loadingNotification, dismissNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { readList } from "@/src/lib/api-response";
 import { getLatestTradePrice } from "@/src/lib/recent-trades";
@@ -189,7 +189,7 @@ function MarginTrades() {
       try {
         localStorage.setItem(MARGIN_PREFS_KEY, JSON.stringify({ mode: tradeMode, leverage: newLeverage }));
       } catch { /* ignore storage failure */ }
-      successNotification(`Margin leverage set to ${newLeverage}x`);
+      successNotification(`Margin leverage set to ${newLeverage}x`, MARGIN_MODE_TOAST_ID);
     },
     onError: (e) => errorMessageHandler(e),
   });
@@ -206,14 +206,22 @@ function MarginTrades() {
       try {
         localStorage.setItem(MARGIN_PREFS_KEY, JSON.stringify({ mode, leverage: nextLev }));
       } catch { /* ignore storage failure */ }
-      successNotification(`Margin mode set to ${mode === "cross" ? "Cross" : "Isolated"}`);
+      successNotification(`Margin mode set to ${mode === "cross" ? "Cross" : "Isolated"}`, MARGIN_MODE_TOAST_ID);
       if (leverage > cap) {
         setLeverage(cap);
         handleSetLeverage(cap);
       }
     },
-    onError: (e) => errorMessageHandler(e),
-    onSettled: () => dismissNotification(MARGIN_MODE_TOAST_ID),
+    onError: (e) => {
+      // Single deduped error toast replacing the loading row (the
+      // previous handler stacked repeated toasts for one refusal).
+      const msg =
+        (e as any)?.response?.data?.message ??
+        (e as any)?.response?.data?.error ??
+        (e as any)?.message ??
+        "Failed to switch margin mode";
+      errorNotification(String(msg), MARGIN_MODE_TOAST_ID);
+    },
   });
 
   // Desktop mode tabs retain their existing leverage caps.
