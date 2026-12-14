@@ -319,8 +319,19 @@ export function placeFuturesOrderWs(data: {
   reduceOnly?: boolean;
   timeInForce?: "GTC" | "IOC" | "FOK" | string;
 }): Promise<any> {
+  // stop_buy/stop_sell collapse to plain "stop" (market exec) unless a
+  // distinct limit price is supplied, in which case the engine needs
+  // stop_limit to bound execution at the limit price on trigger.
   const normalizedType =
-    data.type === "market" ? "market" : data.type === "limit" ? "limit" : "stop";
+    data.type === "market"
+      ? "market"
+      : data.type === "limit"
+        ? "limit"
+        : typeof data.price === "number" &&
+            typeof data.stopPrice === "number" &&
+            data.price !== data.stopPrice
+          ? "stop_limit"
+          : "stop_market";
   const payload: Record<string, unknown> = {
     pair: data.pair.toUpperCase(),
     side: data.side === "buy" ? "LONG" : "SHORT",
@@ -330,7 +341,7 @@ export function placeFuturesOrderWs(data: {
     marginMode: (data.marginMode ?? "cross").toUpperCase(),
   };
   if (normalizedType === "limit" && typeof data.price === "number") payload.price = data.price;
-  if (normalizedType === "stop") {
+  if (normalizedType === "stop_limit" || normalizedType === "stop_market") {
     if (typeof data.price === "number") payload.price = data.price;
     if (typeof data.stopPrice === "number") {
       payload.triggerPrice = data.stopPrice;
