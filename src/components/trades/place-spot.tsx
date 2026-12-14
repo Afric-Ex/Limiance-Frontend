@@ -626,7 +626,12 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         limitPrice: Number(payload.price),
         leverage: payload.leverage,
       });
-      assertOrderResponseOk(res, "Margin stop-limit order was rejected");
+      // A returned order_id means the server created the conditional
+      // even if the envelope success flag is inconsistent — do not
+      // report a created order as rejected (verified live 13 Dec).
+      if (!hasReturnedOrderId(res)) {
+        assertOrderResponseOk(res, "Margin stop-limit order was rejected");
+      }
       return res;
     }
     if (activeTab === "oco") {

@@ -171,7 +171,10 @@ export function TradingPanel({
   const [selectedMarket, setSelectedMarket] = useState<TradingMarketFilter>(market || "all");
   // Trade History specific filters
   const [tradeHistoryDays, setTradeHistoryDays] = useState<number>(7);
-  const [tradeHistoryAllMarkets, setTradeHistoryAllMarkets] = useState(true);
+  // Default to the current page's market (futures/margin pages showed
+  // only spot trades while "all markets" was forced on); users can
+  // still tick the checkbox to widen to all markets.
+  const [tradeHistoryAllMarkets, setTradeHistoryAllMarkets] = useState(market === "spot");
   const [tradeHistoryInstrument, setTradeHistoryInstrument] = useState("all");
   
   const queryClient = useQueryClient();
@@ -565,17 +568,26 @@ export function TradingPanel({
   // client-orchestrated opposing-order + repay flow.
   const [closingPositionIds, setClosingPositionIds] = useState<Set<string>>(new Set());
   const { mutate: closePosition } = useMutation({
-    mutationFn: (row: PositionRow) =>
-      row.market === "margin"
-        ? tradingService.closeMarginPosition({
-            base: row.base,
-            quote: row.quote,
-            side: row.isLong ? "buy" : "sell",
-            quantity: row.size,
-            lotSize: precision?.lotSize,
-            quantityPrecision: precision?.quantityPrecision,
-          })
-        : closeFuturesPositionWs(row.id),
+    mutationFn: async (row: PositionRow) => {
+      if (row.market === "margin") {
+        return tradingService.closeMarginPosition({
+          base: row.base,
+          quote: row.quote,
+          side: row.isLong ? "buy" : "sell",
+          quantity: row.size,
+          lotSize: precision?.lotSize,
+          quantityPrecision: precision?.quantityPrecision,
+        });
+      }
+      // Futures: cancel resting orders for the pair first so a leftover
+      // limit cannot fill after the close and reopen the position.
+      try {
+        await tradingService.cancelAllFuturesOrders(row.pair);
+      } catch {
+        // Best effort — proceed with the close regardless.
+      }
+      return closeFuturesPositionWs(row.id);
+    },
     onSuccess: (res: any, row) => {
       refreshPositions();
       refreshBalances();

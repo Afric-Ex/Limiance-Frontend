@@ -2,7 +2,6 @@ import { api } from "../lib/axios";
 import type { OrderHistoryStatus } from "../lib/order-ws";
 import { ApiResponse } from "../types/api";
 import { OrderBooksResponse } from "../types/trading";
-import { snapToStep } from "../utils/market-precision";
 
 export type OrderSide = "buy" | "sell";
 export type TradingMarket = "spot" | "margin" | "futures";
@@ -90,6 +89,7 @@ export const tradingKeys = {
   futuresFundingRate: (pair: string) => ["futures-funding-rate", pair],
   futuresPositionMode: ["futures-position-mode"] as const,
   futuresMarginMode: ["futures-margin-mode"],
+  futuresLeverage: ["futures-leverage"],
   futuresAutoAddMargin: (symbol?: string, positionId?: string) =>
     ["futures-auto-add-margin", symbol, positionId],
   futuresRiskLimit: (symbol?: string) => ["futures-risk-limit", symbol],
@@ -425,6 +425,7 @@ export const tradingService = {
     quantity: number;
     leverage?: number;
     price?: number; // forwarded for backend max-notional validation
+    reduceOnly?: boolean;
   }) => {
     const endpoint = data.side === "buy" ? "trading/margin/buy" : "trading/margin/sell";
     const response = await api.post(endpoint, {
@@ -434,6 +435,7 @@ export const tradingService = {
       quantity: Number(data.quantity),
       ...(data.leverage !== undefined ? { leverage: data.leverage } : {}),
       ...(data.price && data.price > 0 ? { price: Number(data.price) } : {}),
+      ...(data.reduceOnly ? { reduceOnly: true } : {}),
     });
     return response.data;
   },
@@ -542,11 +544,22 @@ export const tradingService = {
   }) => {
     const isLong = /^(buy|long)$/i.test(String(data.side ?? ""));
     const closingSide: OrderSide = isLong ? "sell" : "buy";
-    const maxPrecision = Math.min(data.quantityPrecision ?? 6, 6);
-    const snappedText = snapToStep(data.quantity, data.lotSize ?? 0, maxPrecision, "floor");
-    const snappedQty = Number(snappedText);
-    if (!Number.isFinite(snappedQty) || snappedQty <= 0) {
+    // Send the exact recorded position quantity with reduceOnly: the
+    // backend exempts position-derived quantities (>6dp, net of fees)
+    // from pair precision and clamps to the open position. Snapping
+    // down to 6dp here previously left dust behind and could still be
+    // rejected when the snap step was unavailable.
+    const exactQty = Number(data.quantity);
+    if (!Number.isFinite(exactQty) || exactQty <= 0) {
       throw new Error("Position size is too small to close at market (dust below 6-decimal precision).");
+    }
+
+    // Cancel resting orders for this pair first so a leftover limit
+    // cannot fill after the close and reopen the position.
+    try {
+      await tradingService.cancelAllMarginOrdersByPair(`${data.base}/${data.quote}`);
+    } catch {
+      // Best effort: the reduce-only market close below is still safe.
     }
 
     const orderRes = await tradingService.placeMarginMarketOrder({
@@ -554,7 +567,8 @@ export const tradingService = {
       base: data.base,
       quote: data.quote,
       type: "market",
-      quantity: snappedQty,
+      quantity: exactQty,
+      reduceOnly: true,
     });
     if (orderRes?.status === false || orderRes?.success === false) {
       const errorMsg =
@@ -1073,9 +1087,15 @@ export const tradingService = {
     return response.data;
   },
 
-  /** GET trading/futures/get_margin_mode — current futures margin mode. */
+  /** GET trading/futures/margin_mode — current futures margin mode. */
   fetchFuturesMarginMode: async (params?: { page?: number; limit?: number }) => {
-    const response = await api.get("trading/futures/get_margin_mode", { params });
+    const response = await api.get("trading/futures/margin_mode", { params });
+    return response.data;
+  },
+
+  /** GET trading/futures/leverage — current futures leverage. */
+  fetchFuturesLeverage: async () => {
+    const response = await api.get("trading/futures/leverage");
     return response.data;
   },
 
