@@ -46,6 +46,7 @@ export interface LaunchpadProject {
   staking_contract: string;
   sale_type: string;
   allocation_mode: string;
+  settlement_mode?: string;
   start_time: string;
   end_time: string;
   soft_cap: string;

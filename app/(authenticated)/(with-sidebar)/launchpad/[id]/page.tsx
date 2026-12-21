@@ -4,6 +4,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAppKit } from "@reown/appkit/react";
+import { useAccount, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
+import { readContract } from "wagmi/actions";
+import { isAddress, parseUnits, zeroAddress, type Address } from "viem";
 import clsx from "clsx";
 import {
   RiArrowLeftLine,
@@ -11,10 +15,12 @@ import {
   RiExternalLinkLine,
   RiShieldCheckLine,
   RiRefreshLine,
+  RiWallet3Line,
 } from "react-icons/ri";
 import { launchpadService, launchpadKeys } from "@/src/services/launchpad";
 import { LaunchpadStatusBadge } from "@/src/components/launchpad/status-badge";
 import { successNotification, errorNotification } from "@/src/lib/notification-handler";
+import { ERC20_ABI, TOKEN_CLAIM_ABI, TOKEN_SALE_ABI, wagmiConfig } from "@/src/lib/web3";
 
 function safeJson(value: string): Record<string, unknown> | unknown[] | null {
   if (!value) return null;
@@ -77,6 +83,11 @@ export default function LaunchpadDetailPage() {
   const [refundAsset, setRefundAsset] = useState("");
   const [refundAmount, setRefundAmount] = useState("");
 
+  const { open: openWalletModal } = useAppKit();
+  const { address: walletAddress, isConnected, chainId: walletChainId } = useAccount();
+  const { switchChainAsync } = useSwitchChain();
+  const { writeContractAsync } = useWriteContract();
+
   const projectQuery = useQuery({
     queryKey: launchpadKeys.detail(idOrSlug),
     queryFn: () => launchpadService.getProject(idOrSlug),
@@ -84,6 +95,9 @@ export default function LaunchpadDetailPage() {
     staleTime: 60_000,
   });
   const project = projectQuery.data;
+  const isOnChain = (project?.settlement_mode || "CEX").toUpperCase() === "ONCHAIN";
+  const targetChainId = project?.chain_id && project.chain_id > 0 ? project.chain_id : 5042002;
+  const publicClient = usePublicClient({ chainId: targetChainId });
 
   const eligibilityQuery = useQuery({
     queryKey: launchpadKeys.eligibility(idOrSlug),
@@ -128,41 +142,161 @@ export default function LaunchpadDetailPage() {
     return String((n * rate) / 1e18);
   };
 
+  const ensureWalletChain = async () => {
+    if (!isConnected || !walletAddress) {
+      await openWalletModal();
+      throw new Error("Connect your Web3 wallet first");
+    }
+    if (walletChainId !== targetChainId) {
+      await switchChainAsync({ chainId: targetChainId });
+    }
+    if (!publicClient) {
+      throw new Error("RPC client unavailable for target network");
+    }
+  };
+
   const contributeMutation = useMutation({
-    mutationFn: () =>
-      launchpadService.contribute({
-        projectId: project!.id,
-        asset: selectedAsset!.symbol,
+    mutationFn: async () => {
+      if (!project || !selectedAsset) throw new Error("Missing project or payment asset");
+      let txHash: string | undefined;
+      if (isOnChain) {
+        if (!isAddress(project.sale_contract)) {
+          throw new Error("Sale contract address is not configured for this on-chain project");
+        }
+        await ensureWalletChain();
+        const decimals = selectedAsset.decimals || 18;
+        const parsedAmount = parseUnits(amount, decimals);
+        const assetAddr = isAddress(selectedAsset.address)
+          ? (selectedAsset.address as Address)
+          : zeroAddress;
+        const isNative = assetAddr === zeroAddress;
+
+        if (!isNative) {
+          const allowance = await readContract(wagmiConfig, {
+            address: assetAddr,
+            abi: ERC20_ABI,
+            functionName: "allowance",
+            args: [walletAddress!, project.sale_contract as Address],
+            chainId: targetChainId,
+            authorizationList: undefined,
+          });
+          if (allowance < parsedAmount) {
+            const approveHash = await writeContractAsync({
+              address: assetAddr,
+              abi: ERC20_ABI,
+              functionName: "approve",
+              account: walletAddress!,
+              chain: publicClient!.chain,
+              args: [project.sale_contract as Address, parsedAmount],
+            });
+            await publicClient!.waitForTransactionReceipt({ hash: approveHash });
+          }
+        }
+
+        const hash = await writeContractAsync({
+          address: project.sale_contract as Address,
+          abi: TOKEN_SALE_ABI,
+          functionName: "contribute",
+          account: walletAddress!,
+          chain: publicClient!.chain,
+          args: [assetAddr, parsedAmount],
+          value: isNative ? parsedAmount : BigInt(0),
+        });
+        await publicClient!.waitForTransactionReceipt({ hash });
+        txHash = hash;
+      }
+
+      return launchpadService.contribute({
+        projectId: project.id,
+        asset: selectedAsset.symbol,
         amount,
         saleAmount: estimateSaleAmount(),
-      }),
-      onSuccess: () => {
-      successNotification("Committed from your Spot wallet");
+        txHash,
+      });
+    },
+    onSuccess: () => {
+      successNotification(isOnChain ? "On-chain contribution confirmed & recorded" : "Committed from your Spot wallet");
       setAmount("");
       invalidateUserData();
     },
-    onError: () => errorNotification("Could not commit contribution"),
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "Could not commit contribution";
+      errorNotification(msg);
+    },
   });
 
   const claimMutation = useMutation({
-    mutationFn: () => launchpadService.claim({ projectId: project!.id, amount: claimAmount }),
+    mutationFn: async () => {
+      if (!project) throw new Error("Missing project");
+      let txHash: string | undefined;
+      if (isOnChain) {
+        if (!isAddress(project.claim_contract)) {
+          throw new Error("Claim contract address is not configured");
+        }
+        await ensureWalletChain();
+        const hash = await writeContractAsync({
+          address: project.claim_contract as Address,
+          abi: TOKEN_CLAIM_ABI,
+          functionName: "claim",
+          account: walletAddress!,
+          chain: publicClient!.chain,
+        });
+        await publicClient!.waitForTransactionReceipt({ hash });
+        txHash = hash;
+      }
+      return launchpadService.claim({ projectId: project.id, amount: claimAmount || "0", txHash });
+    },
     onSuccess: () => {
-      successNotification("Tokens credited to your Spot wallet");
+      successNotification(isOnChain ? "On-chain claim confirmed & recorded" : "Tokens credited to your Spot wallet");
       setClaimAmount("");
       invalidateUserData();
     },
-    onError: () => errorNotification("Could not claim tokens"),
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "Could not claim tokens";
+      errorNotification(msg);
+    },
   });
 
   const refundMutation = useMutation({
-    mutationFn: () =>
-      launchpadService.refund({ projectId: project!.id, asset: selectedRefundAsset, amount: refundAmount }),
+    mutationFn: async () => {
+      if (!project) throw new Error("Missing project");
+      let txHash: string | undefined;
+      if (isOnChain) {
+        if (!isAddress(project.sale_contract)) {
+          throw new Error("Sale contract address is not configured");
+        }
+        await ensureWalletChain();
+        const refundObj = assets.find((a) => a.symbol === selectedRefundAsset);
+        const assetAddr = refundObj && isAddress(refundObj.address)
+          ? (refundObj.address as Address)
+          : zeroAddress;
+        const hash = await writeContractAsync({
+          address: project.sale_contract as Address,
+          abi: TOKEN_SALE_ABI,
+          functionName: "claimRefund",
+          account: walletAddress!,
+          chain: publicClient!.chain,
+          args: [assetAddr],
+        });
+        await publicClient!.waitForTransactionReceipt({ hash });
+        txHash = hash;
+      }
+      return launchpadService.refund({
+        projectId: project.id,
+        asset: selectedRefundAsset,
+        amount: refundAmount || "0",
+        txHash,
+      });
+    },
     onSuccess: () => {
-      successNotification("Refund credited to your Spot wallet");
+      successNotification(isOnChain ? "On-chain refund confirmed & recorded" : "Refund credited to your Spot wallet");
       setRefundAmount("");
       invalidateUserData();
     },
-    onError: () => errorNotification("Could not process refund"),
+    onError: (err: unknown) => {
+      const msg = err instanceof Error ? err.message : "Could not process refund";
+      errorNotification(msg);
+    },
   });
 
   const inputClass =
@@ -220,6 +354,9 @@ export default function LaunchpadDetailPage() {
                 <h1 className="text-xl font-bold text-white">{project.name}</h1>
                 <span className="text-xs text-white/40">{project.symbol}</span>
                 <LaunchpadStatusBadge status={project.status} />
+                <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/70">
+                  {isOnChain ? `On-Chain · Chain ${targetChainId}` : "CEX Spot"}
+                </span>
               </div>
               <p className="mt-1 max-w-2xl text-sm leading-6 text-white/50">{project.summary}</p>
             </div>
@@ -313,7 +450,21 @@ export default function LaunchpadDetailPage() {
           </section>
 
           <section className="flex flex-col gap-3 rounded-2xl border border-white/[0.07] bg-surface p-5">
-            <h2 className="text-sm font-semibold text-white">Contribute</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-white">Contribute</h2>
+              {isOnChain && (
+                <button
+                  type="button"
+                  onClick={() => void openWalletModal()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-primary/20"
+                >
+                  <RiWallet3Line size={13} />
+                  {isConnected && walletAddress
+                    ? `${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}`
+                    : "Connect Wallet"}
+                </button>
+              )}
+            </div>
             {assets.length === 0 ? (
               <p className="text-xs text-white/40">Payment assets have not been configured yet.</p>
             ) : (
@@ -347,7 +498,17 @@ export default function LaunchpadDetailPage() {
                   onClick={() => contributeMutation.mutate()}
                   className="min-h-10 rounded-xl bg-primary text-sm font-semibold text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {contributeMutation.isPending ? "Committing…" : isLive ? "Commit from Spot wallet" : "Sale not live"}
+                  {contributeMutation.isPending
+                    ? isOnChain
+                      ? "Confirming on-chain…"
+                      : "Committing…"
+                    : isLive
+                      ? isOnChain
+                        ? isConnected
+                          ? "Contribute via Wallet"
+                          : "Connect Wallet & Contribute"
+                        : "Commit from Spot wallet"
+                      : "Sale not live"}
                 </button>
               </>
             )}
@@ -376,11 +537,11 @@ export default function LaunchpadDetailPage() {
               />
               <button
                 type="button"
-                disabled={!claimAmount || claimMutation.isPending}
+                disabled={(!isOnChain && !claimAmount) || claimMutation.isPending}
                 onClick={() => claimMutation.mutate()}
                 className="shrink-0 rounded-xl border border-white/[0.09] px-4 text-xs font-semibold text-white/75 hover:bg-white/[0.06] disabled:opacity-40"
               >
-                Claim
+                {claimMutation.isPending ? "Claiming…" : isOnChain ? "Claim On-Chain" : "Claim"}
               </button>
             </div>
             <div className="flex gap-2">
@@ -406,15 +567,17 @@ export default function LaunchpadDetailPage() {
               />
               <button
                 type="button"
-                disabled={!refundAmount || refundMutation.isPending}
+                disabled={(!isOnChain && !refundAmount) || refundMutation.isPending}
                 onClick={() => refundMutation.mutate()}
                 className="shrink-0 rounded-xl border border-white/[0.09] px-4 text-xs font-semibold text-white/75 hover:bg-white/[0.06] disabled:opacity-40"
               >
-                Refund
+                {refundMutation.isPending ? "Refunding…" : isOnChain ? "Refund On-Chain" : "Refund"}
               </button>
             </div>
             <p className="text-[10px] leading-4 text-white/30">
-              Contributions, token claims, and refunds settle directly with your Limiance Spot wallet.
+              {isOnChain
+                ? `Contributions, claims, and refunds settle directly on-chain (Chain ${targetChainId}) via your connected Web3 wallet.`
+                : "Contributions, token claims, and refunds settle directly with your Limiance Spot wallet."}
             </p>
           </section>
 

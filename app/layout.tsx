@@ -9,6 +9,7 @@ import { ModalsProvider } from "@mantine/modals";
 import { theme } from "@/src/utils/theme";
 import { AppContainer } from "@/src/components/shared/app-container";
 import QueryProvider from "@/src/providers/query-provider";
+import { Web3Provider } from "@/src/components/providers/web3-provider";
 import { Toaster } from "react-hot-toast";
 import Providers from "@/src/components/providers";
 import { NotificationsProvider } from "@/src/components/shared/notifications-provider";
@@ -49,13 +50,15 @@ export default async function RootLayout({
             <WebSocketProvider>
               <Providers>
                 <QueryProvider>
-                  <ModalsProvider>
-                    <NotificationsProvider />
-                    <div className="flex h-[100dvh] flex-col overflow-hidden">
-                      <Header />
-                      <AppContainer>{children}</AppContainer>
-                    </div>
-                  </ModalsProvider>
+                  <Web3Provider>
+                    <ModalsProvider>
+                      <NotificationsProvider />
+                      <div className="flex h-[100dvh] flex-col overflow-hidden">
+                        <Header />
+                        <AppContainer>{children}</AppContainer>
+                      </div>
+                    </ModalsProvider>
+                  </Web3Provider>
                 </QueryProvider>
               </Providers>
             </WebSocketProvider>
