@@ -111,6 +111,7 @@ export default function LaunchpadDetailPage() {
     () => assets.find((a) => a.symbol === asset) ?? assets[0],
     [assets, asset],
   );
+  const selectedRefundAsset = refundAsset || assets[0]?.symbol || "";
 
   const invalidateUserData = () => {
     if (!project?.id) return;
@@ -155,7 +156,7 @@ export default function LaunchpadDetailPage() {
 
   const refundMutation = useMutation({
     mutationFn: () =>
-      launchpadService.refund({ projectId: project!.id, asset: refundAsset, amount: refundAmount }),
+      launchpadService.refund({ projectId: project!.id, asset: selectedRefundAsset, amount: refundAmount }),
     onSuccess: () => {
       successNotification("Refund request recorded");
       setRefundAmount("");
@@ -384,7 +385,7 @@ export default function LaunchpadDetailPage() {
             </div>
             <div className="flex gap-2">
               <select
-                value={refundAsset || assets[0]?.symbol || ""}
+                value={selectedRefundAsset}
                 onChange={(e) => setRefundAsset(e.currentTarget.value)}
                 className={inputClass}
                 aria-label="Refund asset"
