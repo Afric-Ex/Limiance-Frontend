@@ -28,20 +28,27 @@ export const LoginForm = () => {
   const t = useTranslations("Auth");
   const { loginForm: form, submitLogin, loginLoading, submitSocialLogin } = useAuth();
 
+  const showCaptchaRef = useRef<(() => void) | null>(null);
+  const pendingLoginValues = useRef<Login | null>(null);
+  const pendingGoogleToken = useRef<string | null>(null);
+  const captchaBusy = useRef(false);
+
   const loginWithGoogle = useGoogleLogin({
     onSuccess: (response) => {
       const token = response.access_token;
       if (!token) return;
-      submitSocialLogin(token);
+      if (!captchaId || !showCaptchaRef.current || captchaBusy.current) {
+        submitSocialLogin(token);
+        return;
+      }
+      captchaBusy.current = true;
+      pendingGoogleToken.current = token;
+      showCaptchaRef.current();
     },
     onError: () => {
       // Login failed; no action taken.
     },
   });
-
-  const showCaptchaRef = useRef<(() => void) | null>(null);
-  const pendingLoginValues = useRef<Login | null>(null);
-  const captchaBusy = useRef(false);
 
   const submitLoginWithCaptcha = (values: Login) => {
     if (!captchaId) {
@@ -65,6 +72,14 @@ export const LoginForm = () => {
 
   const handleCaptchaSuccess = (result?: GeeTestValidateResult) => {
     captchaBusy.current = false;
+    const googleToken = pendingGoogleToken.current;
+    pendingGoogleToken.current = null;
+    if (googleToken) {
+      pendingLoginValues.current = null;
+      submitSocialLogin(googleToken);
+      return;
+    }
+
     const values = pendingLoginValues.current;
     pendingLoginValues.current = null;
     if (!values) return;
@@ -90,6 +105,7 @@ export const LoginForm = () => {
   const handleCaptchaClose = () => {
     captchaBusy.current = false;
     pendingLoginValues.current = null;
+    pendingGoogleToken.current = null;
   };
 
   const handleShowCaptcha = (show: () => void) => {

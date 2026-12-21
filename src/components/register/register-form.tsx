@@ -8,13 +8,22 @@ import {
   Divider,
 } from "@mantine/core";
 import Link from "next/link";
-import React, { useState, useEffect } from "react";
+import dynamic from "next/dynamic";
+import React, { useState, useEffect, useRef } from "react";
 import { Google } from "../icons/google";
 import { useAuth } from "@/src/hooks/queries/use-auth";
 import { useAuthStore } from "@/src/stores/auth-store";
 import { useGoogleLogin } from "@react-oauth/google";
 import { useTranslations } from "next-intl";
 import { PasswordChecklist } from "@/src/components/password/password-checklist";
+import type { GeeTestValidateResult } from "react-geetest-v4";
+
+const CaptchaButton = dynamic(
+  () => import("../login/captcha-button").then((m) => m.CaptchaButton),
+  { ssr: false }
+);
+
+const captchaId = process.env.NEXT_PUBLIC_GEETEST_CAPTCHA_ID;
 
 const inputStyles = {
   input:
@@ -29,17 +38,58 @@ export const RegisterForm = () => {
   const { handleRegister, registerLoading, registerForm: form, submitSocialLogin } = useAuth();
   const storeEmail = useAuthStore((state) => state.email);
   const storePhone = useAuthStore((state) => state.phone);
+  const showCaptchaRef = useRef<(() => void) | null>(null);
+  const pendingAction = useRef<{ type: "register"; event: React.FormEvent<HTMLFormElement> } | { type: "google"; token: string } | null>(null);
+  const captchaBusy = useRef(false);
 
   const loginWithGoogle = useGoogleLogin({
     onSuccess: (response) => {
       const token = response.access_token;
       if (!token) return;
-      submitSocialLogin(token);
+      if (!captchaId || !showCaptchaRef.current || captchaBusy.current) {
+        submitSocialLogin(token);
+        return;
+      }
+      captchaBusy.current = true;
+      pendingAction.current = { type: "google", token };
+      showCaptchaRef.current();
     },
     onError: () => {
       // Login failed; no action taken.
     },
   });
+
+  const handleSubmitWithCaptcha = (e: React.FormEvent<HTMLFormElement>) => {
+    if (!captchaId || !showCaptchaRef.current || captchaBusy.current) {
+      handleRegister(e);
+      return;
+    }
+    e.preventDefault();
+    captchaBusy.current = true;
+    pendingAction.current = { type: "register", event: e };
+    showCaptchaRef.current();
+  };
+
+  const handleCaptchaSuccess = (_result?: GeeTestValidateResult) => {
+    captchaBusy.current = false;
+    const action = pendingAction.current;
+    pendingAction.current = null;
+    if (!action) return;
+    if (action.type === "google") {
+      submitSocialLogin(action.token);
+      return;
+    }
+    handleRegister(action.event);
+  };
+
+  const handleCaptchaClose = () => {
+    captchaBusy.current = false;
+    pendingAction.current = null;
+  };
+
+  const handleShowCaptcha = (show: () => void) => {
+    showCaptchaRef.current = show;
+  };
 
   useEffect(() => {
     if (storeEmail && !form.values.email) {
@@ -51,7 +101,7 @@ export const RegisterForm = () => {
   }, [storeEmail, storePhone, form]);
 
   return (
-    <form onSubmit={handleRegister} className="flex flex-col gap-4 animate-fade-in-up">
+    <form onSubmit={handleSubmitWithCaptcha} className="flex flex-col gap-4 animate-fade-in-up">
       <div className="flex flex-col gap-5">
         <div className="flex flex-col gap-10">
           <div className="flex flex-col gap-5">
@@ -159,6 +209,14 @@ export const RegisterForm = () => {
         <Google />
         <span className="text-white/80 font-bold text-sm">{t("logInWithGoogle")}</span>
       </button>
+      {captchaId ? (
+        <CaptchaButton
+          captchaId={captchaId}
+          onSuccess={handleCaptchaSuccess}
+          onClose={handleCaptchaClose}
+          onShowCaptcha={handleShowCaptcha}
+        />
+      ) : null}
     </form>
   );
 };
