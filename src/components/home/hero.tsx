@@ -22,12 +22,17 @@ export async function Hero() {
 
       <div className="relative mx-auto grid max-w-[1240px] grid-cols-[minmax(0,1fr)] items-center gap-14 px-4 pb-24 pt-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-12 lg:pt-16">
         <div className="flex min-w-0 flex-col gap-8">
-          <Image src={Wordmark} alt="Limiance Exchange" priority width={240} height={60} className="h-auto w-[200px] sm:w-[240px]" />
+          <div className="flex flex-wrap items-center gap-3">
+            <Image src={Wordmark} alt="Limiance Exchange" priority width={240} height={60} className="h-auto w-[200px] sm:w-[240px]" />
+            <span className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold tracking-wide text-primary">
+              Limiance Exchange
+            </span>
+          </div>
           <div className="flex flex-col gap-5">
             <h1 className={`${sans.className} text-4xl font-semibold leading-[1.04] tracking-[-0.03em] text-white sm:text-display`}>
               {t("heroHeadline")}
             </h1>
-            <p className="max-w-[46ch] text-lg leading-relaxed text-[#A7AEBD]">
+            <p className="max-w-[52ch] text-lg leading-relaxed text-[#A7AEBD]">
               {t("heroDescription")}
             </p>
           </div>
