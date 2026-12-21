@@ -166,6 +166,7 @@ export const launchpadService = {
   getEligibility: async (idOrSlug: string): Promise<LaunchpadEligibility> => {
     const response = await api.get(`launchpad/projects/${encodeURIComponent(idOrSlug)}/eligibility`);
     const body = response.data ?? {};
+    if (body.success === false) throw new Error(String(body.error ?? "eligibility unavailable"));
     return {
       eligible: Boolean(body.eligible),
       reason: String(body.reason ?? ""),
