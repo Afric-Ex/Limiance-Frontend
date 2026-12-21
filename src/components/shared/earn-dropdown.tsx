@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { GiCoins, GiStairsGoal } from "react-icons/gi";
-import { RiRocketLine, RiSafeLine } from "react-icons/ri";
-import { IoGitCompareOutline } from "react-icons/io5";
+import { RiRocketLine } from "react-icons/ri";
 import { BsGraphUpArrow } from "react-icons/bs";
 import { useTranslations } from "next-intl";
 
@@ -23,18 +22,6 @@ const list = [
     subtitleKey: "launchpadSubtitle",
     link: "/launchpad",
     icon: RiRocketLine,
-  },
-  {
-    titleKey: "poolSavings",
-    subtitleKey: "poolSavingsSubtitle",
-    link: "/assets/earn",
-    icon: RiSafeLine,
-  },
-  {
-    titleKey: "dualInvestment",
-    subtitleKey: "dualInvestmentSubtitle",
-    link: "/assets/earn",
-    icon: IoGitCompareOutline,
   },
   {
     titleKey: "smartTrend",
