@@ -21,7 +21,7 @@ const list = [
   {
     titleKey: "launchpad",
     subtitleKey: "launchpadSubtitle",
-    link: "/assets/earn",
+    link: "/launchpad",
     icon: RiRocketLine,
   },
   {
