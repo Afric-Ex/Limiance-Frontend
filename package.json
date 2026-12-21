@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "next dev --turbopack",
     "prebuild": "npm run audit:pii && npm run audit:tokens",
-    "build": "next build",
+    "build": "NODE_OPTIONS='--max-old-space-size=4096' next build",
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
