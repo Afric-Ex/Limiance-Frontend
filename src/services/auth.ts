@@ -48,6 +48,7 @@ export const auth = {
       lastName: data.lastName,
       username: data.username,
       country: data.country,
+      referralCode: data.referralCode || undefined,
     }, {
       headers: getClientTypeHeaders(),
     });

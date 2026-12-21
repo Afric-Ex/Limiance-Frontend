@@ -1889,7 +1889,9 @@
     "you": "Usted",
     "yourConversations": "Sus conversaciones",
     "yourConversationsDescription": "Seleccione un ticket para leer y responder, o abra una nueva solicitud para obtener ayuda de nuestro equipo.",
-    "yourTickets": "Sus tickets"
+    "yourTickets": "Sus tickets",
+    "faqEmpty": "Aún no hay preguntas frecuentes publicadas.",
+    "faqLoadError": "No se pudieron cargar las preguntas frecuentes. Inténtalo de nuevo."
   },
   "Footer": {
     "about": "Acerca de",

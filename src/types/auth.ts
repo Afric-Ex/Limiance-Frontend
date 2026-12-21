@@ -7,6 +7,7 @@ export interface Register {
   lastName: string;
   username: string;
   country: string;
+  referralCode?: string;
 }
 
 export interface Login {

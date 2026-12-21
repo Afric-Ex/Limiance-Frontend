@@ -448,7 +448,16 @@ export const useAuth = () => {
   )();
 
   const handleRegister = registerForm.onSubmit((values) => {
-    register({ ...values, country });
+    // Referral attribution: store value captured on the signup landing page
+    // (?ref=), with a direct-param fallback when landing on the profile step.
+    const store = useAuthStore.getState();
+    let referralCode = store.referralCode;
+    if (!referralCode && typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      referralCode =
+        params.get("ref") ?? params.get("referral_code") ?? params.get("referralCode") ?? "";
+    }
+    register({ ...values, country, referralCode: referralCode || undefined });
   });
 
   const submitLogin = async (values: Login) => {
