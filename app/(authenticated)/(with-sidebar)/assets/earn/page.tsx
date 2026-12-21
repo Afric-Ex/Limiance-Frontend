@@ -6,6 +6,7 @@ import { EarnHeader } from "@/src/components/earn/earn-header";
 import { RewardNotificationBanner } from "@/src/components/earn/reward-notification-banner";
 import { LimBalanceCard } from "@/src/components/earn/lim-balance-card";
 import { MyRewards } from "@/src/components/earn/my-rewards";
+import { ReferralSection } from "@/src/components/earn/referral-section";
 import { EarnTab } from "@/src/components/assets/earn-tab";
 import { Launchpad } from "@/src/components/earn/launchpad";
 import { ScreenShare } from "@/src/components/snapshot/screen-share";
@@ -74,6 +75,8 @@ function EarnInner() {
       </section>
 
       <MyRewards />
+
+      <ReferralSection />
 
       <EarnTab />
 

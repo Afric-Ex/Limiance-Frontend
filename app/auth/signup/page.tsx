@@ -5,7 +5,8 @@ import SignupImage from "@/public/signup-image.png";
 import { Button, Checkbox, Select } from "@mantine/core";
 import Link from "next/link";
 import { countryData } from "@/src/utils/countries";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useAuthStore } from "@/src/stores/auth-store";
 import { PageSuspense } from "@/src/components/shared/page-suspense";
 import { SignUpPageSkeleton } from "@/src/components/skeletons/auth";
@@ -18,6 +19,16 @@ function SignUp() {
   const [isAgreed, setIsAgreed] = useState(false);
   const country = useAuthStore((state) => state.country);
   const setCountry = useAuthStore((state) => state.setCountry);
+  const setReferralCode = useAuthStore((state) => state.setReferralCode);
+  const searchParams = useSearchParams();
+
+  useEffect(() => {
+    const ref =
+      searchParams?.get("ref") ??
+      searchParams?.get("referral_code") ??
+      searchParams?.get("referralCode");
+    if (ref) setReferralCode(ref.trim());
+  }, [searchParams, setReferralCode]);
 
   return (
     <main className="flex items-center flex-1 overflow-auto px-4 justify-center min-h-hero relative bg-landing bg-cover bg-no-repeat animate-fade-in max-[1150px]:bg-none max-[1150px]:bg-black page-enter">

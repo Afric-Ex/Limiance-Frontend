@@ -6,6 +6,7 @@ import clsx from "clsx";
 import { ActionIcon, Button, Modal, TextInput, Textarea } from "@mantine/core";
 import {
   supportService,
+  supportPublicService,
   supportKeys,
   normalizeTicketList,
   normalizeTicketDetail,
@@ -21,6 +22,8 @@ import {
   RiCheckDoubleLine,
   RiSearchLine,
   RiRefreshLine,
+  RiQuestionLine,
+  RiArrowDownSLine,
 } from "react-icons/ri";
 import {
   MdOutlineSecurity,
@@ -550,6 +553,77 @@ function TicketItem({
   );
 }
 
+// ─── Public FAQs (admin CMS) ──────────────────────────────────────────────────
+
+function FaqSection() {
+  const t = useTranslations("Support");
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const { data: faqs, isLoading, isError, refetch } = useQuery({
+    queryKey: supportKeys.faqs(),
+    queryFn: () => supportPublicService.getPublicFAQs(),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
+  return (
+    <section className="shrink-0 overflow-hidden rounded-2xl border border-white/[0.07] bg-elevated shadow-card">
+      <div className="flex items-center gap-3 border-b border-white/[0.06] px-4 py-3.5">
+        <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-primary/20 bg-primary/[0.1] text-primary">
+          <RiQuestionLine size={17} />
+        </span>
+        <h2 className="text-sm font-semibold text-white">{t("faq")}</h2>
+      </div>
+      <div className="max-h-[260px] overflow-y-auto">
+        {isLoading ? (
+          Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="mx-4 my-3 h-10 animate-pulse rounded-xl bg-muted" />
+          ))
+        ) : isError ? (
+          <div className="flex flex-col items-center gap-2 px-5 py-8 text-center">
+            <p className="text-sm text-white/55">{t("faqLoadError")}</p>
+            <Button variant="subtle" size="xs" onClick={() => void refetch()} className="!text-primary">
+              {t("tryAgain")}
+            </Button>
+          </div>
+        ) : !faqs || faqs.length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-white/45">{t("faqEmpty")}</p>
+        ) : (
+          faqs.map((faq) => {
+            const open = openId === faq.id;
+            return (
+              <div key={faq.id || faq.question} className="border-b border-white/[0.05] last:border-b-0">
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setOpenId(open ? null : faq.id)}
+                  className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.035]"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-white/85">{faq.question}</span>
+                    <span className="mt-0.5 block text-[11px] uppercase tracking-wider text-white/35">
+                      {faq.category}
+                    </span>
+                  </span>
+                  <RiArrowDownSLine
+                    size={18}
+                    className={clsx("shrink-0 text-white/40 transition-transform", open && "rotate-180")}
+                  />
+                </button>
+                {open && (
+                  <p className="whitespace-pre-wrap px-4 pb-4 text-sm leading-6 text-white/55">
+                    {faq.answer}
+                  </p>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </section>
+  );
+}
+
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 function SupportPageInner() {
@@ -756,6 +830,8 @@ function SupportPageInner() {
           )}
         </div>
       </div>
+
+      <FaqSection />
 
       {/* Create modal */}
       {showCreate && <CreateTicketModal onClose={() => setShowCreate(false)} />}

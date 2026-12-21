@@ -1889,7 +1889,9 @@
     "you": "You",
     "yourConversations": "Your conversations",
     "yourConversationsDescription": "Select a ticket to read and reply, or open a new request to get help from our team.",
-    "yourTickets": "Your tickets"
+    "yourTickets": "Your tickets",
+    "faqEmpty": "No FAQs are published yet.",
+    "faqLoadError": "FAQs couldn't be loaded. Please try again."
   },
   "Footer": {
     "about": "About",

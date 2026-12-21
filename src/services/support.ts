@@ -161,4 +161,67 @@ export const supportKeys = {
   all: ["support"] as const,
   tickets: () => [...supportKeys.all, "tickets"] as const,
   ticket: (id: string) => [...supportKeys.all, "ticket", id] as const,
+  faqs: (category?: string) => [...supportKeys.all, "faqs", category ?? "all"] as const,
+  config: () => [...supportKeys.all, "config"] as const,
+};
+
+// ─── Public FAQs (admin CMS → gateway GET /api/v1/support/faqs) ─────────────
+
+export interface SupportFAQ {
+  id: string;
+  category: string;
+  question: string;
+  answer: string;
+  sortOrder: number;
+}
+
+export const normalizeFAQs = (res: any): SupportFAQ[] => {
+  const list: any[] = Array.isArray(res?.data?.data)
+    ? res.data.data
+    : Array.isArray(res?.data)
+      ? res.data
+      : Array.isArray(res)
+        ? res
+        : [];
+  return list
+    .filter((f) => f && (f.is_published ?? f.isPublished ?? true) !== false)
+    .map((f) => ({
+      id: String(f.id ?? ""),
+      category: String(f.category ?? "general"),
+      question: String(f.question ?? ""),
+      answer: String(f.answer ?? ""),
+      sortOrder: Number(f.sort_order ?? f.sortOrder ?? 0) || 0,
+    }))
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+};
+
+// ─── Support/live-chat config (gateway GET /api/v1/support/config) ──────────
+
+export interface SupportConfig {
+  liveChatEnabled: boolean;
+  liveChatProvider: string;
+  widgetId: string;
+}
+
+export const normalizeSupportConfig = (res: any): SupportConfig => {
+  const body = res?.data?.data ?? res?.data ?? res ?? {};
+  return {
+    liveChatEnabled: Boolean(body.liveChatEnabled ?? body.live_chat_enabled),
+    liveChatProvider: String(body.liveChatProvider ?? body.live_chat_provider ?? ""),
+    widgetId: String(body.widgetId ?? body.widget_id ?? ""),
+  };
+};
+
+export const supportPublicService = {
+  getPublicFAQs: async (category?: string): Promise<SupportFAQ[]> => {
+    const response = await api.get("support/faqs", {
+      params: category ? { category } : undefined,
+    });
+    return normalizeFAQs(response.data);
+  },
+
+  getSupportConfig: async (): Promise<SupportConfig> => {
+    const response = await api.get("support/config");
+    return normalizeSupportConfig(response.data);
+  },
 };
