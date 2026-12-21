@@ -20,6 +20,7 @@ const NO_FOOTER_ROUTES = [
   "/buy-crypto",
   "/rewards-hub",
   "/markets",
+  "/launchpad",
 ];
 
 export const AppContainer = ({ children }: { children: ReactNode }) => {

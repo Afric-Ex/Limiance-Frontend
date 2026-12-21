@@ -111,6 +111,7 @@ export default function LaunchpadDetailPage() {
     () => assets.find((a) => a.symbol === asset) ?? assets[0],
     [assets, asset],
   );
+  const selectedRefundAsset = refundAsset || assets[0]?.symbol || "";
 
   const invalidateUserData = () => {
     if (!project?.id) return;
@@ -135,33 +136,33 @@ export default function LaunchpadDetailPage() {
         amount,
         saleAmount: estimateSaleAmount(),
       }),
-    onSuccess: () => {
-      successNotification("Contribution recorded");
+      onSuccess: () => {
+      successNotification("Committed from your Spot wallet");
       setAmount("");
       invalidateUserData();
     },
-    onError: () => errorNotification("Could not record contribution"),
+    onError: () => errorNotification("Could not commit contribution"),
   });
 
   const claimMutation = useMutation({
     mutationFn: () => launchpadService.claim({ projectId: project!.id, amount: claimAmount }),
     onSuccess: () => {
-      successNotification("Claim recorded");
+      successNotification("Tokens credited to your Spot wallet");
       setClaimAmount("");
       invalidateUserData();
     },
-    onError: () => errorNotification("Could not record claim"),
+    onError: () => errorNotification("Could not claim tokens"),
   });
 
   const refundMutation = useMutation({
     mutationFn: () =>
-      launchpadService.refund({ projectId: project!.id, asset: refundAsset, amount: refundAmount }),
+      launchpadService.refund({ projectId: project!.id, asset: selectedRefundAsset, amount: refundAmount }),
     onSuccess: () => {
-      successNotification("Refund request recorded");
+      successNotification("Refund credited to your Spot wallet");
       setRefundAmount("");
       invalidateUserData();
     },
-    onError: () => errorNotification("Could not record refund"),
+    onError: () => errorNotification("Could not process refund"),
   });
 
   const inputClass =
@@ -346,7 +347,7 @@ export default function LaunchpadDetailPage() {
                   onClick={() => contributeMutation.mutate()}
                   className="min-h-10 rounded-xl bg-primary text-sm font-semibold text-white transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {contributeMutation.isPending ? "Recording…" : isLive ? "Record contribution" : "Sale not live"}
+                  {contributeMutation.isPending ? "Committing…" : isLive ? "Commit from Spot wallet" : "Sale not live"}
                 </button>
               </>
             )}
@@ -384,7 +385,7 @@ export default function LaunchpadDetailPage() {
             </div>
             <div className="flex gap-2">
               <select
-                value={refundAsset || assets[0]?.symbol || ""}
+                value={selectedRefundAsset}
                 onChange={(e) => setRefundAsset(e.currentTarget.value)}
                 className={inputClass}
                 aria-label="Refund asset"
@@ -413,8 +414,7 @@ export default function LaunchpadDetailPage() {
               </button>
             </div>
             <p className="text-[10px] leading-4 text-white/30">
-              Claims and refunds are recorded after their on-chain transaction; the smart contract remains the
-              source of truth for funds.
+              Contributions, token claims, and refunds settle directly with your Limiance Spot wallet.
             </p>
           </section>
 

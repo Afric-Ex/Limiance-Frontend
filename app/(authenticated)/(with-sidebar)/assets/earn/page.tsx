@@ -8,7 +8,6 @@ import { LimBalanceCard } from "@/src/components/earn/lim-balance-card";
 import { MyRewards } from "@/src/components/earn/my-rewards";
 import { ReferralSection } from "@/src/components/earn/referral-section";
 import { EarnTab } from "@/src/components/assets/earn-tab";
-import { Launchpad } from "@/src/components/earn/launchpad";
 import { ScreenShare } from "@/src/components/snapshot/screen-share";
 
 /**
@@ -56,7 +55,7 @@ function EarnInner() {
               <p className="text-[10px] font-semibold uppercase tracking-wider text-white/35">
                 Product types
               </p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-white">07</p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-white">04</p>
             </div>
             <div className="min-w-0 border-l border-white/[0.07] pl-3">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-white/35">
@@ -79,8 +78,6 @@ function EarnInner() {
       <ReferralSection />
 
       <EarnTab />
-
-      <Launchpad />
       </ScreenShare>
     </main>
   );

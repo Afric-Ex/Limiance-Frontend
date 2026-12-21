@@ -147,6 +147,9 @@ export const launchpadService = {
     limit?: number;
   }): Promise<LaunchpadProjectPage> => {
     const response = await api.get("launchpad/projects", { params });
+    if (response.data?.success === false) {
+      throw new Error(String(response.data?.error ?? "Failed to load projects"));
+    }
     const data = response.data?.data ?? {};
     return {
       projects: asArray(data.projects).map(normalizeProject),

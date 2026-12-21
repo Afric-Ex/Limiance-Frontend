@@ -24,9 +24,6 @@ const productTabs = [
   "Simple Earn",
   "Staking",
   "Launchpad",
-  "Pool Savings",
-  "Dual Investment",
-  "Auto Invest",
   "Smart Trend",
 ];
 
