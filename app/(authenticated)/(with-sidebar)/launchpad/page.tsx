@@ -104,7 +104,7 @@ export default function LaunchpadListPage() {
         title="Launchpad"
         description="Discover and participate in new token sales on Limiance."
         icon={<RiRocketLine size={20} />}
-        eyebrow="Earn"
+        eyebrow="Token Sales"
         action={
           <button
             type="button"
