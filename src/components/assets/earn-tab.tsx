@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   Tabs,
   TabsList,
@@ -19,6 +20,8 @@ import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { MdClose, MdOutlineInfo, MdOutlineLock, MdOutlineSavings } from "react-icons/md";
 import { useTranslations } from "next-intl";
+import { launchpadKeys, launchpadService } from "@/src/services/launchpad";
+import { LaunchpadStatusBadge } from "@/src/components/launchpad/status-badge";
 
 const productTabs = [
   "Simple Earn",
@@ -262,6 +265,7 @@ export const EarnTab = ({
   onProductTabChange?: (tab: string) => void;
 } = {}) => {
   const t = useTranslations("Earn");
+  const commonT = useTranslations("Common");
   const [mainTab, setMainTab] = useState("Products");
   const [internalProductTab, setInternalProductTab] = useState(productTabs[0]);
   const productTab =
@@ -298,6 +302,18 @@ export const EarnTab = ({
     queryKey: earnKeys.myRewards,
     queryFn: () => earnService.myRewards(),
     staleTime: 30_000,
+  });
+
+  const {
+    data: launchpadData,
+    isLoading: launchpadLoading,
+    isError: launchpadError,
+    refetch: refetchLaunchpad,
+  } = useQuery({
+    queryKey: launchpadKeys.list({ limit: "3" }),
+    queryFn: () => launchpadService.listProjects({ limit: 3 }),
+    enabled: productTab === "Launchpad",
+    staleTime: 60_000,
   });
 
   const { mutate: unstake, isPending: unstaking } = useMutation({
@@ -524,30 +540,102 @@ export const EarnTab = ({
 
             {productTabs.slice(2).map((item) => (
               <TabsPanel key={item} value={item}>
-                <div className="grid min-h-[270px] grid-cols-1 overflow-hidden rounded-2xl border border-white/[0.07] bg-surface lg:grid-cols-[minmax(0,1fr)_260px]">
-                  <div className="flex flex-col justify-center p-5 sm:p-8">
-                    <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/20 bg-primary/[0.1] text-primary">
-                      <MdOutlineInfo size={22} />
-                    </span>
-                    <span className="mb-2 w-fit rounded-full border border-amber-400/20 bg-amber-400/[0.08] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                      Coming soon
-                    </span>
-                    <h3 className="text-lg font-semibold text-white">{item}</h3>
-                    <p className="mt-2 max-w-xl text-sm leading-6 text-white/50">
-                      {t(UPCOMING_PRODUCT_KEYS[item])}
-                    </p>
+                {item === "Launchpad" ? (
+                  <div className="flex flex-col gap-4 rounded-2xl border border-white/[0.07] bg-surface p-4 sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-base font-semibold text-white">{item}</h3>
+                        <p className="mt-1 text-xs text-white/45">{t("upcomingLaunchpad")}</p>
+                      </div>
+                      <Link
+                        href="/launchpad"
+                        className="inline-flex min-h-9 items-center rounded-lg bg-primary px-3.5 text-xs font-semibold text-white transition-colors hover:bg-primary/90"
+                      >
+                        {commonT("viewAll")}
+                      </Link>
+                    </div>
+                    {launchpadLoading ? (
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {Array.from({ length: 3 }).map((_, index) => (
+                          <div key={index} className="h-32 animate-pulse rounded-xl bg-white/[0.04]" />
+                        ))}
+                      </div>
+                    ) : launchpadError ? (
+                      <div className="flex min-h-28 flex-col items-center justify-center gap-2 rounded-xl border border-white/[0.06] bg-black/10 text-center">
+                        <p className="text-sm text-white/55">{t("loadProductsError")}</p>
+                        <button
+                          type="button"
+                          onClick={() => void refetchLaunchpad()}
+                          className="text-xs font-semibold text-primary underline"
+                        >
+                          {commonT("retry")}
+                        </button>
+                      </div>
+                    ) : launchpadData?.projects.length ? (
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {launchpadData.projects.map((project) => (
+                          <Link
+                            key={project.id || project.slug}
+                            href={`/launchpad/${encodeURIComponent(project.slug || project.id)}`}
+                            className="flex min-w-0 flex-col gap-3 rounded-xl border border-white/[0.07] bg-black/10 p-4 transition-colors hover:border-primary/30 hover:bg-white/[0.025]"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.03] text-xs font-bold text-primary">
+                                {project.logo_url ? (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img src={project.logo_url} alt="" className="h-full w-full object-cover" />
+                                ) : (
+                                  project.symbol.slice(0, 3) || project.name.slice(0, 1)
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-semibold text-white">{project.name}</p>
+                                <p className="text-[11px] text-white/40">{project.symbol}</p>
+                              </div>
+                              <LaunchpadStatusBadge status={project.status} />
+                            </div>
+                            <p className="line-clamp-2 min-h-8 text-xs leading-4 text-white/50">
+                              {project.summary || project.sale_type}
+                            </p>
+                            <div className="flex justify-between gap-2 border-t border-white/[0.06] pt-2 text-[10px] text-white/40">
+                              <span className="truncate">Starts {project.start_time ? new Date(project.start_time).toLocaleDateString() : "—"}</span>
+                              <span className="truncate">Hard cap {project.hard_cap || "—"}</span>
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="flex min-h-28 items-center justify-center rounded-xl border border-white/[0.06] bg-black/10 text-sm text-white/45">
+                        No launchpad projects available yet.
+                      </div>
+                    )}
                   </div>
-                  <div className="flex flex-col justify-center gap-3 border-t border-white/[0.06] bg-white/[0.015] p-5 lg:border-l lg:border-t-0">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-white/35">{t("onThisPage")}</p>
-                    <p className="text-xs leading-5 text-white/50">
-                      Product availability and terms will be shown here before you can participate.
-                    </p>
-                    <div className="mt-1 flex items-center gap-2 text-xs font-semibold text-primary">
-                      <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-                      Product details coming soon
+                ) : (
+                  <div className="grid min-h-[270px] grid-cols-1 overflow-hidden rounded-2xl border border-white/[0.07] bg-surface lg:grid-cols-[minmax(0,1fr)_260px]">
+                    <div className="flex flex-col justify-center p-5 sm:p-8">
+                      <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/20 bg-primary/[0.1] text-primary">
+                        <MdOutlineInfo size={22} />
+                      </span>
+                      <span className="mb-2 w-fit rounded-full border border-amber-400/20 bg-amber-400/[0.08] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        Coming soon
+                      </span>
+                      <h3 className="text-lg font-semibold text-white">{item}</h3>
+                      <p className="mt-2 max-w-xl text-sm leading-6 text-white/50">
+                        {t(UPCOMING_PRODUCT_KEYS[item])}
+                      </p>
+                    </div>
+                    <div className="flex flex-col justify-center gap-3 border-t border-white/[0.06] bg-white/[0.015] p-5 lg:border-l lg:border-t-0">
+                      <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-white/35">{t("onThisPage")}</p>
+                      <p className="text-xs leading-5 text-white/50">
+                        Product availability and terms will be shown here before you can participate.
+                      </p>
+                      <div className="mt-1 flex items-center gap-2 text-xs font-semibold text-primary">
+                        <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                        Product details coming soon
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
               </TabsPanel>
             ))}
           </Tabs>
