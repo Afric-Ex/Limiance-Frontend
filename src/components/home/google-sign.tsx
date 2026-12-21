@@ -1,10 +1,12 @@
 "use client";
 
 import { GoogleLogin } from "@react-oauth/google";
+import { useAuth } from "@/src/hooks/queries/use-auth";
 
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
 
 export const GoogleSign = () => {
+  const { submitSocialLogin } = useAuth();
   if (!GOOGLE_CLIENT_ID) return null;
 
   return (
@@ -12,9 +14,10 @@ export const GoogleSign = () => {
       size="large"
       type="icon"
       theme="outline"
-      onSuccess={() => {
-        // Stub: auth wiring is not implemented yet. The Google credential is a
-        // bearer token - never log or persist it.
+      onSuccess={(credentialResponse) => {
+        if (credentialResponse.credential) {
+          submitSocialLogin(credentialResponse.credential);
+        }
       }}
       onError={() => {
         // Login failed; no action taken.
