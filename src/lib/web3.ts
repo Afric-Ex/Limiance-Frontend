@@ -103,3 +103,69 @@ export const TOKEN_CLAIM_ABI = [
     outputs: [],
   },
 ] as const;
+
+export const LAUNCHPAD_FACTORY_ADDRESS_BY_CHAIN: Record<number, `0x${string}`> = {
+  5042002: "0x3F3a5473A518c76BACaBA591cB50880Ab599962c",
+};
+
+export const LAUNCHPAD_FACTORY_ABI = [
+  {
+    type: "function",
+    name: "createProject",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "id", type: "bytes32" },
+      {
+        name: "input",
+        type: "tuple",
+        components: [
+          { name: "saleToken", type: "address" },
+          { name: "treasury", type: "address" },
+          { name: "stakingAllocation", type: "address" },
+          { name: "startTime", type: "uint64" },
+          { name: "endTime", type: "uint64" },
+          { name: "softCap", type: "uint256" },
+          { name: "hardCap", type: "uint256" },
+          { name: "perUserCap", type: "uint256" },
+          { name: "minContribution", type: "uint256" },
+          { name: "saleType", type: "uint8" },
+          { name: "allocationMode", type: "uint8" },
+          { name: "maxOversubscriptionBps", type: "uint256" },
+          { name: "tgeBps", type: "uint16" },
+          { name: "vestingCliff", type: "uint64" },
+          { name: "vestingDuration", type: "uint64" },
+          { name: "refundPeriod", type: "uint64" },
+          { name: "claimGrace", type: "uint64" },
+        ],
+      },
+    ],
+    outputs: [
+      {
+        name: "p",
+        type: "tuple",
+        components: [
+          { name: "sale", type: "address" },
+          { name: "claim", type: "address" },
+          { name: "escrow", type: "address" },
+          { name: "vesting", type: "address" },
+          { name: "saleToken", type: "address" },
+          { name: "treasury", type: "address" },
+          { name: "createdAt", type: "uint64" },
+        ],
+      },
+    ],
+  },
+  {
+    type: "event",
+    name: "ProjectCreated",
+    inputs: [
+      { name: "id", type: "bytes32", indexed: true },
+      { name: "sale", type: "address", indexed: false },
+      { name: "claim", type: "address", indexed: false },
+      { name: "escrow", type: "address", indexed: false },
+      { name: "vesting", type: "address", indexed: false },
+      { name: "saleToken", type: "address", indexed: false },
+      { name: "treasury", type: "address", indexed: false },
+    ],
+  },
+] as const;

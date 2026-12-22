@@ -269,4 +269,18 @@ export const launchpadService = {
     const projects = response.data?.data?.projects;
     return (Array.isArray(projects) ? projects : []) as LaunchpadProject[];
   },
+
+  recordDeployment: async (
+    projectId: string,
+    payload: {
+      chain_id: number;
+      sale_contract: string;
+      claim_contract: string;
+      escrow_contract: string;
+      vesting_contract: string;
+    },
+  ) => {
+    const response = await api.post(`launchpad/applications/${encodeURIComponent(projectId)}/deployed`, payload);
+    return (response.data?.project ?? null) as LaunchpadProject | null;
+  },
 };

@@ -4,13 +4,16 @@ import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAppKit } from "@reown/appkit/react";
-import { useAccount } from "wagmi";
+import { useAccount, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
+import { isAddress, keccak256, parseEventLogs, parseUnits, stringToHex, zeroAddress, type Address } from "viem";
 import { RiArrowLeftLine, RiRocketLine, RiWallet3Line } from "react-icons/ri";
 import {
   launchpadKeys,
   launchpadService,
   type LaunchpadApplicationPayload,
+  type LaunchpadProject,
 } from "@/src/services/launchpad";
+import { LAUNCHPAD_FACTORY_ABI, LAUNCHPAD_FACTORY_ADDRESS_BY_CHAIN } from "@/src/lib/web3";
 import { errorNotification, successNotification } from "@/src/lib/notification-handler";
 
 const inputClass =
@@ -28,7 +31,11 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 export default function LaunchpadApplyPage() {
   const qc = useQueryClient();
   const { open: openWalletModal } = useAppKit();
-  const { address: walletAddress, isConnected } = useAccount();
+  const { address: walletAddress, isConnected, chainId: walletChainId } = useAccount();
+  const { switchChainAsync } = useSwitchChain();
+  const { writeContractAsync } = useWriteContract();
+  const arcPublicClient = usePublicClient({ chainId: 5042002 });
+  const [deployingId, setDeployingId] = useState<string | null>(null);
 
   const [form, setForm] = useState<LaunchpadApplicationPayload>({
     name: "",
@@ -86,6 +93,88 @@ export default function LaunchpadApplyPage() {
       errorNotification(err instanceof Error ? err.message : "Could not submit application");
     },
   });
+
+  const handleOwnerDeploy = async (app: LaunchpadProject) => {
+    const targetChainId = app.chain_id && app.chain_id > 0 ? app.chain_id : 5042002;
+    const factoryAddr = LAUNCHPAD_FACTORY_ADDRESS_BY_CHAIN[targetChainId];
+    if (!factoryAddr) {
+      errorNotification(`No LaunchpadFactory configured for chain ${targetChainId}`);
+      return;
+    }
+    if (!isConnected || !walletAddress) {
+      await openWalletModal();
+      errorNotification("Connect your project wallet first");
+      return;
+    }
+    if (!isAddress(app.sale_token_address) || !isAddress(app.treasury_address || walletAddress)) {
+      errorNotification("Valid EVM sale token and treasury addresses are required");
+      return;
+    }
+    setDeployingId(app.id);
+    try {
+      if (walletChainId !== targetChainId) {
+        await switchChainAsync({ chainId: targetChainId });
+      }
+      if (!arcPublicClient) throw new Error("RPC client unavailable");
+      const idBytes32 = keccak256(stringToHex(app.slug || app.id));
+      const nowSec = Math.floor(Date.now() / 1000);
+      const startSec = app.start_time ? Math.floor(new Date(app.start_time).getTime() / 1000) : nowSec + 600;
+      const endSec = app.end_time ? Math.floor(new Date(app.end_time).getTime() / 1000) : startSec + 7 * 86400;
+
+      const hash = await writeContractAsync({
+        address: factoryAddr,
+        abi: LAUNCHPAD_FACTORY_ABI,
+        functionName: "createProject",
+        account: walletAddress,
+        chain: arcPublicClient.chain,
+        args: [
+          idBytes32,
+          {
+            saleToken: app.sale_token_address as Address,
+            treasury: (app.treasury_address || walletAddress) as Address,
+            stakingAllocation: zeroAddress,
+            startTime: BigInt(startSec),
+            endTime: BigInt(endSec),
+            softCap: parseUnits(String(app.soft_cap || "0"), 18),
+            hardCap: parseUnits(String(app.hard_cap || "1"), 18),
+            perUserCap: parseUnits(String(app.per_user_cap || "0"), 18),
+            minContribution: parseUnits(String(app.min_contribution || "0"), 18),
+            saleType: 0,
+            allocationMode: app.allocation_mode === "PRO_RATA" ? 1 : 0,
+            maxOversubscriptionBps: BigInt(0),
+            tgeBps: Number(app.tge_bps || 0),
+            vestingCliff: BigInt(Number(app.vesting_cliff_days || 0) * 86400),
+            vestingDuration: BigInt(Number(app.vesting_duration_days || 0) * 86400),
+            refundPeriod: BigInt(Number(app.refund_period_days || 30) * 86400),
+            claimGrace: BigInt(Number(app.claim_grace_days || 365) * 86400),
+          },
+        ],
+      });
+
+      const receipt = await arcPublicClient.waitForTransactionReceipt({ hash });
+      const created = parseEventLogs({
+        abi: LAUNCHPAD_FACTORY_ABI,
+        logs: receipt.logs,
+        eventName: "ProjectCreated",
+      });
+      const args = created?.[0]?.args;
+      if (!args) throw new Error("ProjectCreated event missing from receipt");
+
+      await launchpadService.recordDeployment(app.id, {
+        chain_id: targetChainId,
+        sale_contract: args.sale,
+        claim_contract: args.claim,
+        escrow_contract: args.escrow,
+        vesting_contract: args.vesting,
+      });
+      successNotification("On-chain contracts deployed and saved! Pending admin publish.");
+      void qc.invalidateQueries({ queryKey: launchpadKeys.myApplications() });
+    } catch (err: unknown) {
+      errorNotification(err instanceof Error ? err.message : "On-chain deployment failed");
+    } finally {
+      setDeployingId(null);
+    }
+  };
 
   return (
     <main className="mx-auto flex w-full max-w-[1100px] flex-col gap-6 pb-10 page-enter">
@@ -220,9 +309,26 @@ export default function LaunchpadApplyPage() {
                     <p className="mt-0.5 text-white/50">Admin note: {app.review_notes}</p>
                   )}
                 </div>
-                <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/75">
-                  {app.review_status || "PENDING_REVIEW"}
-                </span>
+                <div className="flex items-center gap-2">
+                  {app.review_status === "APPROVED" &&
+                    (app.settlement_mode || "CEX").toUpperCase() === "ONCHAIN" &&
+                    !app.sale_contract && (
+                      <button
+                        type="button"
+                        disabled={deployingId === app.id}
+                        onClick={() => void handleOwnerDeploy(app)}
+                        className="rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
+                      >
+                        {deployingId === app.id ? "Deploying…" : "Deploy On-Chain"}
+                      </button>
+                    )}
+                  {app.sale_contract && (
+                    <span className="text-[10px] text-emerald-400">Contracts deployed</span>
+                  )}
+                  <span className="rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/75">
+                    {app.review_status || "PENDING_REVIEW"}
+                  </span>
+                </div>
               </li>
             ))}
           </ul>
