@@ -106,15 +106,24 @@ export default function LaunchpadListPage() {
         icon={<RiRocketLine size={20} />}
         eyebrow="Token Sales"
         action={
-          <button
-            type="button"
-            onClick={() => void refetch()}
-            disabled={isFetching}
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 text-sm font-semibold text-white/70 transition-colors hover:bg-white/[0.07] hover:text-white disabled:opacity-50"
-          >
-            <RiRefreshLine size={16} className={isFetching ? "animate-spin" : ""} />
-            Refresh
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/launchpad/apply"
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary/90"
+            >
+              <RiRocketLine size={16} />
+              Apply to Launch
+            </Link>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              disabled={isFetching}
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 text-sm font-semibold text-white/70 transition-colors hover:bg-white/[0.07] hover:text-white disabled:opacity-50"
+            >
+              <RiRefreshLine size={16} className={isFetching ? "animate-spin" : ""} />
+              Refresh
+            </button>
+          </div>
         }
       />
 

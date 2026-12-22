@@ -47,6 +47,9 @@ export interface LaunchpadProject {
   sale_type: string;
   allocation_mode: string;
   settlement_mode?: string;
+  owner_user_id?: string;
+  review_status?: string;
+  review_notes?: string;
   start_time: string;
   end_time: string;
   soft_cap: string;
@@ -136,7 +139,36 @@ export const launchpadKeys = {
   contributions: (projectId?: string) => [...launchpadKeys.all, "contributions", projectId ?? "all"] as const,
   allocations: (projectId?: string) => [...launchpadKeys.all, "allocations", projectId ?? "all"] as const,
   refunds: (projectId?: string) => [...launchpadKeys.all, "refunds", projectId ?? "all"] as const,
+  myApplications: () => [...launchpadKeys.all, "my-applications"] as const,
 };
+
+export interface LaunchpadApplicationPayload {
+  name: string;
+  slug?: string;
+  symbol: string;
+  summary?: string;
+  description?: string;
+  whitepaper_url?: string;
+  website_url?: string;
+  twitter_url?: string;
+  telegram_url?: string;
+  tokenomics_json?: string;
+  team_json?: string;
+  settlement_mode: "CEX" | "ONCHAIN";
+  chain_id?: number;
+  sale_token_address?: string;
+  treasury_address?: string;
+  sale_type?: string;
+  allocation_mode?: string;
+  soft_cap?: string;
+  hard_cap?: string;
+  per_user_cap?: string;
+  min_contribution?: string;
+  token_price?: string;
+  tge_bps?: number;
+  vesting_cliff_days?: number;
+  vesting_duration_days?: number;
+}
 
 export const launchpadService = {
   listProjects: async (params?: {
@@ -225,5 +257,16 @@ export const launchpadService = {
   refund: async (payload: { projectId: string; asset: string; amount: string; txHash?: string }) => {
     const response = await api.post("launchpad/refund", payload);
     return response.data;
+  },
+
+  submitApplication: async (payload: LaunchpadApplicationPayload) => {
+    const response = await api.post("launchpad/applications", payload);
+    return (response.data?.project ?? null) as LaunchpadProject | null;
+  },
+
+  getMyApplications: async () => {
+    const response = await api.get("launchpad/applications/mine");
+    const projects = response.data?.data?.projects;
+    return (Array.isArray(projects) ? projects : []) as LaunchpadProject[];
   },
 };
