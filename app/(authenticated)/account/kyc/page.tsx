@@ -15,7 +15,7 @@ const SumsubWebSdk = dynamic(() => import("@sumsub/websdk-react"), {
   loading: () => <Loader size="sm" color="blue" />,
 });
 import { useUserStore } from "@/src/stores/user-store";
-import { getKycAccessToken, isKycApproved } from "@/src/lib/normalize-kyc-status";
+import { getKycAccessToken, getKycHostedUrl, isKycApproved } from "@/src/lib/normalize-kyc-status";
 import { PageSuspense } from "@/src/components/shared/page-suspense";
 import { AccountKycSkeleton } from "@/src/components/skeletons/account";
 import { AccountPageHeader } from "@/src/components/settings/account-page-header";
@@ -30,6 +30,7 @@ function KycPageInner() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
   const [activeToken, setActiveToken] = useState<string | null>(null);
+  const [hostedUrl, setHostedUrl] = useState<string | null>(null);
   const user = useUserStore((state) => state.user);
   const setUser = useUserStore((state) => state.setUser);
   const fetchUser = useUserStore((state) => state.fetchUser);
@@ -43,6 +44,14 @@ function KycPageInner() {
   const { mutate: startKyc, isPending: startingKyc } = useMutation({
     mutationFn: () => userService.startKycSession(),
     onSuccess: async (res) => {
+      const url = getKycHostedUrl(res as any);
+      if (url) {
+        setHostedUrl(url);
+        window.open(url, "_blank", "noopener,noreferrer");
+        setPolling(true);
+        setPollCount(0);
+        return;
+      }
       const token = getKycAccessToken(res as any);
       if (!token || typeof token !== "string") {
         errorMessageHandler(new Error(t("unableToStart")));
@@ -59,6 +68,14 @@ function KycPageInner() {
   const { mutate: startTier2Kyc, isPending: startingTier2 } = useMutation({
     mutationFn: () => userService.upgradeKyc(),
     onSuccess: async (res) => {
+      const url = getKycHostedUrl(res as any);
+      if (url) {
+        setHostedUrl(url);
+        window.open(url, "_blank", "noopener,noreferrer");
+        setPolling(true);
+        setPollCount(0);
+        return;
+      }
       const token = getKycAccessToken(res as any);
       if (!token || typeof token !== "string") {
         errorMessageHandler(new Error(t("unableToStartTier2")));
@@ -182,6 +199,22 @@ function KycPageInner() {
       {showBanner && (
         <div className="p-3 bg-success-6/10 border border-success-6/30 rounded-lg text-success-6 text-sm text-center font-medium animate-fade-in">
           {t("documentsSubmitted")}
+        </div>
+      )}
+
+      {hostedUrl && (
+        <div className="account-card flex flex-col items-center gap-3 p-6 text-center">
+          <p className="text-sm text-white/80">
+            Complete your verification in the Sumsub tab that opened, or click below to reopen it.
+          </p>
+          <a
+            href={hostedUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary/90"
+          >
+            Open Sumsub Verification
+          </a>
         </div>
       )}
 

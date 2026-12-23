@@ -68,3 +68,17 @@ export const getKycAccessToken = (response: Record<string, any> | null | undefin
 
   return typeof token === "string" ? token : "";
 };
+
+export const getKycHostedUrl = (response: Record<string, any> | null | undefined) => {
+  if (!response || typeof response !== "object") {
+    return "";
+  }
+  const data = response.data && typeof response.data === "object" ? response.data : {};
+  const url =
+    response.hostedUrl ??
+    response.hosted_url ??
+    data.hostedUrl ??
+    data.hosted_url ??
+    "";
+  return typeof url === "string" ? url : "";
+};

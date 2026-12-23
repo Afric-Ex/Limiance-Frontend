@@ -8,7 +8,7 @@ import dynamic from "next/dynamic";
 const SumsubWebSdk = dynamic(() => import("@sumsub/websdk-react"), {
   ssr: false,
 });
-import { getKycAccessToken } from "@/src/lib/normalize-kyc-status";
+import { getKycAccessToken, getKycHostedUrl } from "@/src/lib/normalize-kyc-status";
 import { PageSuspense } from "@/src/components/shared/page-suspense";
 import { VerifyIdentityStartPageSkeleton } from "@/src/components/skeletons/auth";
 import { HeroDecorations } from "@/src/components/shared/hero-decorations";
@@ -21,13 +21,20 @@ function StartInner() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [activeToken, setActiveToken] = useState<string | null>(null);
+  const [hostedUrl, setHostedUrl] = useState<string | null>(null);
 
   const handleStartKyc = async () => {
     setLoading(true);
     setError("");
     try {
       const res = await auth.startKyc();
+      const url = getKycHostedUrl(res as any);
       const token = getKycAccessToken(res as any);
+      if (url) {
+        setHostedUrl(url);
+        window.location.href = url;
+        return;
+      }
       if (!token || typeof token !== "string") {
         setError(t("unableToStartVerification"));
         setLoading(false);
@@ -83,7 +90,17 @@ function StartInner() {
         <h2 className="text-4xl max-[600px]:text-2xl font-bold">{t("verifyYourIdentity")}</h2>
       </div>
       <div className="flex items-center justify-center flex-1">
-        {activeToken ? (
+        {hostedUrl ? (
+          <div className="w-full max-w-md rounded-xl border border-white/10 bg-white/5 p-6 text-center flex flex-col gap-4">
+            <p className="text-sm text-white/75">Opening Sumsub verification…</p>
+            <a
+              href={hostedUrl}
+              className="inline-flex items-center justify-center rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white"
+            >
+              Continue on Sumsub
+            </a>
+          </div>
+        ) : activeToken ? (
           <div className="w-full max-w-md bg-white rounded-lg overflow-hidden p-4">
             <SumsubWebSdk
               accessToken={activeToken}
