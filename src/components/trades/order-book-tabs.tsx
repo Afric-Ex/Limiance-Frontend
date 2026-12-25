@@ -11,6 +11,8 @@ import type { OrderBookEntry } from "@/src/hooks/use-order-book";
 import type { RecentTrade } from "@/src/hooks/use-recent-trades";
 import { getLatestTradePrice } from "@/src/lib/recent-trades";
 import { buildOrderBookSteps } from "@/src/utils/market-precision";
+import type { LimDiscountMarket } from "@/src/types/settings";
+import { MobileTradingMenu } from "@/src/components/trades/mobile-trading-menu";
 
 interface OrderBookTabsProps {
   buyOrders: OrderBookEntry[];
@@ -37,7 +39,8 @@ interface OrderBookTabsProps {
   hideRecentTrades?: boolean;
   expandedMobile?: boolean;
   onExpandOrderBook?: () => void;
-  onOpenLimDiscount?: () => void;
+  menuMarket?: LimDiscountMarket;
+  menuPair?: string;
   pricePrecision?: number;
   tickSize?: number;
   quantityPrecision?: number;
@@ -229,7 +232,8 @@ export function OrderBookTabs({
   hideRecentTrades = false,
   expandedMobile = false,
   onExpandOrderBook,
-  onOpenLimDiscount,
+  menuMarket,
+  menuPair,
   pricePrecision,
   tickSize,
   quantityPrecision,
@@ -238,6 +242,7 @@ export function OrderBookTabs({
   const [viewMode, setViewMode] = useState<ViewMode>("both");
   const [selectedStep, setSelectedStep] = useState<number | null>(null);
   const [priceDir, setPriceDir] = useState<"up" | "down" | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const previousPriceRef = useRef<number | null>(null);
 
   // Best price first on each side, whatever order the feed delivers.
@@ -525,18 +530,26 @@ export function OrderBookTabs({
             <TabsTab value="orderbook">{t("orderBook")}</TabsTab>
             {!hideRecentTrades && <TabsTab value="recentTrades">{t("recentTrade")}</TabsTab>}
           </TabsList>
-          {onOpenLimDiscount && (
+          {menuMarket && menuPair && (
             <button
               type="button"
-              onClick={onOpenLimDiscount}
-              aria-label="LIM fee discount settings"
-              title="LIM fee discount"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Open trading menu"
+              title="Menu"
               className="ml-auto inline-flex h-10 w-9 shrink-0 items-center justify-center rounded text-white/55 transition-colors hover:bg-white/[0.06] hover:text-white min-[1150px]:hidden"
             >
               <MdMoreVert size={18} />
             </button>
           )}
         </div>
+      )}
+      {menuMarket && menuPair && (
+        <MobileTradingMenu
+          opened={menuOpen}
+          onClose={() => setMenuOpen(false)}
+          market={menuMarket}
+          pair={menuPair}
+        />
       )}
       <TabsPanel value="orderbook">
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-1">

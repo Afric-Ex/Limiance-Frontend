@@ -24,7 +24,7 @@ import {
   getFuturesPositionModeWs,
   setFuturesPositionModeWs,
 } from '@/src/lib/order-ws';
-import { FeeRiskBanner, openFuturesRiskSpecsModal, openUnifiedAccountModal } from '@/src/components/trades/fee-risk-banner';
+import { openFuturesRiskSpecsModal, openUnifiedAccountModal } from '@/src/components/trades/fee-risk-banner';
 import { openLimDiscountPanel } from '@/src/components/trades/lim-discount-panel';
 import { openTradeOrderConfirmation, type TradeConfirmationRow } from '@/src/components/trades/trade-order-confirmation-modal';
 import { useTradeConfirmations, type TradeConfirmationKey } from '@/src/hooks/use-trade-confirmations';
@@ -188,6 +188,7 @@ function FuturesTradesInner() {
   const [conditionalKind, setConditionalKind] = useState<'stop' | 'take_profit'>('stop');
   const [conditionalExecType, setConditionalExecType] = useState<'market' | 'limit'>('market');
   const [timeInForce, setTimeInForce] = useState<TimeInForce>('GTC');
+  const [timeInForceOpen, setTimeInForceOpen] = useState(false);
   const [postOnly, setPostOnly] = useState(false);
   const [marginMode, setMarginMode] = useState<MarginMode>(() => readFuturesPrefs().marginMode ?? 'cross');
   const [leverage, setLeverage] = useState<number>(() => readFuturesPrefs().leverage ?? 10);
@@ -1101,27 +1102,40 @@ function FuturesTradesInner() {
   const stopLimitPlaceholder = workingPrice > 0 ? toPriceInput(workingPrice) : inputPlaceholder;
 
   const mobileOrderTypeSelector = (
-    <div className="grid grid-cols-4 gap-1 rounded-lg border border-white/[0.06] bg-white/[0.03] p-1">
-      {(
-        [
-          ['limit', 'Limit'],
-          ['market', 'Market'],
-          ['stop', 'Stop-limit'],
-          ['conditional', 'Conditional'],
-        ] as const
-      ).map(([value, label]) => (
-        <button
-          key={value}
-          type="button"
-          onClick={() => setOrderType(value)}
-          className={clsx(
-            'rounded-md px-1.5 py-1.5 text-[11px] font-bold transition-colors truncate',
-            orderType === value ? 'bg-white/[0.12] text-white' : 'text-white/45 hover:text-white/80'
-          )}
-        >
-          {label}
-        </button>
-      ))}
+    <div className="relative">
+      <select
+        aria-label="Order type"
+        value={orderType}
+        onChange={(event) => setOrderType(event.currentTarget.value as OrderType)}
+        className="h-9 w-full appearance-none rounded-lg border border-white/[0.06] bg-white/[0.05] px-3 pr-8 text-xs font-semibold text-white/85 outline-none"
+      >
+        <option value="limit" className="bg-[#181a20]">Limit</option>
+        <option value="market" className="bg-[#181a20]">Market</option>
+        <option value="stop" className="bg-[#181a20]">Stop-limit</option>
+        <option value="conditional" className="bg-[#181a20]">Conditional</option>
+      </select>
+      <MdKeyboardArrowDown aria-hidden="true" className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-white/50" size={16} />
+    </div>
+  );
+
+  const mobilePositionModeSelector = (
+    <div className="relative">
+      <select
+        aria-label="Position mode"
+        value={positionMode}
+        disabled={updatingPositionMode}
+        onChange={(event) => {
+          const nextMode = event.currentTarget.value;
+          if ((nextMode === 'one_way' || nextMode === 'hedge') && nextMode !== positionMode) {
+            handleSetPositionMode(nextMode);
+          }
+        }}
+        className="h-8 w-full appearance-none rounded-md border border-white/[0.06] bg-white/[0.05] px-2 pr-7 text-xs font-semibold text-white/85 outline-none disabled:opacity-50"
+      >
+        <option value="one_way" className="bg-[#181a20]">One-Way</option>
+        <option value="hedge" className="bg-[#181a20]">Hedge</option>
+      </select>
+      <MdKeyboardArrowDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-white/50" size={16} />
     </div>
   );
 
@@ -1232,7 +1246,7 @@ function FuturesTradesInner() {
                 </button>
               ))}
             </div>
-            <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-0.5">
+            <div className="hidden grid-cols-2 gap-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-0.5 min-[1150px]:grid">
               {(
                 [
                   ['market', 'Trigger Market'],
@@ -1251,6 +1265,18 @@ function FuturesTradesInner() {
                   {label}
                 </button>
               ))}
+            </div>
+            <div className="relative min-[1150px]:hidden">
+              <select
+                aria-label="Conditional execution type"
+                value={conditionalExecType}
+                onChange={(event) => setConditionalExecType(event.currentTarget.value as 'market' | 'limit')}
+                className="h-8 w-full appearance-none rounded-md border border-white/[0.08] bg-white/[0.05] px-2 pr-7 text-[11px] font-semibold text-white/85 outline-none"
+              >
+                <option value="market" className="bg-[#181a20]">Trigger Market</option>
+                <option value="limit" className="bg-[#181a20]">Trigger Limit</option>
+              </select>
+              <MdKeyboardArrowDown aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-white/50" size={16} />
             </div>
           </div>
         )}
@@ -1385,21 +1411,38 @@ function FuturesTradesInner() {
             </label>
             <div className="flex items-center gap-1">
               <span className="text-2xs text-white/40">TIF:</span>
-              {(['GTC', 'IOC', 'FOK'] as const).map((tif) => (
-                <button
-                  key={tif}
-                  type="button"
-                  onClick={() => setTimeInForce(tif)}
-                  className={clsx(
-                    'rounded px-1.5 py-0.5 text-2xs font-semibold transition-colors',
-                    timeInForce === tif
-                      ? 'border border-primary/40 bg-primary/20 text-primary'
-                      : 'text-white/40 hover:text-white/70'
-                  )}
-                >
-                  {tif}
-                </button>
-              ))}
+              <Popover opened={timeInForceOpen} onChange={setTimeInForceOpen} position="bottom-end" shadow="xl">
+                <PopoverTarget>
+                  <button
+                    type="button"
+                    onClick={() => setTimeInForceOpen((open) => !open)}
+                    aria-label="Time in force"
+                    aria-expanded={timeInForceOpen}
+                    className="flex h-7 items-center gap-1 rounded-md border border-white/[0.10] bg-white/[0.05] px-2 text-[10px] font-semibold text-white/70"
+                  >
+                    {timeInForce}
+                    <MdKeyboardArrowDown size={14} className={clsx('transition-transform', timeInForceOpen && 'rotate-180')} />
+                  </button>
+                </PopoverTarget>
+                <PopoverDropdown className="!z-[300] !w-[100px] !rounded-lg !border !border-white/[0.08] !bg-[#181a20] !p-1">
+                  {(['GTC', 'IOC', 'FOK'] as const).map((tif) => (
+                    <button
+                      key={tif}
+                      type="button"
+                      onClick={() => {
+                        setTimeInForce(tif);
+                        setTimeInForceOpen(false);
+                      }}
+                      className={clsx(
+                        'w-full rounded-md px-2.5 py-2 text-left text-[10px] transition-colors hover:bg-white/[0.06]',
+                        timeInForce === tif ? 'text-primary' : 'text-white/70'
+                      )}
+                    >
+                      {tif}
+                    </button>
+                  ))}
+                </PopoverDropdown>
+              </Popover>
             </div>
           </div>
         )}
@@ -1428,7 +1471,6 @@ function FuturesTradesInner() {
               {orderValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT
             </span>
           </div>
-          <FeeRiskBanner market="futures" />
         </div>
 
         <div className="grid grid-cols-2 gap-2 mt-1">
@@ -1598,6 +1640,8 @@ function FuturesTradesInner() {
         {/* COL 2: Order Book and live market trades */}
         <OrderBookTabs
           className="hidden min-[1150px]:flex min-h-0 min-[1150px]:col-start-2 min-[1150px]:row-start-2"
+          menuMarket="futures"
+          menuPair={selectedPair}
           buyOrders={orderBook.buyOrders}
           sellOrders={orderBook.sellOrders}
           recentTrades={recentTrades}
@@ -1847,7 +1891,8 @@ function FuturesTradesInner() {
             <OrderBookTabs
               className="min-[1150px]:hidden shrink-0"
               fixedHeight={320}
-              onOpenLimDiscount={() => openLimDiscountPanel('futures')}
+              menuMarket="futures"
+              menuPair={selectedPair}
               buyOrders={orderBook.buyOrders}
               sellOrders={orderBook.sellOrders}
               recentTrades={recentTrades}
@@ -1879,6 +1924,7 @@ function FuturesTradesInner() {
                   <div className="w-full px-3 py-4">
                     <div className="mb-3 flex flex-col gap-2">
                       {mobileMarginModeSwitcher}
+                      {mobilePositionModeSelector}
                       {mobileOrderTypeSelector}
                     </div>
                     {tradeFormPanel}
@@ -1889,7 +1935,8 @@ function FuturesTradesInner() {
             <OrderBookTabs
               className="flex-1 min-h-0"
               hideRecentTrades
-              onOpenLimDiscount={() => openLimDiscountPanel('futures')}
+              menuMarket="futures"
+              menuPair={selectedPair}
               onExpandOrderBook={() => setOrderBookOpen(true)}
               buyOrders={orderBook.buyOrders}
               sellOrders={orderBook.sellOrders}
@@ -1934,6 +1981,7 @@ function FuturesTradesInner() {
         <div className="p-4 flex flex-col">
           <div className="mb-3 flex flex-col gap-2">
             {mobileMarginModeSwitcher}
+            {mobilePositionModeSelector}
             {mobileOrderTypeSelector}
           </div>
           {tradeFormPanel}
@@ -1945,6 +1993,8 @@ function FuturesTradesInner() {
           <OrderBookTabs
             className="h-full"
             expandedMobile
+            menuMarket="futures"
+            menuPair={selectedPair}
             buyOrders={orderBook.buyOrders}
             sellOrders={orderBook.sellOrders}
             recentTrades={recentTrades}

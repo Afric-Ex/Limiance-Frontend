@@ -150,6 +150,18 @@ function TradingCalculatorModal({ pair }: { pair: string }) {
   );
 }
 
+export function openTradingCalculator(pair: string, title: string) {
+  modals.open({
+    ...DEFAULT_MODAL_SETTINGS,
+    size: "md",
+    centered: true,
+    withCloseButton: true,
+    styles: MARGIN_TOOL_MODAL_STYLES,
+    title,
+    children: <TradingCalculatorModal pair={pair} />,
+  });
+}
+
 export function TradingPanel({
   selectedPair,
   market = "spot",
@@ -795,15 +807,7 @@ export function TradingPanel({
   const borrowingCount = borrowings.filter((borrow: BorrowingRecord) => !isCompletedBorrowing(borrow)).length;
 
   const handleCalculator = () => {
-    modals.open({
-      ...DEFAULT_MODAL_SETTINGS,
-      size: "md",
-      centered: true,
-      withCloseButton: true,
-      styles: MARGIN_TOOL_MODAL_STYLES,
-      title: t("tradingCalculator"),
-      children: <TradingCalculatorModal pair={selectedPair} />,
-    });
+    openTradingCalculator(selectedPair, t("tradingCalculator"));
   };
 
   const openBorrowRepay = (initialTab: "borrow" | "repay", initialAsset?: string) => {

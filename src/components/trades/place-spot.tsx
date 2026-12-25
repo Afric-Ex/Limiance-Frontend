@@ -27,7 +27,6 @@ import { tradingKeys, tradingService } from "@/src/services/trading";
 import { readList } from "@/src/lib/api-response";
 import { placeSpotOrderWs, placeMarginOrderWs, placeMarginOcoOrderWs } from "@/src/lib/order-ws";
 import { usePortfolioWs } from "@/src/hooks/use-portfolio-ws";
-import { FeeRiskBanner } from "./fee-risk-banner";
 import { refreshActivePortfolioTopics } from "@/src/lib/portfolio-store";
 import { applyOrderPlaced } from "@/src/lib/trades/order-event-sync";
 import { successNotification } from "@/src/lib/notification-handler";
@@ -1307,7 +1306,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
 
         <div className="flex items-center justify-between">
           <span className="text-xs text-white/50">{t("triggerType")}</span>
-          <div className="flex items-center gap-1 rounded-lg bg-white/[0.04] p-0.5">
+          <div className="hidden items-center gap-1 rounded-lg bg-white/[0.04] p-0.5 min-[1150px]:flex">
             {(["last", "mark", "index"] as const).map((type) => (
               <button
                 key={type}
@@ -1323,6 +1322,19 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
                 {type === "last" ? t("lastPrice") : type === "mark" ? t("markPrice") : t("indexPrice")}
               </button>
             ))}
+          </div>
+          <div className="relative min-[1150px]:hidden">
+            <select
+              aria-label={t("triggerType")}
+              value={tpslTriggerType}
+              onChange={(event) => setTpslTriggerType(event.currentTarget.value as "last" | "mark" | "index")}
+              className="h-8 appearance-none rounded-md border border-white/[0.08] bg-white/[0.05] pl-2 pr-7 text-[10px] font-semibold text-white/85 outline-none"
+            >
+              <option value="last" className="bg-[#181a20]">{t("lastPrice")}</option>
+              <option value="mark" className="bg-[#181a20]">{t("markPrice")}</option>
+              <option value="index" className="bg-[#181a20]">{t("indexPrice")}</option>
+            </select>
+            <MdExpandMore aria-hidden="true" className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-white/50" size={16} />
           </div>
         </div>
 
@@ -1861,7 +1873,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
       {/* TP/SL toggle (split layout; only Limit/Stop offer it, and the stacked
           layout has its own checkbox) */}
       {!sideToggle && tpslAvailable && (
-        <div className={clsx("mt-1", isCompactSideLimit ? "flex flex-col items-stretch gap-2" : "flex items-center justify-between")}>
+        <div className={clsx(
+          "mt-1",
+          isCompactSide ? "flex w-full min-w-0 flex-col items-stretch gap-2" : "flex items-center justify-between"
+        )}>
           {isCompactSideLimit ? (
             <label className="flex cursor-pointer items-center gap-1.5 text-[10px] font-semibold text-white/70">
               <input
@@ -1883,7 +1898,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           )}
 
           {tpslVisible && isCompactSide && (
-            <div className="flex flex-col gap-2">
+            <div className="flex w-full min-w-0 flex-col gap-2">
               <FieldRow floating maxDecimals={rules.pricePrecision} label={t("takeProfit")} value={compactSide === "buy" ? buyTp : sellTp} onChange={compactSide === "buy" ? setBuyTp : setSellTp} unit={quote} color={compactSide} />
               <FieldRow floating maxDecimals={rules.pricePrecision} label={t("stopLoss")} value={compactSide === "buy" ? buySl : sellSl} onChange={compactSide === "buy" ? setBuySl : setSellSl} unit={quote} color={compactSide} />
             </div>
@@ -1971,7 +1986,6 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         </div>
       )}
 
-      <FeeRiskBanner market={mode === "spot" ? "spot" : "margin"} />
     </div>
   );
 };
