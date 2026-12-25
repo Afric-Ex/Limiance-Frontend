@@ -10,7 +10,6 @@ import { OrderBookTabs } from "@/src/components/trades/order-book-tabs";
 import { ChartViewTabs, type ChartView } from "@/src/components/trades/chart-view-tabs";
 import { MobileMarketStats } from "@/src/components/trades/mobile-market-stats";
 import { SpotPairHeader } from "@/src/components/trades/spot-pair-header";
-import { openLimDiscountPanel } from "@/src/components/trades/lim-discount-panel";
 import { countDecimalPlaces } from "@/src/utils/market-precision";
 import { TradingPanel } from "@/src/components/trades/trading-panel";
 import { Skeleton } from "@/src/components/shared/skeleton";
@@ -432,6 +431,8 @@ function SpotTrades() {
         {/* COL 2: Order Book and live market trades */}
         <OrderBookTabs
           className="hidden min-[1150px]:flex min-h-0 min-[1150px]:col-start-2 min-[1150px]:row-start-2"
+          menuMarket="spot"
+          menuPair={selectedPair}
           buyOrders={orderBook.buyOrders}
           sellOrders={orderBook.sellOrders}
           recentTrades={recentTrades}
@@ -591,7 +592,8 @@ function SpotTrades() {
             <OrderBookTabs
               className="min-[1150px]:hidden shrink-0"
               fixedHeight={320}
-              onOpenLimDiscount={() => openLimDiscountPanel("spot")}
+              menuMarket="spot"
+              menuPair={selectedPair}
               buyOrders={orderBook.buyOrders}
               sellOrders={orderBook.sellOrders}
               recentTrades={recentTrades}
@@ -701,7 +703,8 @@ function SpotTrades() {
                 <OrderBookTabs
                   className="flex-1 min-h-0"
                   hideRecentTrades
-                  onOpenLimDiscount={() => openLimDiscountPanel("spot")}
+                  menuMarket="spot"
+                  menuPair={selectedPair}
                   onExpandOrderBook={() => setOrderBookOpen(true)}
                   buyOrders={orderBook.buyOrders}
                   sellOrders={orderBook.sellOrders}
@@ -762,6 +765,8 @@ function SpotTrades() {
           <OrderBookTabs
             className="h-full"
             expandedMobile
+            menuMarket="spot"
+            menuPair={selectedPair}
             buyOrders={orderBook.buyOrders}
             sellOrders={orderBook.sellOrders}
             recentTrades={recentTrades}
