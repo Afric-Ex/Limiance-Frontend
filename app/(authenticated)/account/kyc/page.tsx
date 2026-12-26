@@ -25,6 +25,7 @@ function KycPageInner() {
   const t = useTranslations("Kyc");
   const queryClient = useQueryClient();
   const [polling, setPolling] = useState(false);
+  const [pollingTargetTier, setPollingTargetTier] = useState<1 | 2>(1);
   const [pollCount, setPollCount] = useState(0);
   const [showBanner, setShowBanner] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -48,6 +49,7 @@ function KycPageInner() {
       if (url) {
         setHostedUrl(url);
         window.open(url, "_blank", "noopener,noreferrer");
+        setPollingTargetTier(1);
         setPolling(true);
         setPollCount(0);
         return;
@@ -72,6 +74,7 @@ function KycPageInner() {
       if (url) {
         setHostedUrl(url);
         window.open(url, "_blank", "noopener,noreferrer");
+        setPollingTargetTier(2);
         setPolling(true);
         setPollCount(0);
         return;
@@ -113,7 +116,12 @@ function KycPageInner() {
       interval = setInterval(() => {
         refetch().then((res) => {
           const newStatus = res.data?.status;
-          if (isKycApproved(newStatus)) {
+          const newTier = res.data?.tier ?? 0;
+          const done =
+            pollingTargetTier === 2
+              ? isKycApproved(newStatus) && newTier >= 2
+              : isKycApproved(newStatus);
+          if (done) {
             setPolling(false);
             successNotification(t("verificationApproved"));
             queryClient.invalidateQueries({ queryKey: userKeys.userDetails });
@@ -126,7 +134,7 @@ function KycPageInner() {
       setPolling(false);
     }
     return () => clearInterval(interval);
-  }, [polling, pollCount, refetch, queryClient, fetchUser, t]);
+  }, [polling, pollingTargetTier, pollCount, refetch, queryClient, fetchUser, t]);
 
   useEffect(() => {
     if (user && isApproved && !user.isIDverified) {
