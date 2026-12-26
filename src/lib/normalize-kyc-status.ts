@@ -21,6 +21,10 @@ export const normalizeKycStatus = <T extends KycStatusResponse>(response: T): T 
   const status = String(rawStatus || "not_submitted").toLowerCase();
   const reason = source.reason ?? source.rejectionReason ?? source.rejection_reason ?? source.reviewResult?.reviewRejectType ?? "";
   const submittedAt = source.submittedAt ?? source.submitted_at ?? source.createdAt ?? source.created_at ?? "";
+  const rawTier = source.tier ?? source.kycTier ?? source.kyc_tier ?? response.tier;
+  const tier = typeof rawTier === "number" ? rawTier : Number(rawTier) || 0;
+  const tierName = source.tierName ?? response.tierName;
+  const tierDescription = source.tierDescription ?? response.tierDescription;
   const isApproved = APPROVED_STATUSES.has(status);
 
   return {
@@ -30,6 +34,9 @@ export const normalizeKycStatus = <T extends KycStatusResponse>(response: T): T 
     reason,
     rejectionReason: reason,
     submittedAt,
+    tier,
+    tierName,
+    tierDescription,
     verified: isApproved,
     isIDverified: isApproved,
     data: {
@@ -39,6 +46,9 @@ export const normalizeKycStatus = <T extends KycStatusResponse>(response: T): T 
       reason,
       rejectionReason: reason,
       submittedAt,
+      tier,
+      tierName,
+      tierDescription,
       verified: isApproved,
       isIDverified: isApproved,
     },
