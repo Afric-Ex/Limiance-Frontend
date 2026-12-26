@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAppKit } from "@reown/appkit/react";
 import { useAccount, useSwitchChain, useWriteContract } from "wagmi";
 import { getPublicClient } from "@wagmi/core";
-import { createPublicClient, custom, isAddress, keccak256, parseEventLogs, parseUnits, stringToHex, zeroAddress, type Address } from "viem";
+import { createPublicClient, custom, http, isAddress, keccak256, parseEventLogs, parseUnits, stringToHex, zeroAddress, type Address } from "viem";
 import { RiArrowLeftLine, RiRocketLine, RiWallet3Line } from "react-icons/ri";
 import {
   launchpadKeys,
@@ -74,6 +74,13 @@ export default function LaunchpadApplyPage() {
     retry: false,
   });
 
+  const chainsQuery = useQuery({
+    queryKey: launchpadKeys.chains(),
+    queryFn: () => launchpadService.getChains(),
+    staleTime: 60_000,
+    retry: false,
+  });
+
   const submitMutation = useMutation({
     mutationFn: () => {
       if (!form.name.trim() || !form.symbol.trim()) {
@@ -96,7 +103,11 @@ export default function LaunchpadApplyPage() {
 
   const handleOwnerDeploy = async (app: LaunchpadProject) => {
     const targetChainId = app.chain_id && app.chain_id > 0 ? app.chain_id : 5042002;
-    const factoryAddr = LAUNCHPAD_FACTORY_ADDRESS_BY_CHAIN[targetChainId];
+    const remoteChain = chainsQuery.data?.find((c) => c.chain_id === targetChainId);
+    const factoryAddr =
+      (remoteChain?.launchpad_factory && isAddress(remoteChain.launchpad_factory)
+        ? (remoteChain.launchpad_factory as `0x${string}`)
+        : undefined) || LAUNCHPAD_FACTORY_ADDRESS_BY_CHAIN[targetChainId];
     if (!factoryAddr) {
       errorNotification(`No LaunchpadFactory configured for chain ${targetChainId}`);
       return;
@@ -117,9 +128,11 @@ export default function LaunchpadApplyPage() {
       }
       const client =
         getPublicClient(wagmiConfig as any, { chainId: targetChainId as any }) ||
-        (typeof window !== "undefined" && (window as any).ethereum
-          ? createPublicClient({ transport: custom((window as any).ethereum) })
-          : undefined);
+        (remoteChain?.rpc_url
+          ? createPublicClient({ transport: http(remoteChain.rpc_url) })
+          : typeof window !== "undefined" && (window as any).ethereum
+            ? createPublicClient({ transport: custom((window as any).ethereum) })
+            : undefined);
       if (!client) throw new Error(`RPC client unavailable for chain ${targetChainId}`);
       const idBytes32 = keccak256(stringToHex(app.slug || app.id));
       const nowSec = Math.floor(Date.now() / 1000);

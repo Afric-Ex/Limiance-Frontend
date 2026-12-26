@@ -131,8 +131,18 @@ const normalizeProject = (raw: any): LaunchpadProject => ({
   payment_assets: asArray(raw?.payment_assets),
 });
 
+export interface LaunchpadChain {
+  chain_id: number;
+  name: string;
+  canonical_name: string;
+  native_symbol: string;
+  launchpad_factory: string;
+  rpc_url: string;
+}
+
 export const launchpadKeys = {
   all: ["launchpad"] as const,
+  chains: () => [...launchpadKeys.all, "chains"] as const,
   list: (filters: Record<string, string | undefined>) => [...launchpadKeys.all, "list", filters] as const,
   detail: (idOrSlug: string) => [...launchpadKeys.all, "detail", idOrSlug] as const,
   eligibility: (idOrSlug: string) => [...launchpadKeys.all, "eligibility", idOrSlug] as const,
@@ -190,6 +200,11 @@ export const launchpadService = {
       totalPages: Number(data.total_pages ?? 0) || 0,
       currentPage: Number(data.current_page ?? 1) || 1,
     };
+  },
+
+  getChains: async (): Promise<LaunchpadChain[]> => {
+    const response = await api.get("launchpad/chains");
+    return asArray(response.data?.chains) as LaunchpadChain[];
   },
 
   getProject: async (idOrSlug: string): Promise<LaunchpadProject> => {
