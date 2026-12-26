@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAppKit } from "@reown/appkit/react";
-import { useAccount, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
-import { isAddress, keccak256, parseEventLogs, parseUnits, stringToHex, zeroAddress, type Address } from "viem";
+import { useAccount, useSwitchChain, useWriteContract } from "wagmi";
+import { getPublicClient } from "@wagmi/core";
+import { createPublicClient, custom, isAddress, keccak256, parseEventLogs, parseUnits, stringToHex, zeroAddress, type Address } from "viem";
 import { RiArrowLeftLine, RiRocketLine, RiWallet3Line } from "react-icons/ri";
 import {
   launchpadKeys,
@@ -13,7 +14,7 @@ import {
   type LaunchpadApplicationPayload,
   type LaunchpadProject,
 } from "@/src/services/launchpad";
-import { LAUNCHPAD_FACTORY_ABI, LAUNCHPAD_FACTORY_ADDRESS_BY_CHAIN } from "@/src/lib/web3";
+import { LAUNCHPAD_FACTORY_ABI, LAUNCHPAD_FACTORY_ADDRESS_BY_CHAIN, wagmiConfig } from "@/src/lib/web3";
 import { errorNotification, successNotification } from "@/src/lib/notification-handler";
 
 const inputClass =
@@ -34,7 +35,6 @@ export default function LaunchpadApplyPage() {
   const { address: walletAddress, isConnected, chainId: walletChainId } = useAccount();
   const { switchChainAsync } = useSwitchChain();
   const { writeContractAsync } = useWriteContract();
-  const arcPublicClient = usePublicClient({ chainId: 5042002 });
   const [deployingId, setDeployingId] = useState<string | null>(null);
 
   const [form, setForm] = useState<LaunchpadApplicationPayload>({
@@ -115,7 +115,12 @@ export default function LaunchpadApplyPage() {
       if (walletChainId !== targetChainId) {
         await switchChainAsync({ chainId: targetChainId });
       }
-      if (!arcPublicClient) throw new Error("RPC client unavailable");
+      const client =
+        getPublicClient(wagmiConfig as any, { chainId: targetChainId as any }) ||
+        (typeof window !== "undefined" && (window as any).ethereum
+          ? createPublicClient({ transport: custom((window as any).ethereum) })
+          : undefined);
+      if (!client) throw new Error(`RPC client unavailable for chain ${targetChainId}`);
       const idBytes32 = keccak256(stringToHex(app.slug || app.id));
       const nowSec = Math.floor(Date.now() / 1000);
       const startSec = app.start_time ? Math.floor(new Date(app.start_time).getTime() / 1000) : nowSec + 600;
@@ -126,7 +131,8 @@ export default function LaunchpadApplyPage() {
         abi: LAUNCHPAD_FACTORY_ABI,
         functionName: "createProject",
         account: walletAddress,
-        chain: arcPublicClient.chain,
+        chain: client.chain ?? null,
+        chainId: targetChainId,
         args: [
           idBytes32,
           {
@@ -151,7 +157,7 @@ export default function LaunchpadApplyPage() {
         ],
       });
 
-      const receipt = await arcPublicClient.waitForTransactionReceipt({ hash });
+      const receipt = await client.waitForTransactionReceipt({ hash });
       const created = parseEventLogs({
         abi: LAUNCHPAD_FACTORY_ABI,
         logs: receipt.logs,

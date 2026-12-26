@@ -105,7 +105,17 @@ export const TOKEN_CLAIM_ABI = [
 ] as const;
 
 export const LAUNCHPAD_FACTORY_ADDRESS_BY_CHAIN: Record<number, `0x${string}`> = {
-  5042002: "0x3F3a5473A518c76BACaBA591cB50880Ab599962c",
+  5042002: (process.env.NEXT_PUBLIC_LAUNCHPAD_FACTORY_ADDRESS ||
+    "0x3F3a5473A518c76BACaBA591cB50880Ab599962c") as `0x${string}`,
+  ...(process.env.NEXT_PUBLIC_FACTORY_BASE_SEPOLIA
+    ? { 84532: process.env.NEXT_PUBLIC_FACTORY_BASE_SEPOLIA as `0x${string}` }
+    : {}),
+  ...(process.env.NEXT_PUBLIC_FACTORY_BASE
+    ? { 8453: process.env.NEXT_PUBLIC_FACTORY_BASE as `0x${string}` }
+    : {}),
+  ...(process.env.NEXT_PUBLIC_FACTORY_ETHEREUM
+    ? { 1: process.env.NEXT_PUBLIC_FACTORY_ETHEREUM as `0x${string}` }
+    : {}),
 };
 
 export const LAUNCHPAD_FACTORY_ABI = [
