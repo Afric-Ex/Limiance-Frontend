@@ -5,7 +5,7 @@ import { userKeys, userService } from "@/src/services/user";
 import { useUserStore } from "@/src/stores/user-store";
 import { useState, useMemo, useEffect } from "react";
 import { useDisclosure } from "@mantine/hooks";
-import { Modal, Loader, TextInput, Button } from "@mantine/core";
+import { Modal, Loader, PasswordInput, Button } from "@mantine/core";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { handleLogout } from "@/src/lib/handle-logout";
@@ -589,20 +589,24 @@ function SecurityPageInner() {
           <p className="mt-1 text-sm text-white/45">{t("changePasswordHint")}</p>
         </div>
         <div className="flex flex-col gap-5 max-w-md">
-          <TextInput
+          <PasswordInput
             label={t("currentPassword")}
-            type="password"
+            placeholder={t("currentPassword")}
+            autoComplete="current-password"
+            required
             value={currentPw}
             onChange={(e) => { setCurrentPw(e.target.value); setPwError(""); }}
             error={pwError}
-            classNames={{ input: "!bg-gray-1 !border-gray-9/40 !text-white focus:!border-primary", label: "!text-white/70 !mb-1.5 !text-sm" }}
+            classNames={{ input: "!bg-gray-1 !border-gray-9/40 !text-white focus-within:!border-primary", innerInput: "!text-white", label: "!text-white/70 !mb-1.5 !text-sm", visibilityToggle: "!text-white/60" }}
           />
-          <TextInput
+          <PasswordInput
             label={t("newPassword")}
-            type="password"
+            placeholder={t("newPassword")}
+            autoComplete="new-password"
+            required
             value={newPw}
             onChange={(e) => setNewPw(e.target.value)}
-            classNames={{ input: "!bg-gray-1 !border-gray-9/40 !text-white focus:!border-primary", label: "!text-white/70 !mb-1.5 !text-sm" }}
+            classNames={{ input: "!bg-gray-1 !border-gray-9/40 !text-white focus-within:!border-primary", innerInput: "!text-white", label: "!text-white/70 !mb-1.5 !text-sm", visibilityToggle: "!text-white/60" }}
           />
           
           {/* Password Strength Indicator */}
@@ -611,13 +615,15 @@ function SecurityPageInner() {
             className="flex flex-col gap-2 -mt-2 mb-2"
           />
 
-          <TextInput
+          <PasswordInput
             label={t("confirmNewPassword")}
-            type="password"
+            placeholder={t("confirmNewPassword")}
+            autoComplete="new-password"
+            required
             value={confirmPw}
             onChange={(e) => setConfirmPw(e.target.value)}
             error={confirmPw && newPw !== confirmPw ? t("passwordsDoNotMatch") : null}
-            classNames={{ input: "!bg-gray-1 !border-gray-9/40 !text-white focus:!border-primary", label: "!text-white/70 !mb-1.5 !text-sm", error: "!mt-1.5 !text-xs !text-error-1" }}
+            classNames={{ input: "!bg-gray-1 !border-gray-9/40 !text-white focus-within:!border-primary", innerInput: "!text-white", label: "!text-white/70 !mb-1.5 !text-sm", visibilityToggle: "!text-white/60", error: "!mt-1.5 !text-xs !text-error-1" }}
           />
 
           <Button
