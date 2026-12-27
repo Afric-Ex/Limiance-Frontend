@@ -48,7 +48,6 @@ function KycPageInner() {
       const url = getKycHostedUrl(res as any);
       if (url) {
         setHostedUrl(url);
-        window.open(url, "_blank", "noopener,noreferrer");
         setPollingTargetTier(1);
         setPolling(true);
         setPollCount(0);
@@ -73,7 +72,6 @@ function KycPageInner() {
       const url = getKycHostedUrl(res as any);
       if (url) {
         setHostedUrl(url);
-        window.open(url, "_blank", "noopener,noreferrer");
         setPollingTargetTier(2);
         setPolling(true);
         setPollCount(0);
@@ -211,18 +209,24 @@ function KycPageInner() {
       )}
 
       {hostedUrl && (
-        <div className="account-card flex flex-col items-center gap-3 p-6 text-center">
-          <p className="text-sm text-white/80">
-            Complete your identity verification in the tab that opened, or click below to reopen it.
-          </p>
-          <a
-            href={hostedUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary/90"
-          >
-            Open Verification
-          </a>
+        <div className="account-card flex flex-col items-center gap-4 p-4 sm:p-6">
+          <iframe
+            src={hostedUrl}
+            title="Identity Verification"
+            className="h-[720px] w-full rounded-xl border border-white/[0.08] bg-white"
+            allow="camera; microphone; geolocation; clipboard-write; fullscreen; autoplay; encrypted-media"
+          />
+          <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-white/60">
+            <span>Camera blocked or having trouble inside the embed?</span>
+            <a
+              href={hostedUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-primary underline hover:text-primary/80"
+            >
+              Open in new tab
+            </a>
+          </div>
         </div>
       )}
 
@@ -241,7 +245,7 @@ function KycPageInner() {
         </div>
       )}
 
-      {!activeToken && (isNotStarted || isRejected) && (
+      {!activeToken && !hostedUrl && (isNotStarted || isRejected) && (
         <div className="account-card relative flex flex-col items-center gap-8 overflow-hidden !p-6 text-center sm:!p-10">
           <div className="w-20 h-20 rounded-full bg-primary/20 flex items-center justify-center">
             <MdShield size={40} className="text-primary" />

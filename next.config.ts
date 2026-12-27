@@ -37,7 +37,7 @@ const nextConfig: NextConfig = {
       "img-src 'self' data: blob: https:",
       "style-src 'self' 'unsafe-inline' https://static.geetest.com https://*.geetest.com",
       "font-src 'self' data:",
-      "frame-src 'self' https://accounts.google.com https://*.geetest.com https://*.sumsub.com https://*.tradingview-widget.com",
+      "frame-src 'self' https://accounts.google.com https://*.geetest.com https://*.sumsub.com https://*.didit.me https://*.tradingview-widget.com",
       "worker-src 'self' blob:",
       "object-src 'none'",
       "base-uri 'self'",
@@ -53,7 +53,7 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+          { key: "Permissions-Policy", value: "camera=(self \"https://verify.didit.me\"), microphone=(self \"https://verify.didit.me\"), geolocation=(), payment=(), usb=()" },
         ],
       },
     ];
