@@ -213,7 +213,7 @@ function KycPageInner() {
       {hostedUrl && (
         <div className="account-card flex flex-col items-center gap-3 p-6 text-center">
           <p className="text-sm text-white/80">
-            Complete your verification in the Sumsub tab that opened, or click below to reopen it.
+            Complete your identity verification in the tab that opened, or click below to reopen it.
           </p>
           <a
             href={hostedUrl}
@@ -221,7 +221,7 @@ function KycPageInner() {
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary/90"
           >
-            Open Sumsub Verification
+            Open Verification
           </a>
         </div>
       )}
