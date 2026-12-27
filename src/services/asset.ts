@@ -69,12 +69,24 @@ export const asset = {
     chain: string;
     address: string;
     name: string;
+    totpCode?: string;
   }) => {
-    const response = await api.post("wallet/whitelist", data);
+    const response = await api.post(
+      "wallet/whitelist",
+      { chain: data.chain, address: data.address, alias: data.name },
+      data.totpCode ? { headers: { "X-2FA-Code": data.totpCode } } : undefined
+    );
     return response.data;
   },
-  removeWhitelistedWithdrawalAddress: async (data: { chain: string; address: string }) => {
-    const response = await api.delete("wallet/whitelist", { data });
+  removeWhitelistedWithdrawalAddress: async (data: {
+    chain: string;
+    address: string;
+    totpCode?: string;
+  }) => {
+    const response = await api.delete("wallet/whitelist", {
+      data: { chain: data.chain, address: data.address },
+      ...(data.totpCode ? { headers: { "X-2FA-Code": data.totpCode } } : {}),
+    });
     return response.data;
   },
   internalTransfer: async (data: {
@@ -281,7 +293,11 @@ export const asset = {
     address: string;
     name: string;
   }) => {
-    const response = await api.put("wallet/whitelist/alias", data);
+    const response = await api.put("wallet/whitelist/alias", {
+      chain: data.chain,
+      address: data.address,
+      alias: data.name,
+    });
     return response.data;
   },
 

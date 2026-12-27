@@ -80,7 +80,7 @@ export function parseWhitelistAddresses(response: unknown): WhitelistedAddress[]
     const address = record.address ?? record.wallet_address;
     if (typeof address !== "string" || !address.trim()) return [];
 
-    const name = record.name ?? record.label;
+    const name = record.name ?? record.alias ?? record.label;
     const chain = record.chain ?? record.network ?? record.blockchain;
     const createdAt = record.createdAt ?? record.created_at ?? record.addedAt ?? record.added_at;
     const updatedAt = record.updatedAt ?? record.updated_at;

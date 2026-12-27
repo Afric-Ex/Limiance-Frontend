@@ -237,6 +237,7 @@ function SecurityPageInner() {
   const t = useTranslations("Security");
   const queryClient = useQueryClient();
   const user = useUserStore((state) => state.user);
+  const hydrated = useUserStore((state) => state.hydrated);
   const setUser = useUserStore((state) => state.setUser);
   const twoFAEnabled = user?.twoFaEnabled ?? false;
   const emailOtpEnabled = user?.emailOtpEnabled ?? false;
@@ -429,7 +430,7 @@ function SecurityPageInner() {
   const { mutate: revokeSession } = useMutation({
     mutationFn: (session: SessionItem) => userService.revokeSession(session.id),
     onMutate: (session) => setRevokingId(session.id),
-    onSuccess: (_data, session) => {
+    onSuccess: async (_data, session) => {
       successNotification(t("sessionRevoked"));
       setRevokeConfirmId(null);
 
@@ -441,7 +442,7 @@ function SecurityPageInner() {
         return;
       }
 
-      queryClient.invalidateQueries({ queryKey: userKeys.sessions });
+      await queryClient.refetchQueries({ queryKey: userKeys.sessions });
     },
     onSettled: () => setRevokingId(null),
     onError: (e: any) => errorMessageHandler(e),
@@ -453,18 +454,22 @@ function SecurityPageInner() {
       return Number.isFinite(value) ? value : 0;
     };
 
-    return sessions
-      .map((session) => {
-        const isCurrent =
-          session.isCurrent ||
-          (currentUserAgent !== "" && session.rawDevice === currentUserAgent);
-        return {
-          ...session,
-          isCurrent,
-          canRevoke: session.canRevoke,
-        };
-      })
-      .sort((a, b) => timestamp(b.lastActive) - timestamp(a.lastActive));
+    const sorted = [...sessions].sort((a, b) => timestamp(b.lastActive) - timestamp(a.lastActive));
+    const hasExplicitCurrent = sorted.some((s) => s.isCurrent);
+    let matchedFallbackCurrent = false;
+
+    return sorted.map((session) => {
+      let isCurrent = session.isCurrent;
+      if (!hasExplicitCurrent && !matchedFallbackCurrent && currentUserAgent !== "" && session.rawDevice === currentUserAgent) {
+        isCurrent = true;
+        matchedFallbackCurrent = true;
+      }
+      return {
+        ...session,
+        isCurrent,
+        canRevoke: session.canRevoke,
+      };
+    });
   }, [sessions, currentUserAgent]);
 
   // Logs
@@ -489,7 +494,7 @@ function SecurityPageInner() {
     },
   });
 
-  if (!mounted) return <AccountSecuritySkeleton />;
+  if (!mounted || !hydrated) return <AccountSecuritySkeleton />;
 
   return (
     <main className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 pb-8 page-enter max-[1150px]:pb-[100px]">

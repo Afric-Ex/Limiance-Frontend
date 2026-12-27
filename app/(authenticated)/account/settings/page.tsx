@@ -124,9 +124,11 @@ function SettingsPageInner() {
 
   const tzLabel = useCallback((tz: any): string => {
     if (typeof tz === "string") return tz;
-    const name = tz.name ?? tz.locatonName ?? tz.locationName ?? tz.code ?? "";
+    const name = tz.name ?? tz.code ?? "";
+    const loc = tz.locatonName ?? tz.locationName ?? "";
     const offset = tz.offsetString ? ` (${tz.offsetString})` : "";
-    return `${name}${offset}`.trim();
+    const display = name && loc && name !== loc ? `${name} (${loc})` : name || loc;
+    return `${display}${offset}`.trim();
   }, []);
 
   // The backend only accepts IANA timezone identifiers (e.g. "Africa/Lagos").
@@ -154,6 +156,18 @@ function SettingsPageInner() {
     },
     [timezones, tzValue]
   );
+
+  // Restore local display currency preference on mount
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("limiance_display_currency");
+      if (saved === "USD" || saved === "EUR" || saved === "GBP") {
+        setCurrency(saved);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
 
   // Seed from API
   useEffect(() => {
@@ -214,9 +228,16 @@ function SettingsPageInner() {
   );
 
   // Display currency is a local presentation preference; the backend settings
-  // contract does not include it, so it is not persisted.
+  // contract does not include it, so persist it in localStorage.
   const handleCurrencyChange = (val: string) => {
     setCurrency(val);
+    try {
+      window.localStorage.setItem("limiance_display_currency", val);
+    } catch {
+      // Ignore storage access errors
+    }
+    setSaveStatus("saved");
+    setTimeout(() => setSaveStatus("idle"), 2500);
   };
 
   const handleLanguageChange = (val: string) => {
@@ -246,9 +267,14 @@ function SettingsPageInner() {
     );
   };
 
-  const filteredTz = (timezones ?? []).filter((tz: any) =>
-    tzLabel(tz).toLowerCase().includes(tzSearch.toLowerCase())
-  );
+  const filteredTz = (timezones ?? []).filter((tz: any) => {
+    const q = tzSearch.trim().toLowerCase();
+    if (!q) return true;
+    if (typeof tz === "string") return tz.toLowerCase().includes(q);
+    return [tzLabel(tz), tz.name, tz.locatonName, tz.locationName, tz.code, tz.offsetString]
+      .filter(Boolean)
+      .some((field) => String(field).toLowerCase().includes(q));
+  });
 
   const selectedTimezoneLabel = (() => {
     const normalized = normalizeTimezone(timezone);

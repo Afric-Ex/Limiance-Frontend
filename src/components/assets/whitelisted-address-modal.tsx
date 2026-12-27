@@ -10,6 +10,7 @@ import {
   validateWhitelistAddress,
   type WhitelistedAddress,
 } from "@/src/lib/whitelist";
+import { useUserStore } from "@/src/stores/user-store";
 import { useTranslations } from "next-intl";
 
 interface Props {
@@ -33,15 +34,18 @@ export function WhitelistedAddressModal({
   existingAddresses = [],
 }: Props) {
   const t = useTranslations("Wallet");
+  const twoFAEnabled = useUserStore((state) => state.user?.twoFaEnabled ?? false);
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
+  const [totpCode, setTotpCode] = useState("");
   const queryClient = useQueryClient();
   const addAddress = useMutation({
-    mutationFn: (payload: { address: string; name: string }) =>
+    mutationFn: (payload: { address: string; name: string; totpCode?: string }) =>
       asset.addWhitelistedWithdrawalAddress({ chain, ...payload }),
     onSuccess: (_response, payload) => {
       setName("");
       setAddress("");
+      setTotpCode("");
       onAdded?.(payload.address);
       onClose();
       void queryClient.invalidateQueries({
@@ -94,14 +98,34 @@ export function WhitelistedAddressModal({
           disabled={addAddress.isPending}
           classNames={{ input: inputClass, label: "!text-white/50 !mb-2" }}
         />
+        {twoFAEnabled && (
+          <TextInput
+            label="2FA Authenticator Code"
+            placeholder="6-digit code"
+            value={totpCode}
+            onChange={(event) => setTotpCode(event.currentTarget.value.replace(/\D/g, "").slice(0, 6))}
+            maxLength={6}
+            inputMode="numeric"
+            disabled={addAddress.isPending}
+            classNames={{ input: inputClass, label: "!text-white/50 !mb-2" }}
+            required
+          />
+        )}
         <Button
           fullWidth
           loading={addAddress.isPending}
-          disabled={!name.trim() || !address.trim() || !!validationError || !!nameError}
+          disabled={
+            !name.trim() ||
+            !address.trim() ||
+            !!validationError ||
+            !!nameError ||
+            (twoFAEnabled && totpCode.trim().length < 6)
+          }
           className="disabled:!bg-primary/35 disabled:!text-white/65 disabled:!opacity-80 disabled:!shadow-none disabled:!cursor-not-allowed"
           onClick={() => addAddress.mutate({
             address: address.trim(),
             name: name.trim(),
+            ...(twoFAEnabled ? { totpCode: totpCode.trim() } : {}),
           })}
         >
           {t("addWhitelistedAccount")}

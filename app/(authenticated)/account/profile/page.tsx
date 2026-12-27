@@ -24,6 +24,7 @@ import { useTranslations } from "next-intl";
 const kycBadge: Record<string, { color: string }> = {
   pending:       { color: "bg-yellow-500/20 text-yellow-400" },
   approved:      { color: "bg-green-500/20 text-green-400 border border-green-500/30" },
+  verified:      { color: "bg-green-500/20 text-green-400 border border-green-500/30" },
   rejected:      { color: "bg-red-500/20 text-red-400" },
   failed:        { color: "bg-red-500/20 text-red-400" },
   not_submitted: { color: "bg-gray-500/20 text-gray-400" },
@@ -46,7 +47,7 @@ function ProfilePageInner() {
   const [imgError, setImgError] = useState(false);
   const kycLabel = (status?: string): string | undefined => {
     if (status === "pending") return t("kycPending");
-    if (status === "approved") return t("kycVerified");
+    if (status === "approved" || status === "verified") return t("kycVerified");
     if (status === "rejected") return t("kycRejected");
     if (status === "failed") return t("kycFailed");
     return undefined;
@@ -93,7 +94,7 @@ function ProfilePageInner() {
       label: t("kycStatus"),
       value: kycLabel(kycStatus?.status) ?? t("unverified"),
       tone:
-        kycStatus?.status === "approved"
+        kycStatus?.status === "approved" || kycStatus?.status === "verified"
           ? "text-green-400"
           : kycStatus?.status === "pending"
             ? "text-yellow-400"
@@ -251,7 +252,7 @@ function ProfilePageInner() {
 
         <div className="flex min-w-0 flex-1 flex-col items-center gap-3 sm:items-start">
           <div className="flex flex-col gap-1 items-center sm:items-start">
-            <h2 className="max-w-full truncate text-xl font-semibold">{user?.username || user?.firstName || t("user")}</h2>
+            <h2 className="max-w-full truncate text-xl font-semibold">{fullName}</h2>
             <div className="flex items-center gap-2 text-sm text-white/50">
               <span>UID: {user?.id?.split("-")?.at(-1)}</span>
               <CopyButton text={user?.id as string} />
@@ -261,7 +262,7 @@ function ProfilePageInner() {
           <div className="mt-1">
             {kycStatus?.status ? (
               <span className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 w-fit ${kycBadge[kycStatus.status]?.color ?? "bg-gray-9/20 text-gray-9"}`}>
-                {kycStatus.status === "approved" && <CheckMark />}
+                {(kycStatus.status === "approved" || kycStatus.status === "verified") && <CheckMark />}
                 {kycLabel(kycStatus.status) ?? kycStatus.status}
               </span>
             ) : (

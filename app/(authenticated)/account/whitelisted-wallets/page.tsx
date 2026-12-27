@@ -5,6 +5,7 @@ import {
   ActionIcon,
   Button,
   Loader,
+  Modal,
   Select,
   Table,
   TableTbody,
@@ -12,11 +13,13 @@ import {
   TableTh,
   TableThead,
   TableTr,
+  TextInput,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FiEdit2, FiRefreshCw, FiTrash2 } from "react-icons/fi";
 import { WhitelistedAddressModal } from "@/src/components/assets/whitelisted-address-modal";
+import { useUserStore } from "@/src/stores/user-store";
 import { asset, assetKeys } from "@/src/services/asset";
 import { errorMessageHandler, type ErrorType } from "@/src/lib/error-handler";
 import { successNotification } from "@/src/lib/notification-handler";
@@ -126,10 +129,19 @@ export default function WhitelistedWalletsPage() {
   });
 
   const removeAddress = useMutation({
-    mutationFn: async ({ chain, entry }: { chain: string; entry: WhitelistedAddress }) => {
+    mutationFn: async ({
+      chain,
+      entry,
+      totpCode,
+    }: {
+      chain: string;
+      entry: WhitelistedAddress;
+      totpCode?: string;
+    }) => {
       const response = await asset.removeWhitelistedWithdrawalAddress({
         chain,
         address: entry.address,
+        totpCode,
       });
       const error = getResponseError(response, t);
       if (error) throw new Error(error);
@@ -137,12 +149,20 @@ export default function WhitelistedWalletsPage() {
     },
     onSuccess: async (_response, { chain }) => {
       successNotification(t("walletRemoved"));
+      setRemoveTarget(null);
+      setRemoveTotpCode("");
       await queryClient.invalidateQueries({
         queryKey: assetKeys.whitelistedWithdrawalAddresses(chain),
       });
     },
     onError: (error) => errorMessageHandler(error as ErrorType),
   });
+
+  const twoFAEnabled = useUserStore((state) => state.user?.twoFaEnabled ?? false);
+  const [renameTarget, setRenameTarget] = useState<WhitelistedAddress | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [removeTarget, setRemoveTarget] = useState<WhitelistedAddress | null>(null);
+  const [removeTotpCode, setRemoveTotpCode] = useState("");
 
   const activeNetwork = networks.find(({ chain }) => chain === selectedChain);
   const addresses = whitelistQuery.data ?? [];
@@ -293,10 +313,8 @@ export default function WhitelistedWalletsPage() {
                         }
                         disabled={renameAddress.isPending}
                         onClick={() => {
-                          const next = window.prompt(t("editAlias"), entry.name ?? "");
-                          if (next && next.trim() && selectedChain) {
-                            renameAddress.mutate({ chain: selectedChain, entry, name: next.trim() });
-                          }
+                          setRenameTarget(entry);
+                          setRenameValue(entry.name ?? "");
                         }}
                       >
                         {t("editAlias")}
@@ -312,9 +330,8 @@ export default function WhitelistedWalletsPage() {
                         }
                         disabled={removeAddress.isPending}
                         onClick={() => {
-                          if (window.confirm(t("removeWalletConfirm", { address: entry.address }))) {
-                            if (selectedChain) removeAddress.mutate({ chain: selectedChain, entry });
-                          }
+                          setRemoveTarget(entry);
+                          setRemoveTotpCode("");
                         }}
                       >
                         {t("remove")}
@@ -343,6 +360,129 @@ export default function WhitelistedWalletsPage() {
         networkSymbol={activeNetwork?.symbol ?? ""}
         existingAddresses={addresses}
       />
+
+      <Modal
+        opened={!!renameTarget}
+        onClose={() => {
+          setRenameTarget(null);
+          setRenameValue("");
+        }}
+        title={t("editAlias")}
+        centered
+        classNames={{
+          content: "!bg-[#181a20] !border !border-white/[0.08]",
+          header: "!bg-[#181a20] !text-white",
+          title: "!text-white !font-bold",
+          close: "!text-white/50 hover:!bg-white/[0.06]",
+        }}
+      >
+        <div className="flex flex-col gap-4">
+          <TextInput
+            label={t("name")}
+            placeholder={t("namePlaceholder")}
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.currentTarget.value)}
+            disabled={renameAddress.isPending}
+            classNames={{
+              input: "!bg-white/[0.03] !border !border-white/[0.08] !rounded-xl !h-12 !text-white !text-sm",
+              label: "!text-white/60 !mb-1.5",
+            }}
+          />
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="subtle"
+              onClick={() => {
+                setRenameTarget(null);
+                setRenameValue("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              loading={renameAddress.isPending}
+              disabled={!renameValue.trim() || !selectedChain || !renameTarget}
+              onClick={() => {
+                if (!renameTarget || !selectedChain || !renameValue.trim()) return;
+                renameAddress.mutate(
+                  { chain: selectedChain, entry: renameTarget, name: renameValue.trim() },
+                  {
+                    onSuccess: () => {
+                      setRenameTarget(null);
+                      setRenameValue("");
+                    },
+                  }
+                );
+              }}
+            >
+              Save
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        opened={!!removeTarget}
+        onClose={() => {
+          setRemoveTarget(null);
+          setRemoveTotpCode("");
+        }}
+        title={t("remove")}
+        centered
+        classNames={{
+          content: "!bg-[#181a20] !border !border-white/[0.08]",
+          header: "!bg-[#181a20] !text-white",
+          title: "!text-white !font-bold",
+          close: "!text-white/50 hover:!bg-white/[0.06]",
+        }}
+      >
+        <div className="flex flex-col gap-4">
+          <p className="text-sm text-white/75">
+            {removeTarget ? t("removeWalletConfirm", { address: removeTarget.address }) : ""}
+          </p>
+          {twoFAEnabled && (
+            <TextInput
+              label="2FA Authenticator Code"
+              placeholder="6-digit code"
+              value={removeTotpCode}
+              onChange={(e) => setRemoveTotpCode(e.currentTarget.value.replace(/\D/g, "").slice(0, 6))}
+              maxLength={6}
+              inputMode="numeric"
+              disabled={removeAddress.isPending}
+              classNames={{
+                input: "!bg-white/[0.03] !border !border-white/[0.08] !rounded-xl !h-12 !text-white !text-sm",
+                label: "!text-white/60 !mb-1.5",
+              }}
+              required
+            />
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="subtle"
+              onClick={() => {
+                setRemoveTarget(null);
+                setRemoveTotpCode("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              color="red"
+              loading={removeAddress.isPending}
+              disabled={!removeTarget || !selectedChain || (twoFAEnabled && removeTotpCode.trim().length < 6)}
+              onClick={() => {
+                if (!removeTarget || !selectedChain) return;
+                removeAddress.mutate({
+                  chain: selectedChain,
+                  entry: removeTarget,
+                  ...(twoFAEnabled ? { totpCode: removeTotpCode.trim() } : {}),
+                });
+              }}
+            >
+              {t("remove")}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </main>
   );
 }

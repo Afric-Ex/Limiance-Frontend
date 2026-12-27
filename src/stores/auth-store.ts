@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
 
 export interface AuthState {
   rememberMe: boolean;
@@ -22,7 +23,9 @@ export interface AuthState {
   clearPendingLogin2FA: () => void;
 }
 
-export const useAuthStore = create<AuthState>()((set) => ({
+export const useAuthStore = create<AuthState>()(
+  persist(
+    (set) => ({
       rememberMe: false,
       country: "",
       setCountry: (value) => set({ country: value }),
@@ -55,4 +58,14 @@ export const useAuthStore = create<AuthState>()((set) => ({
         set({ pending2FAUserId: userId, pending2FAChallengeToken: challengeToken ?? null, pending2FAMethod: method, pending2FARememberMe: rememberMe }),
       clearPendingLogin2FA: () =>
         set({ pending2FAUserId: null, pending2FAChallengeToken: null, pending2FAMethod: "email", pending2FARememberMe: false }),
-    }));
+    }),
+    {
+      name: "limiance-auth-flow",
+      storage: createJSONStorage(() => sessionStorage),
+      partialize: (state) => ({
+        country: state.country,
+        referralCode: state.referralCode,
+      }),
+    }
+  )
+);

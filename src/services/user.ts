@@ -109,7 +109,10 @@ export const userService = {
     newPassword: string;
     confirmPassword: string;
   }): Promise<ApiResponse<any>> => {
-    const response = await api.post("users/change_password", data);
+    const response = await api.post("users/change_password", {
+      oldPassword: data.currentPassword,
+      newPassword: data.newPassword,
+    });
     return response.data;
   },
 

@@ -6,7 +6,9 @@ import {
   Checkbox,
   Button,
   Divider,
+  Select,
 } from "@mantine/core";
+import { countryData } from "@/src/utils/countries";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import React, { useState, useEffect, useRef } from "react";
@@ -38,6 +40,8 @@ export const RegisterForm = () => {
   const { handleRegister, registerLoading, registerForm: form, submitSocialLogin } = useAuth();
   const storeEmail = useAuthStore((state) => state.email);
   const storePhone = useAuthStore((state) => state.phone);
+  const country = useAuthStore((state) => state.country);
+  const setCountry = useAuthStore((state) => state.setCountry);
   const showCaptchaRef = useRef<(() => void) | null>(null);
   const pendingAction = useRef<{ type: "register"; event: React.FormEvent<HTMLFormElement> } | { type: "google"; token: string } | null>(null);
   const captchaBusy = useRef(false);
@@ -105,6 +109,16 @@ export const RegisterForm = () => {
       <div className="flex flex-col gap-5">
         <div className="flex flex-col gap-10">
           <div className="flex flex-col gap-5">
+            <Select
+              data={countryData.map((item) => item.value)}
+              classNames={inputStyles}
+              label={t("countryRegion")}
+              placeholder={t("selectCountryRegion")}
+              searchable
+              required
+              value={country || null}
+              onChange={(value) => setCountry(value ?? "")}
+            />
             <TextInput
               classNames={inputStyles}
               label={t("firstName")}
@@ -174,7 +188,7 @@ export const RegisterForm = () => {
             </div>
           </div>
           <Button
-            disabled={!isAgreed}
+            disabled={!isAgreed || !country}
             type="submit"
             className="!h-[55px] !rounded-xl !bg-primary hover:!bg-primary/90 hover:!shadow-[0_0_16px_rgba(77,119,240,0.3)] !text-white !font-bold !transition-all active:!scale-[0.98] disabled:!bg-gray-9 disabled:!text-white"
             fullWidth
