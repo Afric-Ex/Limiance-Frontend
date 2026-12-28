@@ -250,7 +250,7 @@ function PaymentMethodsPageInner() {
             </button>
 
             {/* Coming Soon */}
-            {["Mobile Money", "Debit / Credit Card"].map((label) => (
+            {["Mobile Money"].map((label) => (
               <div key={label} className="flex items-center gap-4 p-5 rounded-xl border border-white/[0.06] bg-white/[0.02] opacity-50 cursor-not-allowed">
                 <div className="w-12 h-12 rounded-xl bg-white/[0.04] flex items-center justify-center shrink-0">
                   <BusinessCard />
