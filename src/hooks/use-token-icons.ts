@@ -20,7 +20,9 @@ export function useTokenIcons() {
       const icons: Record<string, string> = {};
       for (const token of raw) {
         const symbol = String(token?.symbol ?? "").trim().toUpperCase();
-        const logo = token?.logo ?? token?.image ?? token?.icon;
+        const logo = [token?.logo, token?.image, token?.icon].find(
+          (value) => typeof value === "string" && value.trim()
+        );
         if (symbol && logo && typeof logo === "string" && !icons[symbol]) {
           icons[symbol] = logo.trim();
         }

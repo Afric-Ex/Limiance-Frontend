@@ -8,7 +8,8 @@ import { useUserStore } from "@/src/stores/user-store";
 import { handleLogout } from "@/src/lib/handle-logout";
 import { UserAvatar } from "@/src/components/shared/user-avatar";
 import { useQuery } from "@tanstack/react-query";
-import { Skeleton } from "@mantine/core";
+import { Menu, Skeleton } from "@mantine/core";
+import { MdChevronLeft, MdChevronRight } from "react-icons/md";
 import { userKeys, userService } from "@/src/services/user";
 import { isKycApproved } from "@/src/lib/normalize-kyc-status";
 import { useTranslations } from "next-intl";
@@ -101,15 +102,42 @@ function NavDropdown({
   item,
   pathname,
   onNavigate,
+  collapsed = false,
 }: {
   item: NavItem;
   pathname: string;
   onNavigate?: () => void;
+  collapsed?: boolean;
 }) {
   const t = useTranslations("Navigation");
   const isActive = pathname.includes(item.routeIdentifier ?? "");
   const [open, setOpen] = useState(isActive);
   const Icon = item.icon;
+
+  if (collapsed) {
+    return (
+      <Menu position="right-start" withinPortal shadow="lg">
+        <Menu.Target>
+          <button
+            type="button"
+            aria-label={t(item.nameKey)}
+            title={t(item.nameKey)}
+            className={clsx("mx-auto flex h-10 w-10 items-center justify-center rounded-xl hover:bg-white/[0.08]", isActive ? "bg-primary/15 text-primary" : "text-white/55")}
+          >
+            <Icon size={18} />
+          </button>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Label>{t(item.nameKey)}</Menu.Label>
+          {item.children?.map((child) => (
+            <Menu.Item key={child.nameKey} component={Link} href={child.link} onClick={onNavigate}>
+              {t(child.nameKey)}
+            </Menu.Item>
+          ))}
+        </Menu.Dropdown>
+      </Menu>
+    );
+  }
 
   return (
     <div className="w-full">
@@ -184,10 +212,12 @@ function NavLink({
   item,
   pathname,
   onNavigate,
+  collapsed = false,
 }: {
   item: NavItem;
   pathname: string;
   onNavigate?: () => void;
+  collapsed?: boolean;
 }) {
   const t = useTranslations("Navigation");
   if (!item.link) return null;
@@ -200,8 +230,11 @@ function NavLink({
     <Link
       href={item.link}
       onClick={onNavigate}
+      aria-label={collapsed ? t(item.nameKey) : undefined}
+      title={collapsed ? t(item.nameKey) : undefined}
       className={clsx(
         "group flex items-center gap-3 w-full px-3 py-2.5 rounded-xl transition-all duration-200",
+        collapsed && "!justify-center !px-0",
         isActive
           ? "bg-primary/10 text-white"
           : "text-white/50 hover:text-white/80 hover:bg-white/[0.04]"
@@ -221,8 +254,8 @@ function NavLink({
           fillOpacity={isActive ? "1" : "0.6"}
         />
       </span>
-      <span className="flex-1 text-caption font-semibold">{t(item.nameKey)}</span>
-      {item.badge && (
+      {!collapsed && <span className="flex-1 text-caption font-semibold">{t(item.nameKey)}</span>}
+      {!collapsed && item.badge && (
         <span className="text-2xs font-bold tracking-widest px-1.5 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/30">
           {item.badge}
         </span>
@@ -244,7 +277,7 @@ function SectionLabel({ labelKey }: { labelKey: string }) {
 
 // --- User profile card --------------------------------------------------------
 
-export function UserProfileCard() {
+export function UserProfileCard({ collapsed = false }: { collapsed?: boolean }) {
   const t = useTranslations("Common");
   const headerT = useTranslations("Header");
   const securityT = useTranslations("Security");
@@ -275,6 +308,19 @@ const { data: kycStatus } = useQuery({
         : ["rejected", "failed"].includes(normalizedKycStatus)
           ? normalizedKycStatus === "failed" ? securityT("kycFailed") : securityT("kycRejected")
           : securityT("unverified");
+
+  if (collapsed) {
+    return (
+      <div className="flex flex-col items-center gap-2 border-t border-white/[0.06] py-3">
+        <Link href="/account/profile" title={headerT("account")} aria-label={headerT("account")}>
+          <UserAvatar size={32} />
+        </Link>
+        <button onClick={() => void handleLogout()} title={headerT("logout")} aria-label={headerT("logout")} className="text-white/50 hover:text-sell">
+          <Logout />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="p-3 border-t border-white/[0.06]">
@@ -329,7 +375,7 @@ const { data: kycStatus } = useQuery({
 
 // --- Main sidebar content (shared between desktop nav & mobile drawer) ----------
 
-export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
+export function SidebarContent({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
   const t = useTranslations("Navigation");
   const rawPathname = usePathname();
   const pathname = stripLocalePrefix(rawPathname || "/");
@@ -340,7 +386,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
     <div className="flex-1 overflow-y-auto overflow-x-hidden py-2 px-2 flex flex-col scrollbar-none">
       {isTransactions ? (
         <>
-          <SectionLabel labelKey="trades" />
+          {!collapsed && <SectionLabel labelKey="trades" />}
           <div className="flex flex-col gap-0.5">
             {links.map((item) =>
               item.link ? (
@@ -349,6 +395,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                   item={item}
                   pathname={pathname}
                   onNavigate={onNavigate}
+                  collapsed={collapsed}
                 />
               ) : null
             )}
@@ -356,7 +403,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         </>
       ) : (
         <>
-          <SectionLabel labelKey="overview" />
+          {!collapsed && <SectionLabel labelKey="overview" />}
           <div className="flex flex-col gap-0.5">
             {mainNavLinks.slice(0, 2).map((item) => (
               <NavLink
@@ -364,11 +411,12 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                 item={item}
                 pathname={pathname}
                 onNavigate={onNavigate}
+                collapsed={collapsed}
               />
             ))}
           </div>
 
-          <SectionLabel labelKey="trade" />
+          {collapsed ? <div className="my-2 border-t border-white/[0.08]" /> : <SectionLabel labelKey="trade" />}
           <div className="flex flex-col gap-0.5">
             {mainNavLinks.slice(2, 7).map((item) =>
               item.children ? (
@@ -377,6 +425,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                   item={item}
                   pathname={pathname}
                   onNavigate={onNavigate}
+                  collapsed={collapsed}
                 />
               ) : (
                 <NavLink
@@ -384,12 +433,13 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                   item={item}
                   pathname={pathname}
                   onNavigate={onNavigate}
+                  collapsed={collapsed}
                 />
               )
             )}
           </div>
 
-          <SectionLabel labelKey="profile" />
+          {collapsed ? <div className="my-2 border-t border-white/[0.08]" /> : <SectionLabel labelKey="profile" />}
           <div className="flex flex-col gap-0.5">
             {mainNavLinks.slice(7).map((item) =>
               item.children ? (
@@ -398,6 +448,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                   item={item}
                   pathname={pathname}
                   onNavigate={onNavigate}
+                  collapsed={collapsed}
                 />
               ) : (
                 <NavLink
@@ -405,6 +456,7 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                   item={item}
                   pathname={pathname}
                   onNavigate={onNavigate}
+                  collapsed={collapsed}
                 />
               )
             )}
@@ -417,11 +469,23 @@ export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
 // --- Main sidebar -------------------------------------------------------------
 
-export const Sidebar = () => {
+export const Sidebar = ({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) => {
   return (
-    <nav className="max-[1150px]:hidden flex flex-col h-full overflow-hidden bg-[#181a20] border-r border-white/[0.06]">
-      <SidebarContent />
-      <UserProfileCard />
+    <nav className="hidden min-[1150px]:flex flex-col h-full overflow-hidden bg-[#181a20] border-r border-white/[0.06]">
+      <div className={clsx("flex items-center border-b border-white/[0.06] p-2", collapsed ? "justify-center" : "justify-end")}>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!collapsed}
+          className="flex h-9 w-9 items-center justify-center rounded-lg text-white/60 hover:bg-white/[0.08] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+        >
+          {collapsed ? <MdChevronRight size={22} /> : <MdChevronLeft size={22} />}
+        </button>
+      </div>
+      <SidebarContent collapsed={collapsed} />
+      <UserProfileCard collapsed={collapsed} />
     </nav>
   );
 };

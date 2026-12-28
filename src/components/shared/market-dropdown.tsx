@@ -1,4 +1,3 @@
-import Image from "next/image";
 import React, { useState } from "react";
 import clsx from "clsx";
 import { useRouter } from "next/navigation";
@@ -8,6 +7,36 @@ import { RiLineChartLine, RiExchangeDollarLine, RiRobot2Line } from "react-icons
 import { LuRepeat2 } from "react-icons/lu";
 import { Loader } from "@mantine/core";
 import { useTranslations } from "next-intl";
+import { useTokenIconMap } from "@/src/hooks/use-token-icons";
+
+const localTokenIcons: Record<string, string> = {
+  BTC: "/bitcoin-icon.png",
+  ETH: "/eth.png",
+  USDT: "/usdt.svg",
+  USDC: "/usdc.png",
+};
+
+function PairTokenIcon({ symbol, urls }: { symbol: string; urls: (string | undefined)[] }) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const src = urls
+    .filter((url): url is string => typeof url === "string")
+    .map((url) => url.trim())
+    .find((url) => url && !failed.includes(url));
+  return src ? (
+    <img
+      src={src}
+      alt=""
+      width={20}
+      height={20}
+      className="h-5 w-5 shrink-0 rounded-full object-contain"
+      onError={() => setFailed((previous) => [...previous, src])}
+    />
+  ) : (
+    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/10 text-2xs text-white/70">
+      {symbol.slice(0, 1)}
+    </span>
+  );
+}
 
 const marketItems = [
   {
@@ -93,28 +122,23 @@ const getPairsForCategory = (markets: any[], category: string) => {
   return [];
 };
 
-const PairRow = ({ market }: { market: any }) => {
+const PairRow = ({ market, tokenIcons }: { market: any; tokenIcons: Record<string, string> }) => {
   const { push } = useRouter();
-  const symbol = market.symbol || market.pair || "";
+  const symbol = String(market.symbol || market.pair || "").toUpperCase();
   const normalized = symbol.replace(/[_-]/g, "/");
-  const base = market.base || (normalized.includes("/") ? normalized.split("/")[0] : symbol.replace(/(USDT|USDC|BTC|ETH|FDUSD|BUSD)$/, ""));
-  const quote = market.quote || (normalized.includes("/") ? normalized.split("/")[1] : symbol.match(/(USDT|USDC|BTC|ETH|FDUSD|BUSD)$/)?.[0] || "USDT");
+  const base = String(market.base || (normalized.includes("/") ? normalized.split("/")[0] : symbol.replace(/(USDT|USDC|BTC|ETH|FDUSD|BUSD)$/, ""))).toUpperCase();
+  const quote = String(market.quote || (normalized.includes("/") ? normalized.split("/")[1] : symbol.match(/(USDT|USDC|BTC|ETH|FDUSD|BUSD)$/)?.[0] || "USDT")).toUpperCase();
   const price = market.last_price ?? market.lastPrice ?? market.price ?? 0;
   const change = market.percent_change ?? market.priceChangePercent ?? market.changePercent24h ?? 0;
   const changeNum = typeof change === "number" ? change : parseFloat(change || "0");
   const isPositive = changeNum >= 0;
-  const iconUrl = market.icon || market.logo || market.coinIcon;
   return (
     <div
       onClick={() => push(`/trades/spot?pair=${encodeURIComponent(`${base}/${quote}`)}`)}
       className="flex items-center justify-between py-1.5 px-2 rounded hover:bg-white/[0.02] cursor-pointer"
     >
       <div className="flex items-center gap-2">
-        {iconUrl ? (
-          <Image src={iconUrl} alt={base} width={16} height={16} className="rounded-full" />
-        ) : (
-          <div className="w-4 h-4 rounded-full bg-white/10 flex items-center justify-center text-2xs text-white/70">{base?.slice(0,1)}</div>
-        )}
+        <PairTokenIcon key={base} symbol={base} urls={[localTokenIcons[base], tokenIcons[base], market.icon, market.logo, market.coinIcon]} />
         <span className="text-xs text-white/90">{base}/{quote}</span>
       </div>
       <div className="flex items-center gap-3">
@@ -133,6 +157,7 @@ export const MarketDropdown = () => {
   const [selected, setSelected] = useState("spot");
   const { push } = useRouter();
   const { markets, marketsLoading } = useMarketFeed("BTC-USDT");
+  const tokenIcons = useTokenIconMap();
 
   const selectedItem = marketItems.find((item) => item.key === selected) || marketItems[0];
   const pairs = selectedItem.showPairs && selectedItem.category ? getPairsForCategory(markets, selectedItem.category) : [];
@@ -181,7 +206,7 @@ export const MarketDropdown = () => {
             ) : pairs.length === 0 ? (
               <div className="px-2 py-2 text-xs text-white/40">{t("noTradingPairs")}</div>
             ) : (
-              pairs.map((market: any, idx: number) => <PairRow key={(market.symbol || market.poid || market.id || idx)} market={market} />)
+              pairs.map((market: any, idx: number) => <PairRow key={(market.symbol || market.poid || market.id || idx)} market={market} tokenIcons={tokenIcons} />)
             )}
           </div>
         </div>

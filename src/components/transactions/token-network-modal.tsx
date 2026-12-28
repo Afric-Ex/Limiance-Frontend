@@ -16,6 +16,9 @@ interface Props {
   opened: boolean;
   onClose: () => void;
   onSelect: (coin: SelectedCoin, network: SelectedNetwork) => void;
+  selection?: "coin" | "network";
+  coin?: SelectedCoin;
+  onCoinSelect?: (coin: SelectedCoin) => void;
 }
 
 /** One token as listed once per chain: every chain it lives on, plus the
@@ -49,12 +52,14 @@ const expandChainNames = (values: string[]): Set<string> => {
 const inputClass =
   "!bg-white/[0.04] !border !border-white/[0.08] !text-white !text-sm !rounded-xl !h-11 focus:!border-primary/60 placeholder:!text-white/20";
 
-export const TokenNetworkModal = ({ opened, onClose, onSelect }: Props) => {
+export const TokenNetworkModal = ({ opened, onClose, onSelect, selection, coin, onCoinSelect }: Props) => {
   const t = useTranslations("Transactions");
-  const [view, setView] = useState<"coin" | "network">("coin");
+  const [internalView, setView] = useState<"coin" | "network">("coin");
+  const view = selection ?? internalView;
   const [coinSearch, setCoinSearch] = useState("");
   const [networkSearch, setNetworkSearch] = useState("");
-  const [pendingCoin, setPendingCoin] = useState<TokenEntry | null>(null);
+  const [internalCoin, setPendingCoin] = useState<TokenEntry | null>(null);
+  const pendingCoin = selection === "network" ? (coin as TokenEntry | undefined) ?? null : internalCoin;
 
   const tokenIcons = useTokenIconMap();
 
@@ -195,6 +200,11 @@ export const TokenNetworkModal = ({ opened, onClose, onSelect }: Props) => {
     : supportedChainsForCoin;
 
   const handleCoinClick = (coin: TokenEntry) => {
+    if (selection === "coin" && onCoinSelect) {
+      onCoinSelect(coin);
+      handleClose();
+      return;
+    }
     setPendingCoin(coin);
     setNetworkSearch("");
     setView("network");
@@ -209,7 +219,7 @@ export const TokenNetworkModal = ({ opened, onClose, onSelect }: Props) => {
         ...pendingCoin,
         contractAddress:
           pendingCoin.contractAddresses?.[normalize(chain.blockchain ?? chain.symbol)] ??
-          pendingCoin.contractAddress,
+          "",
       },
       {
         name: chain.name,
