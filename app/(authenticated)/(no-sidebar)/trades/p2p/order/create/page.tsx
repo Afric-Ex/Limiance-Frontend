@@ -7,7 +7,8 @@ import { OrderConfirmationModal } from "@/src/components/p2p/order-confirmation-
 import { Button, NumberInput, Loader } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { p2p, p2pKey } from "@/src/services/p2p";
-import { useMatchOrder, usePaymentMethods } from "@/src/hooks/p2p/use-p2p";
+import { useAdvertiserInfo, useMatchOrder, usePaymentMethods } from "@/src/hooks/p2p/use-p2p";
+import { useUserStore } from "@/src/stores/user-store";
 import { usePortfolioWs } from "@/src/hooks/use-portfolio-ws";
 import toast from "react-hot-toast";
 import { MdVerified, MdOutlineArrowBack, MdInfoOutline } from "react-icons/md";
@@ -19,9 +20,14 @@ function PreOrderScreenContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const adId = searchParams.get("adId");
+  const userId = useUserStore((state) => state.user?.id);
+  const advertiser = useAdvertiserInfo();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [amount, setAmount] = useState<number | "">("");
+  const [amount, setAmount] = useState<number | "">(() => {
+    const requested = Number(searchParams.get("fiatAmount"));
+    return Number.isFinite(requested) && requested > 0 ? requested : "";
+  });
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
 
   const { data: adData, isLoading: adLoading } = useQuery({
@@ -48,11 +54,18 @@ function PreOrderScreenContent() {
     ? [ad.advertiser?.firstName, ad.advertiser?.lastName].filter(Boolean).join(" ") || "Merchant"
     : "";
 
-  const price = parseFloat(String(ad?.price ?? 0));
+  const price = parseFloat(String(ad?.price ?? ad?.fixedPrice ?? 0));
   const minQty = parseFloat(String(ad?.minQuantity ?? 0));
   const maxQty = parseFloat(String(ad?.maxQuantity ?? 0));
   const available = parseFloat(String(ad?.availableQuantity ?? 0));
   const numAmount = Number(amount) || 0;
+  const ownAdvertiserId = (advertiser.data?.data as any)?.data?.id ?? (advertiser.data?.data as any)?.id;
+  const isOwnAd = Boolean(
+    (ownAdvertiserId && ad?.advertiser?.id === ownAdvertiserId) ||
+    (userId && ad?.advertiser?.userId === userId)
+  );
+  const advertiserStatus = (advertiser.error as any)?.response?.status;
+  const advertiserCheckReady = !advertiser.isLoading && (!advertiser.error || [400, 404].includes(advertiserStatus));
 
   const cryptoAmount = userAction === "Buy" ? numAmount / (price || 1) : numAmount;
   const fiatAmount = userAction === "Buy" ? numAmount : numAmount * price;
@@ -73,8 +86,9 @@ function PreOrderScreenContent() {
   const fundingBalance =
     userAction === "Sell" ? parseFloat(userCoin?.fundingBalance ?? "0") || 0 : 0;
 
-  let validationError = "";
-  if (numAmount > 0) {
+  let validationError = isOwnAd ? "You cannot match your own advertisement." :
+    advertiser.error && !advertiserCheckReady ? "Unable to verify your advertiser status. Please refresh and try again." : "";
+  if (!validationError && numAmount > 0) {
     if (cryptoAmount < minQty)
       validationError = `Minimum order is ${minQty.toLocaleString()} ${ad?.asset?.toUpperCase()}`;
     else if (cryptoAmount > maxQty)
@@ -85,10 +99,11 @@ function PreOrderScreenContent() {
       validationError = `Insufficient funding balance (Available: ${fundingBalance} ${ad?.asset?.toUpperCase()})`;
   }
 
-  const canProceed = numAmount > 0 && !validationError && !!effectivePaymentId;
+  const canProceed = advertiserCheckReady && ad?.active !== false && ["BUY", "SELL"].includes(adType) &&
+    price > 0 && numAmount > 0 && !validationError && !!effectivePaymentId;
 
   const handleConfirm = () => {
-    if (!adId || !effectivePaymentId) return;
+    if (!adId || !effectivePaymentId || !canProceed || isCreating) return;
     matchOrder(
       { orderId: adId, paymentMethodId: effectivePaymentId, quantity: cryptoAmount },
       {
@@ -112,7 +127,7 @@ function PreOrderScreenContent() {
     );
   };
 
-  if (adLoading || !adId) {
+  if (adLoading) {
     return (
       <P2PLayout>
         <div className="flex justify-center items-center h-full min-h-[400px]">

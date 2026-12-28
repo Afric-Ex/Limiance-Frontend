@@ -12,11 +12,13 @@ import { InlineLoading } from "./inline-loading";
 interface KycRequiredGateProps {
   children: React.ReactNode;
   featureName?: string;
+  minimumTier?: number;
 }
 
 export function KycRequiredGate({
   children,
   featureName = "this section",
+  minimumTier,
 }: KycRequiredGateProps) {
   const router = useRouter();
   const { user, hydrated } = useUserStore();
@@ -24,14 +26,16 @@ export function KycRequiredGate({
   const { data: kycStatus, isLoading, isError } = useQuery({
     queryKey: userKeys.kycStatus,
     queryFn: () => userService.getKycStatus(),
-    select: (res) => res?.data?.status,
+    select: (res) => ({ status: res?.data?.status, tier: res?.data?.tier }),
     staleTime: 5 * 60_000,
     enabled: hydrated,
   });
 
-  const normalizedStatus = String(kycStatus ?? "").toLowerCase();
+  const normalizedStatus = String(kycStatus?.status ?? "").toLowerCase();
+  const meetsTier = minimumTier === undefined || Number(kycStatus?.tier) >= minimumTier;
   const isKycComplete = Boolean(
-    isKycApproved(normalizedStatus) || (isError && user?.isIDverified)
+    (isKycApproved(normalizedStatus) && meetsTier) ||
+      (minimumTier === undefined && isError && user?.isIDverified)
   );
 
   if (!hydrated || (!isKycComplete && isLoading)) {
@@ -62,7 +66,9 @@ export function KycRequiredGate({
               ? `Your identity verification is currently under review. You will be able to access ${featureName} once your KYC is approved.`
               : isRejected
                 ? `Your previous identity verification was ${normalizedStatus}. Please resubmit your KYC documents to access ${featureName}.`
-                : `Please complete your identity verification (KYC) to access ${featureName}.`}
+                : minimumTier !== undefined && isKycApproved(normalizedStatus) && !meetsTier
+                  ? `Please complete KYC tier ${minimumTier} or higher to access ${featureName}.`
+                  : `Please complete your identity verification (KYC) to access ${featureName}.`}
           </p>
 
           {normalizedStatus && (

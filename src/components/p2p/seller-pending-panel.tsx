@@ -1,11 +1,9 @@
 "use client";
 
 import React from "react";
-import { Button } from "@mantine/core";
 import { MdHourglassEmpty, MdContentCopy } from "react-icons/md";
 
 interface SellerPendingPanelProps {
-  setCancelModalOpen: (val: boolean) => void;
   fiatAmount: number;
   fiat: string;
   paymentMethod?: {
@@ -20,7 +18,6 @@ interface SellerPendingPanelProps {
 }
 
 export function SellerPendingPanel({
-  setCancelModalOpen,
   fiatAmount,
   fiat,
   paymentMethod,
@@ -78,15 +75,6 @@ export function SellerPendingPanel({
         </div>
       )}
 
-      <div className="mt-6">
-        <Button
-          variant="subtle"
-          className="w-full !bg-white/[0.04] hover:!bg-white/[0.08] !border !border-white/[0.06] !text-white/50 hover:!text-[#F6465D] !h-10 !rounded-lg !text-xs !font-medium"
-          onClick={() => setCancelModalOpen(true)}
-        >
-          Cancel Order
-        </Button>
-      </div>
     </>
   );
 }

@@ -16,6 +16,8 @@ import { PageSuspense } from "@/src/components/shared/page-suspense";
 import { AccountPaymentMethodsSkeleton } from "@/src/components/skeletons/account";
 import { AccountPageHeader } from "@/src/components/settings/account-page-header";
 import { useTranslations } from "next-intl";
+import { KycRequiredGate } from "@/src/components/shared/kyc-required-gate";
+import { requireP2PSuccess } from "@/src/lib/p2p-response";
 
 type Step = 1 | 2;
 
@@ -46,11 +48,49 @@ function PaymentMethodsPageInner() {
 
   // Reveal account number
   const [revealedIds, setRevealedIds] = useState<Set<string>>(new Set());
+  const [revealedNumbers, setRevealedNumbers] = useState<Record<string, string>>({});
+  const [revealingId, setRevealingId] = useState<string | null>(null);
 
-  const toggleReveal = (id: string) => {
+  const toggleReveal = async (id: string) => {
+    if (revealedIds.has(id)) {
+      setRevealedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      setRevealedNumbers((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      return;
+    }
+    if (!id || revealingId) return;
+    setRevealingId(id);
+    try {
+      const response = await p2p.getSellerPaymentMethodsById(id);
+      const body: any = response?.data;
+      const method = body?.data ?? body;
+      const number = method?.data?.accountNumber ?? method?.accountNumber ?? method?.account_number;
+      if (!number) throw new Error("Account number is unavailable.");
+      setRevealedNumbers((prev) => ({ ...prev, [id]: String(number) }));
+      setRevealedIds((prev) => new Set(prev).add(id));
+    } catch (error) {
+      errorMessageHandler(error);
+    } finally {
+      setRevealingId(null);
+    }
+  };
+
+  const clearRevealed = (id: string) => {
     setRevealedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id); else next.add(id);
+      next.delete(id);
+      return next;
+    });
+    setRevealedNumbers((prev) => {
+      const next = { ...prev };
+      delete next[id];
       return next;
     });
   };
@@ -65,7 +105,7 @@ function PaymentMethodsPageInner() {
 
   // Add mutation
   const { mutate: addMethod, isPending: addLoading } = useMutation({
-    mutationFn: () => p2p.addPaymentMethod({ method: "bank_transfer", bankName, accountNumber, accountName }),
+    mutationFn: async () => requireP2PSuccess(await p2p.addPaymentMethod({ method: "bank_transfer", bankName, accountNumber, accountName })),
     onSuccess: () => {
       successNotification(t("paymentMethodAdded"));
       handleClose();
@@ -83,9 +123,10 @@ function PaymentMethodsPageInner() {
 
   // Delete mutation
   const { mutate: deleteMethod, isPending: deleteLoading } = useMutation({
-    mutationFn: (id: string) => p2p.deletePaymentMethod(id),
+    mutationFn: async (id: string) => requireP2PSuccess(await p2p.deletePaymentMethod(id)),
     onSuccess: () => {
       successNotification(t("paymentMethodRemoved"));
+      if (deleteConfirmId) clearRevealed(deleteConfirmId);
       closeDeleteModal();
       setDeleteConfirmId(null);
       queryClient.invalidateQueries({ queryKey: p2pKey.paymentMethods() });
@@ -179,10 +220,11 @@ function PaymentMethodsPageInner() {
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-sm text-white/70">
-                        {revealed ? acctNum : maskAccount(acctNum)}
+                        {revealed ? revealedNumbers[id] : maskAccount(acctNum)}
                       </span>
                       <button
-                        onClick={() => toggleReveal(id)}
+                        onClick={() => void toggleReveal(id)}
+                        disabled={revealingId === id}
                         className="text-white/40 hover:text-white transition-colors"
                         title={revealed ? t("hide") : t("reveal")}
                       >
@@ -369,7 +411,9 @@ function PaymentMethodsPageInner() {
 export default function PaymentMethodsPage() {
   return (
     <PageSuspense fallback={<AccountPaymentMethodsSkeleton />}>
-      <PaymentMethodsPageInner />
+      <KycRequiredGate featureName="P2P payment methods" minimumTier={1}>
+        <PaymentMethodsPageInner />
+      </KycRequiredGate>
     </PageSuspense>
   );
 }
