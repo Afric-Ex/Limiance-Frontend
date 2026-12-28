@@ -228,11 +228,11 @@ const DetailRow = ({
   label: string;
   children: ReactNode;
 }) => (
-  <div className="flex items-start justify-between gap-4 py-2.5">
+  <div className="flex min-w-0 items-start justify-between gap-3 py-2.5 max-[400px]:flex-col max-[400px]:gap-1">
     <span className="shrink-0 pt-px text-xs font-medium text-white/40">
       {label}
     </span>
-    <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 text-right text-caption font-semibold text-white/85 [overflow-wrap:anywhere]">
+    <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5 text-right text-caption font-semibold text-white/85 [overflow-wrap:anywhere] max-[400px]:w-full max-[400px]:justify-start max-[400px]:text-left">
       {children}
     </div>
   </div>
@@ -692,7 +692,7 @@ export const TransactionDetailsModal = ({
       opened={!!transaction}
       onClose={onClose}
       centered
-      size={520}
+      size="min(520px, calc(100vw - 24px))"
       overlayProps={{ backgroundOpacity: 0.72, blur: 4 }}
       title={
         <span className="flex items-center gap-2.5">
@@ -729,7 +729,7 @@ export const TransactionDetailsModal = ({
             <div className="absolute right-4 top-4 z-10">
               <TransactionShare data={shareData} />
             </div>
-            <div className="relative flex flex-col items-center text-center">
+            <div className="relative flex min-w-0 flex-col items-center text-center [overflow-wrap:anywhere]">
               <div
                 className={`flex h-12 w-12 items-center justify-center rounded-2xl border ${heroTone}`}
               >
@@ -759,8 +759,8 @@ export const TransactionDetailsModal = ({
                 )}
               </div>
 
-              <div className="mt-2 flex items-baseline justify-center gap-1.5">
-                <span className="text-3xl font-bold leading-none tracking-tight text-white tabular-nums">
+              <div className="mt-2 flex min-w-0 flex-wrap items-baseline justify-center gap-1.5 [overflow-wrap:anywhere]">
+                <span className="min-w-0 break-all text-2xl font-bold leading-tight tracking-tight text-white tabular-nums sm:text-3xl">
                   {primaryAmount || "—"}
                 </span>
                 {primarySymbol && (

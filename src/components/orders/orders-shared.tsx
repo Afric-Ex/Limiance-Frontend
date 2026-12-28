@@ -1,5 +1,9 @@
 "use client";
 
+import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { TableTh, TableTd, TableTr } from "@mantine/core";
+import layout from "./orders-layout.module.css";
+
 import { EmptyTable } from "../icons/empty-table";
 import { Skeleton } from "@/src/components/shared/skeleton";
 import { parseDate } from "@/src/lib/parse-date";
@@ -47,7 +51,7 @@ export const OrdersPageFrame = ({
           </Link>
         )}
       </header>
-      {children}
+      <div className={layout.workspace}>{children}</div>
     </main>
   );
 };
@@ -146,10 +150,10 @@ export const StatusPill = ({
 };
 
 export const tableClassNames = {
-  table: "min-w-[880px]",
-  th: "!py-3.5 !px-5 !text-micro !font-semibold !uppercase !tracking-wider !text-white/40 !border-b !border-white/[0.08] !bg-transparent !whitespace-nowrap",
+  table: "!min-w-0 !w-full",
+  th: "!py-3.5 !px-4 !text-micro !font-semibold !uppercase !tracking-wider !text-white/45 !border-b !border-white/[0.08] !bg-[#1d2027] !whitespace-nowrap",
   tr: "!border-b !border-white/[0.04] last:!border-0 hover:!bg-white/[0.03] !transition-colors",
-  td: "!py-4 !px-5 !text-sm !whitespace-nowrap !text-white/80 !font-medium",
+  td: "!py-4 !px-4 !text-sm !whitespace-nowrap !text-white/80 !font-medium",
 };
 
 export const selectStyles = {
@@ -207,6 +211,59 @@ export const ChipToggle = ({
   </div>
 );
 
+type TableElementProps = {
+  children?: ReactNode;
+  "data-label"?: string;
+};
+
+// Keep the translated column headings available on narrow screens.
+function responsiveTable(children: ReactNode): ReactNode {
+  const labels: string[] = [];
+  const textContent = (node: ReactNode): string => {
+    if (typeof node === "string" || typeof node === "number") return String(node);
+    if (isValidElement<TableElementProps>(node)) return textContent(node.props.children);
+    return Children.toArray(node).map((child) => {
+      if (typeof child === "string" || typeof child === "number") return String(child);
+      return isValidElement<TableElementProps>(child) ? textContent(child.props.children) : "";
+    }).join("");
+  };
+  const collect = (node: ReactNode) => {
+    Children.forEach(node, (child) => {
+      if (!isValidElement<TableElementProps>(child)) return;
+      if (child.type === TableTh || child.type === "th") {
+        labels.push(textContent(child.props.children));
+      } else {
+        collect(child.props.children);
+      }
+    });
+  };
+  collect(children);
+
+  const decorate = (node: ReactNode): ReactNode => Children.map(node, (child) => {
+    if (!isValidElement<TableElementProps>(child)) return child;
+    if (child.type === TableTr || child.type === "tr") {
+      let column = 0;
+      const cells = Children.map(child.props.children, (cell) => {
+        if (!isValidElement<TableElementProps>(cell)) return cell;
+        if (cell.type !== TableTd && cell.type !== "td") return cell;
+        const label = labels[column++];
+        return label ? cloneElement(cell, { "data-label": label }) : cell;
+      });
+      return cloneElement(child, undefined, cells);
+    }
+    return child.props.children === undefined
+      ? child
+      : cloneElement(child as ReactElement<TableElementProps>, undefined, decorate(child.props.children));
+  });
+  return decorate(children);
+}
+
+export const OrderTableSurface = ({ children }: { children: ReactNode }) => (
+  <div className={layout.tableCard}>
+    <div className={`${layout.tableViewport} custom-scrollbar`}>{responsiveTable(children)}</div>
+  </div>
+);
+
 export const TableCard = ({
   loading,
   hasData,
@@ -222,8 +279,8 @@ export const TableCard = ({
 }) => {
   if (loading) {
     return (
-      <div className="overflow-hidden">
-        <div className="flex flex-col gap-3 py-5">
+      <div className={layout.tableCard}>
+        <div className="flex flex-col gap-3 p-4 sm:p-5">
           {[1, 2, 3, 4].map((i) => (
             <Skeleton key={i} className="h-12 w-full" />
           ))}
@@ -235,7 +292,7 @@ export const TableCard = ({
   if (!hasData) {
     return (
       <div
-        className="flex flex-col items-center justify-center gap-3 py-12 text-center"
+        className={`${layout.tableCard} flex flex-col items-center justify-center gap-3 px-4 py-12 text-center`}
         style={{ minHeight }}
       >
         <FiActivity aria-hidden="true" size={24} className="text-primary/75" strokeWidth={1.5} />
@@ -244,11 +301,7 @@ export const TableCard = ({
     );
   }
 
-  return (
-    <div className="overflow-hidden">
-      <div className="overflow-x-auto custom-scrollbar">{children}</div>
-    </div>
-  );
+  return <OrderTableSurface>{children}</OrderTableSurface>;
 };
 
 export const OrdersEmptyState = ({
@@ -264,7 +317,7 @@ export const OrdersEmptyState = ({
   actionHref?: string;
   onAction?: () => void;
 }) => (
-  <div className="flex min-h-[280px] flex-col items-center justify-center px-5 py-12 text-center">
+  <div className={`${layout.emptyState} flex min-h-[280px] flex-col items-center justify-center px-5 py-12 text-center`}>
     <FiActivity aria-hidden="true" size={27} className="mb-5 text-primary/80" strokeWidth={1.5} />
     <h3 className="text-base font-semibold text-white">{title}</h3>
     <p className="mt-2 max-w-sm text-sm leading-6 text-white/45">{description}</p>

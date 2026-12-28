@@ -1,5 +1,7 @@
 "use client";
 
+import { detailRowProps } from "./detail-row";
+
 import { useState } from "react";
 import { Select, Table, TableTbody, TableTd, TableTh, TableThead, TableTr } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
@@ -36,7 +38,7 @@ export const FundingWallet = () => {
         transaction={selectedTransaction}
         onClose={() => setSelectedTransaction(null)}
       />
-      <div className="flex flex-wrap items-center gap-3 border-y border-white/[0.08] px-5 py-3">
+      <div className="orders-filter">
         <ResponsiveFilters>
           <Select
             label={t("time")}
@@ -76,8 +78,8 @@ export const FundingWallet = () => {
               return (
                 <TableTr
                   key={rec.id ?? idx}
-                  onClick={() => setSelectedTransaction(rec)}
-                  className="cursor-pointer"
+                  {...detailRowProps(() => setSelectedTransaction(rec))}
+                  className="cursor-pointer hover:!bg-white/[0.03] focus-visible:!outline focus-visible:!outline-primary"
                 >
                   <TableTd className="pl-5 !text-white !font-bold">{rec.coin ?? rec.asset ?? "—"}</TableTd>
                   <TableTd className="text-white/50">{fmtDateTime(rec.createdAt)}</TableTd>

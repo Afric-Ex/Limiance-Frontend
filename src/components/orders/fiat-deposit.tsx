@@ -1,5 +1,8 @@
 "use client";
 
+import { detailRowProps } from "./detail-row";
+import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
+
 import { Select, Table, TableTbody, TableTd, TableTh, TableThead, TableTr, TextInput } from "@mantine/core";
 import React, { useState } from "react";
 import { Search } from "../icons/search";
@@ -21,6 +24,7 @@ import {
 export const FiatDeposit = () => {
   const t = useTranslations("Orders");
   const [query, setQuery] = useState("");
+  const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
 
   const { data: history, isLoading } = useQuery({
     queryKey: tradingKeys.fiatOrderHistory,
@@ -34,8 +38,9 @@ export const FiatDeposit = () => {
     : allHistory;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end gap-3 border-y border-white/[0.08] px-5 py-3">
+    <div className="flex min-w-0 flex-col gap-6">
+      <TransactionDetailsModal transaction={selectedOrder} onClose={() => setSelectedOrder(null)} />
+      <div className="orders-filter">
         <ResponsiveFilters>
           <Select
             label={t("coin")}
@@ -56,7 +61,7 @@ export const FiatDeposit = () => {
             placeholder={t("searchOrderNo")}
             leftSection={<Search width={16} height={16} fill="white" className="opacity-40" />}
             onChange={(e) => setQuery(e.currentTarget.value)}
-            className="min-w-[220px] flex-1"
+            className="min-w-0 flex-1"
           />
           <button
             className="text-sm font-semibold text-white/40 hover:text-white transition-colors cursor-pointer px-2"
@@ -82,7 +87,7 @@ export const FiatDeposit = () => {
           </TableThead>
           <TableTbody>
             {filtered.map((item: any) => (
-              <TableTr key={item.id}>
+              <TableTr key={item.id} {...detailRowProps(() => setSelectedOrder(item))} className="cursor-pointer hover:!bg-white/[0.03] focus-visible:!outline focus-visible:!outline-primary">
                 <TableTd className="pl-5 font-mono text-xs !text-white/70">{item.id}</TableTd>
                 <TableTd className="text-white/50">{fmtDateTime(item.createdAt)}</TableTd>
                 <TableTd className={sideTone(item.type)}>{String(item.type ?? "—").toUpperCase()}</TableTd>

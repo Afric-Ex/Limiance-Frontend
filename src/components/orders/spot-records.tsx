@@ -1,12 +1,14 @@
 "use client";
 
-import { Select, Table, TableTh, TableTr, TableTd, TableTbody, Skeleton } from "@mantine/core";
+import { detailRowProps } from "./detail-row";
+
+import { Select, Table, TableTh, TableTr, TableTd, TableTbody, TableThead } from "@mantine/core";
 import { useState } from "react";
 import { DateInput } from "@mantine/dates";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { tradingKeys, tradingService } from "@/src/services/trading";
-import { OrdersEmptyState, parseDate, ResponsiveFilters } from "./orders-shared";
+import { OrdersEmptyState, parseDate, ResponsiveFilters, TableCard, tableClassNames } from "./orders-shared";
 import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
 
 const selectStyles = {
@@ -38,7 +40,7 @@ export const SpotRecords = () => {
         transaction={selectedTransaction}
         onClose={() => setSelectedTransaction(null)}
       />
-      <div className="flex flex-wrap items-center gap-3 border-y border-white/[0.08] px-5 py-3">
+      <div className="orders-filter">
         <ResponsiveFilters>
           <DateInput label={t("date")} classNames={dateStyles} className="w-[160px]" />
           <Select
@@ -61,62 +63,40 @@ export const SpotRecords = () => {
           />
         </ResponsiveFilters>
       </div>
-      <div className="min-h-[260px] overflow-hidden border-y border-white/[0.08] flex flex-col">
-        <div className="overflow-x-auto custom-scrollbar flex-1">
-          <Table classNames={{ 
-            table: "min-w-[900px]",
-            th: "!text-white/40 !uppercase !tracking-wider !text-xs !font-bold !border-b !border-white/[0.06] !py-4 !bg-surface",
-          }}>
-            <TableTr>
-              <TableTh className="pl-6">{t("pair")}</TableTh>
-              <TableTh>{t("side")}</TableTh>
-              <TableTh>{t("time")}</TableTh>
-              <TableTh>{t("price")}</TableTh>
-              <TableTh>{t("quantity")}</TableTh>
-              <TableTh>{t("status")}</TableTh>
-            </TableTr>
+      {!isLoading && !records?.length ? (
+        <OrdersEmptyState title={t("emptySpotRecords")} description={t("emptySpotRecordsDescription")} />
+      ) : (
+        <TableCard loading={isLoading} hasData={!!records?.length} emptyTitle={t("emptySpotRecords")}>
+          <Table classNames={tableClassNames}>
+            <TableThead>
+              <TableTr>
+                <TableTh>{t("pair")}</TableTh>
+                <TableTh>{t("side")}</TableTh>
+                <TableTh>{t("time")}</TableTh>
+                <TableTh>{t("price")}</TableTh>
+                <TableTh>{t("quantity")}</TableTh>
+                <TableTh>{t("status")}</TableTh>
+              </TableTr>
+            </TableThead>
+            <TableTbody>
+              {records?.map((rec: any, idx: number) => {
+                const isBuy = rec.side?.toLowerCase() === "buy";
+                return (
+                  <TableTr key={rec.id || idx} {...detailRowProps(() => setSelectedTransaction(rec))}
+                    className="cursor-pointer focus-visible:!outline focus-visible:!outline-primary">
+                    <TableTd className="!text-white !font-bold">{rec.pair || [rec.base || "", rec.quote || ""].join("/")}</TableTd>
+                    <TableTd><span className={isBuy ? "text-emerald-400" : "text-red-400"}>{rec.side}</span></TableTd>
+                    <TableTd>{parseDate(rec.createdAt)?.toLocaleString() ?? "—"}</TableTd>
+                    <TableTd className="font-mono">{Number(rec.price || 0).toLocaleString(undefined, { maximumFractionDigits: 6 })}</TableTd>
+                    <TableTd className="font-mono">{Number(rec.quantity || rec.amount || 0).toLocaleString()}</TableTd>
+                    <TableTd className="capitalize">{rec.status || t("closed")}</TableTd>
+                  </TableTr>
+                );
+              })}
+            </TableTbody>
           </Table>
-          <div className="flex-1 overflow-auto custom-scrollbar">
-            <Table classNames={{ table: "min-w-[900px]", td: "!border-b !border-white/[0.03] !py-4 !text-sm !text-white/80" }}>
-              <TableTbody>
-                {isLoading ? (
-                  Array(5).fill(0).map((_, i) => (
-                    <TableTr key={i}>
-                      <TableTd colSpan={6}><Skeleton height={30} radius="md" className="!bg-white/[0.02]" /></TableTd>
-                    </TableTr>
-                  ))
-                ) : records && records.length > 0 ? (
-                  records.map((rec: any, idx: number) => {
-                    const isBuy = rec.side?.toLowerCase() === 'buy';
-                    return (
-                      <TableTr
-                        key={rec.id || idx}
-                        onClick={() => setSelectedTransaction(rec)}
-                        className="cursor-pointer hover:!bg-white/[0.03]"
-                      >
-                        <TableTd className="pl-6 font-bold text-white">{rec.pair || `${rec.base || ''}/${rec.quote || ''}`}</TableTd>
-                        <TableTd>
-                          <span className={isBuy ? "text-emerald-400" : "text-red-400"}>{rec.side}</span>
-                        </TableTd>
-                        <TableTd>{parseDate(rec.createdAt)?.toLocaleString() ?? '—'}</TableTd>
-                        <TableTd className="font-mono">{Number(rec.price || 0).toLocaleString(undefined, { maximumFractionDigits: 6 })}</TableTd>
-                        <TableTd className="font-mono">{Number(rec.quantity || rec.amount || 0).toLocaleString()}</TableTd>
-                        <TableTd className="capitalize">{rec.status || t("closed")}</TableTd>
-                      </TableTr>
-                    );
-                  })
-                ) : null}
-              </TableTbody>
-            </Table>
-            {!isLoading && (!records || records.length === 0) && (
-              <OrdersEmptyState
-                title={t("emptySpotRecords")}
-                description={t("emptySpotRecordsDescription")}
-              />
-            )}
-          </div>
-        </div>
-      </div>
+        </TableCard>
+      )}
     </div>
   );
 };

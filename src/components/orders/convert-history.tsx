@@ -1,5 +1,8 @@
 "use client";
 
+import { detailRowProps } from "./detail-row";
+import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
+
 import { useMemo, useState } from "react";
 import { Select, Table, TableTbody, TableTd, TableTh, TableThead, TableTr, TextInput } from "@mantine/core";
 import { Search } from "../icons/search";
@@ -38,6 +41,7 @@ export const ConvertTable = () => {
   const [timeFilter, setTimeFilter] = useState<string>("Last 30 Days");
   const [walletFilter, setWalletFilter] = useState<string>("All");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [selectedTransaction, setSelectedTransaction] = useState<Record<string, any> | null>(null);
 
   const { data: history, isLoading } = useQuery({
     queryKey: tradingKeys.convertHistory,
@@ -124,9 +128,10 @@ export const ConvertTable = () => {
   const hasHistory = filteredHistory.length > 0;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-6">
+      <TransactionDetailsModal transaction={selectedTransaction} onClose={() => setSelectedTransaction(null)} />
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-3 border-y border-white/[0.08] px-5 py-3">
+      <div className="orders-filter">
         <ResponsiveFilters>
           <Select
             label={t("coin")}
@@ -160,7 +165,7 @@ export const ConvertTable = () => {
           />
         </ResponsiveFilters>
 
-        <div className="flex items-center gap-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <TextInput
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.currentTarget.value)}
@@ -188,7 +193,7 @@ export const ConvertTable = () => {
 
       {isLoading || hasHistory ? (
         <TableCard loading={isLoading} hasData={!!hasHistory} emptyTitle="">
-          <Table classNames={{ ...tableClassNames, table: "min-w-[900px]" }}>
+          <Table classNames={tableClassNames}>
               <TableThead>
                 <TableTr>
                   <TableTh className="pl-6">{t("conversionTime")}</TableTh>
@@ -203,7 +208,18 @@ export const ConvertTable = () => {
               </TableThead>
               <TableTbody>
                 {filteredHistory.map((item: any) => (
-                  <TableTr key={item.id}>
+                  <TableTr
+                    key={item.id}
+                    {...detailRowProps(() => setSelectedTransaction({
+                      ...item,
+                      type: "conversion",
+                      fromAsset: item.from,
+                      toAsset: item.to,
+                      from: undefined,
+                      to: undefined,
+                    }))}
+                    className="cursor-pointer hover:!bg-white/[0.03] focus-visible:!outline focus-visible:!outline-primary"
+                  >
                     <TableTd className="pl-6 text-white/50">{fmtDate(item.createdRaw)}</TableTd>
                     <TableTd>{item.wallet}</TableTd>
                     <TableTd className="!text-white !font-bold">{item.from}/{item.to}</TableTd>

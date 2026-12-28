@@ -1,5 +1,8 @@
 "use client";
 
+import { detailRowProps } from "./detail-row";
+import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
+
 import { Table, TableTbody, TableTd, TableTh, TableThead, TableTr, TextInput } from "@mantine/core";
 import React, { useState } from "react";
 import { Search } from "../icons/search";
@@ -24,6 +27,7 @@ export const normalizeSymbol = (value: string) =>
 
 export const OrderDetails = () => {
   const t = useTranslations("Orders");
+  const [selectedRecord, setSelectedRecord] = useState<Record<string, any> | null>(null);
   const [symbol, setSymbol] = useState("BTCUSDT");
 
   const { data: trades, isLoading } = useQuery({
@@ -41,6 +45,7 @@ export const OrderDetails = () => {
 
   return (
     <section className="flex flex-col gap-4">
+      <TransactionDetailsModal transaction={selectedRecord} onClose={() => setSelectedRecord(null)} />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold text-white">{t("tradeFills")}</h2>
@@ -50,7 +55,7 @@ export const OrderDetails = () => {
           {isLoading ? t("loadingFills") : t("fillsCount", { count: filtered.length })}
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-3 border-y border-white/[0.08] px-5 py-3">
+      <div className="orders-filter">
         <div className="min-w-[180px] flex-1">
           <TextInput
             classNames={searchInputClass}
@@ -88,7 +93,7 @@ export const OrderDetails = () => {
             </TableThead>
             <TableTbody>
               {filtered.map((t2: any, idx: number) => (
-                <TableTr key={t2.id ?? t2.tradeId ?? idx}>
+                <TableTr key={t2.id ?? t2.tradeId ?? idx} {...detailRowProps(() => setSelectedRecord(t2))}>
                   <TableTd className="pl-5 text-white/50">{fmtDateTime(t2.createdAt ?? t2.time ?? t2.ts)}</TableTd>
                   <TableTd className="!text-white !font-bold">{getPair(t2) !== "—" ? getPair(t2) : t2.symbol ?? "—"}</TableTd>
                   <TableTd className={sideTone(t2.side)}>{String(t2.side ?? "—").toUpperCase()}</TableTd>
