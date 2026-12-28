@@ -14,6 +14,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { tradingKeys, tradingService } from "@/src/services/trading";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { successNotification } from "@/src/lib/notification-handler";
+import {
+  FAVORITES_QUERY_KEY,
+  getFavoriteSymbols,
+  isFavoriteSymbol,
+} from "@/src/lib/trading-favorites";
 import { useTranslations } from "next-intl";
 
 type TokenRow = {
@@ -237,38 +242,17 @@ function MarketsPageInner() {
   }, [listedTokens]);
 
   const favoritesQuery = useQuery({
-    queryKey: ["trading-favorites"],
+    queryKey: FAVORITES_QUERY_KEY,
     queryFn: () => tradingService.getFavorites(),
     staleTime: 30_000,
   });
 
-  const favorites = useMemo(() => {
-    const response: any = favoritesQuery.data;
-    const rows = Array.isArray(response) ? response
-      : Array.isArray(response?.symbols) ? response.symbols
-      : Array.isArray(response?.data) ? response.data
-      : Array.isArray(response?.data?.symbols) ? response.data.symbols
-      : Array.isArray(response?.data?.favorites) ? response.data.favorites
-      : Array.isArray(response?.data?.items) ? response.data.items
-      : Array.isArray(response?.favorites) ? response.favorites
-      : [];
-    return rows.map((item: any) => {
-      const raw = typeof item === "string" ? item : item?.symbol ?? item?.pair ?? item?.market;
-      return String(raw ?? "").toUpperCase();
-    }).filter(Boolean);
-  }, [favoritesQuery.data]);
+  const favorites = useMemo(() => getFavoriteSymbols(favoritesQuery.data), [favoritesQuery.data]);
 
-  const isFavoritePair = useCallback((pair: string) => {
-    if (!pair || !favorites || favorites.length === 0) return false;
-    
-    // Normalize both the incoming pair and favorites for comparison
-    const normalizedPair = pair.replace(/[\/_-]/g, "").toUpperCase().trim();
-    
-    return favorites.some((favorite) => {
-      const normalizedFavorite = favorite.replace(/[\/_-]/g, "").toUpperCase().trim();
-      return normalizedFavorite === normalizedPair;
-    });
-  }, [favorites]);
+  const isFavoritePair = useCallback(
+    (pair: string) => isFavoriteSymbol(favorites, pair),
+    [favorites]
+  );
 
   const [pendingFavoritePair, setPendingFavoritePair] = useState<string | null>(null);
 
@@ -279,7 +263,7 @@ function MarketsPageInner() {
       successNotification(
         variables.isFavorite ? t("favoriteRemoved") : t("favoriteAdded")
       );
-      queryClient.invalidateQueries({ queryKey: ["trading-favorites"] });
+      queryClient.invalidateQueries({ queryKey: FAVORITES_QUERY_KEY });
     },
     onMutate: ({ pair }) => setPendingFavoritePair(pair),
     onSettled: () => setPendingFavoritePair(null),

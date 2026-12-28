@@ -32,9 +32,10 @@ import { useQuery } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import { MdKeyboardArrowDown } from "react-icons/md";
 import clsx from "clsx";
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { normalizePair } from "@/src/utils/pair";
+import { matchesPairSearch, normalizePair } from "@/src/utils/pair";
+import { parseDate } from "@/src/lib/parse-date";
 
 import { MobileTopBar } from "@/src/components/shared/mobile-top-bar";
 import { IoChevronDown, IoChevronUp, IoSwapHorizontal, IoBarChartOutline, IoListOutline } from "react-icons/io5";
@@ -95,6 +96,8 @@ function SpotTrades() {
   useEffect(() => {
     setPlacedFill(null);
     setTpslPreview({});
+    setClickedPrice(null);
+    setChartLastPrice(null);
   }, [selectedPair]);
 
   const feed = useMarketFeed(selectedPair);
@@ -122,15 +125,20 @@ function SpotTrades() {
 
   // Price flash effect
   const [flashClass, setFlashClass] = useState("");
-  const [prevPrice, setPrevPrice] = useState<number | null>(null);
+  const prevPriceRef = useRef<number | null>(null);
   useEffect(() => {
-    if (feed.price !== null && prevPrice !== null && feed.price !== prevPrice) {
-      setFlashClass(feed.price > prevPrice ? "animate-flash-green" : "animate-flash-red");
-      const t = setTimeout(() => setFlashClass(""), 600);
-      return () => clearTimeout(t);
-    }
-    setPrevPrice(feed.price);
-  }, [feed.price, prevPrice]);
+    setFlashClass("");
+    prevPriceRef.current = null;
+  }, [selectedPair]);
+  useEffect(() => {
+    if (feed.price === null) return;
+    const prev = prevPriceRef.current;
+    prevPriceRef.current = feed.price;
+    if (prev === null || feed.price === prev) return;
+    setFlashClass(feed.price > prev ? "animate-flash-green" : "animate-flash-red");
+    const t = setTimeout(() => setFlashClass(""), 600);
+    return () => clearTimeout(t);
+  }, [feed.price]);
 
   const displayPriceDecimals =
     feed.precision.tickSize > 0
@@ -139,8 +147,8 @@ function SpotTrades() {
   const formatOrderDate = (value: unknown, timeOnly = false) => {
     if (!value) return "—";
     const raw = String(value);
-    const date = new Date(raw);
-    if (!Number.isNaN(date.getTime())) return timeOnly ? date.toLocaleTimeString() : date.toLocaleString();
+    const date = parseDate(value);
+    if (date) return timeOnly ? date.toLocaleTimeString() : date.toLocaleString();
     return timeOnly ? (raw.split(/\s+/).pop() ?? raw) : raw;
   };
 
@@ -159,9 +167,9 @@ function SpotTrades() {
           <div className="flex flex-col divide-y divide-white/[0.04]">
             {[...recentTrades]
               .sort((a: any, b: any) => {
-                const ta = new Date(a?.createdAt ?? a?.time ?? a?.ts ?? 0).getTime();
-                const tb = new Date(b?.createdAt ?? b?.time ?? b?.ts ?? 0).getTime();
-                return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
+                const ta = parseDate(a?.createdAt ?? a?.time ?? a?.ts)?.getTime() ?? 0;
+                const tb = parseDate(b?.createdAt ?? b?.time ?? b?.ts)?.getTime() ?? 0;
+                return tb - ta;
               })
               .slice(0, limit)
               .map((t: any, i: number) => {
@@ -188,20 +196,18 @@ function SpotTrades() {
   const maxAskVol = Math.max(...orderBook.sellOrders.map((o) => o.quantity), 0.001);
   const maxBidVol = Math.max(...orderBook.buyOrders.map((o) => o.quantity), 0.001);
   const selectedMarket = (feed.markets || []).find(
-    (m) => `${m.base}/${m.quote}` === selectedPair || (m.symbol || "").replace("/", "").toUpperCase() === selectedPair.replace("/", "").toUpperCase()
+    (m) =>
+      normalizePair(`${m.base ?? ""}/${m.quote ?? ""}`) === normalizePair(selectedPair) ||
+      normalizePair(m.symbol || m.pair || "") === normalizePair(selectedPair)
   );
   const bestAsk = orderBook.sellOrders[0]?.price;
   const bestBid = orderBook.buyOrders[0]?.price;
   const filteredMarkets = pairSearch.trim()
-    ? (feed.markets || []).filter(
-        (m: any) =>
-          (m.symbol || m.pair || "").toLowerCase().includes(pairSearch.toLowerCase()) ||
-          (m.base || "").toLowerCase().includes(pairSearch.toLowerCase())
-      )
+    ? (feed.markets || []).filter((m: any) => matchesPairSearch(m, pairSearch))
     : feed.markets || [];
 
   const handleSelectPair = (base: string, quote: string) => {
-    const nextPair = `${base}/${quote}`;
+    const nextPair = normalizePair(`${base}/${quote}`);
     setSelectedPair(nextPair);
     router.replace(`/trades/spot?pair=${encodeURIComponent(nextPair)}`, { scroll: false });
     setPairSearch("");
@@ -345,7 +351,7 @@ function SpotTrades() {
                     ) : (
                       filteredMarkets.slice(0, 30).map((m) => (
                         <button
-                          key={m.symbol}
+                          key={m.symbol || `${m.base}-${m.quote}`}
                           onClick={() => handleSelectPair(m.base, m.quote)}
                           className={clsx(
                             "w-full flex items-center justify-between px-4 py-2.5 hover:bg-white/[0.04] transition-colors text-left",

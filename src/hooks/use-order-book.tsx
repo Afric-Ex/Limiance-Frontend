@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { api } from "@/src/lib/axios";
 import { wsClient } from "@/src/lib/websocket-client";
 import { fallbackIfSocketStaysDown } from "@/src/lib/ws-fallback";
+import { parseDate } from "@/src/lib/parse-date";
 
 export interface OrderBookEntry {
   price: number;
@@ -269,7 +270,6 @@ export const useOrderBook = (pair: string, market: OrderBookMarket = "spot"): Or
             dataPayload?.realLastPriceTs ??
             dataPayload?.lastPriceTs
         );
-        const backendLastUpdated = Number(book.lastUpdated);
         const rawMarkPrice = Number(book.markPrice ?? dataPayload?.markPrice);
         const rawMarkPriceTs = Number(book.markPriceTs ?? dataPayload?.markPriceTs);
 
@@ -293,9 +293,7 @@ export const useOrderBook = (pair: string, market: OrderBookMarket = "spot"): Or
           markPrice: Number.isFinite(rawMarkPrice) && rawMarkPrice > 0 ? rawMarkPrice : previous.markPrice,
           markPriceTs: Number.isFinite(rawMarkPriceTs) ? rawMarkPriceTs : previous.markPriceTs,
           isConnected: true,
-          lastUpdated: Number.isFinite(backendLastUpdated)
-            ? new Date(backendLastUpdated < 1e12 ? backendLastUpdated * 1000 : backendLastUpdated)
-            : new Date(),
+          lastUpdated: parseDate(book.lastUpdated) ?? new Date(),
         };
       });
     };

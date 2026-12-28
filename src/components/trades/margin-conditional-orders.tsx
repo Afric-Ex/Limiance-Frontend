@@ -9,6 +9,7 @@ import { tradingService, tradingKeys } from "@/src/services/trading";
 import { readList } from "@/src/lib/api-response";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
+import { parseDate } from "@/src/lib/parse-date";
 
 type CondRecord = Record<string, any>;
 
@@ -56,12 +57,8 @@ const fmt = (value: unknown, decimals = 6) => {
 };
 
 const fmtDate = (value: unknown) => {
-  if (!value) return "—";
-  const numeric = Number(value);
-  const date = new Date(
-    Number.isFinite(numeric) && numeric < 1e12 ? numeric * 1000 : (value as string)
-  );
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+  const date = parseDate(value);
+  return date ? date.toLocaleString() : "—";
 };
 
 export function MarginConditionalOrdersPanel({

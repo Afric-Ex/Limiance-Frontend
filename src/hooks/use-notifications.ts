@@ -6,6 +6,7 @@ import { notificationKeys, notificationService } from "@/src/services/notificati
 import { useNotificationStore, AppNotification } from "@/src/stores/notification-store";
 import { useUserStore } from "@/src/stores/user-store";
 import { wsClient } from "@/src/lib/websocket-client";
+import { parseDate } from "@/src/lib/parse-date";
 
 /** Some notifications (e.g. `SWAP` records) carry `body` as a structured
  *  object instead of text — `String()` on those renders as `[object Object]`.
@@ -55,7 +56,7 @@ const titleFromType = (type: unknown): string | undefined => {
 
 export const toAppNotification = (raw: any): AppNotification => {
   const rawCreatedAt = raw.createdAt ?? raw.created_at ?? raw.timestamp;
-  const parsedCreatedAt = rawCreatedAt ? new Date(rawCreatedAt).getTime() : 0;
+  const parsedCreatedAt = parseDate(rawCreatedAt)?.getTime() ?? 0;
   const createdAt = Number.isFinite(parsedCreatedAt) ? parsedCreatedAt : 0;
 
   const title =

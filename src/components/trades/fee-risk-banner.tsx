@@ -24,6 +24,8 @@ import {
   getOrderQuantity,
   getOrderStatus,
   getOrderTotal,
+  getOrderTypeLabel,
+  getTriggerPrice,
 } from "@/src/lib/trades/order-rows";
 
 function formatPctRate(raw: unknown): string {
@@ -153,15 +155,17 @@ function OrderDetailContent({
   const filledValue = getFilledValue(data);
   const orderTotal = getOrderTotal(data);
   const feeVal = getFee(data);
+  const triggerPrice = getTriggerPrice(data);
   const rows: Array<[string, string]> = [
     ["Order ID", String(data.id ?? data.orderId ?? orderId)],
     ["Client Order ID", String(data.clientOrderId ?? data.client_order_id ?? "—")],
     ["Market", market.toUpperCase()],
     ["Pair", String(pair)],
     ["Side", String(data.side ?? "—").toUpperCase()],
-    ["Type", String(data.type ?? data.orderType ?? "—")],
+    ["Type", getOrderTypeLabel(data) || "—"],
     ["Status", String(getOrderStatus(data) ?? "—")],
     ["Price", data.price != null ? String(data.price) : "Market"],
+    ["Trigger Price", triggerPrice !== null ? formatOrderNumber(triggerPrice) : "—"],
     ["Avg Fill Price", avgPrice ? formatOrderNumber(avgPrice) : "—"],
     ["Quantity", orderQty != null ? formatOrderNumber(orderQty) : "—"],
     ["Filled", formatOrderNumber(filledQty)],

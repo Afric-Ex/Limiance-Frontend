@@ -12,6 +12,7 @@ import { readList, unwrapObject } from "@/src/lib/api-response";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
+import { parseDate } from "@/src/lib/parse-date";
 
 type OcoRecord = Record<string, any>;
 
@@ -26,6 +27,7 @@ const normalize = (record: OcoRecord) => ({
   takeProfit: pick(record, ["takeProfit", "take_profit", "tp", "tpTriggerPrice", "takeProfitPrice"]),
   stopLoss: pick(record, ["stopLoss", "stop_loss", "sl", "slTriggerPrice", "stopLossPrice"]),
   status: String(pick(record, ["status", "state"]) ?? ""),
+  exitOrderId: pick(record, ["exitOrderId", "exit_order_id", "exitOrderID"]),
   createdAt: pick(record, ["createdAt", "created_at", "timestamp", "time"]),
   raw: record,
 });
@@ -38,12 +40,8 @@ const fmt = (value: unknown, decimals = 6) => {
 };
 
 const fmtDate = (value: unknown) => {
-  if (!value) return "—";
-  const numeric = Number(value);
-  const date = new Date(
-    Number.isFinite(numeric) && numeric < 1e12 ? numeric * 1000 : (value as string)
-  );
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+  const date = parseDate(value);
+  return date ? date.toLocaleString() : "—";
 };
 
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
@@ -123,6 +121,9 @@ function OcoDetailsContent({ ocoId, onClose }: { ocoId: string; onClose: () => v
         value={<span className="text-error-1">{fmt(data.stopLoss)}</span>}
       />
       <DetailRow label={t("time")} value={fmtDate(data.createdAt)} />
+      {data.exitOrderId && (
+        <DetailRow label={t("exitOrderId")} value={String(data.exitOrderId)} />
+      )}
 
       <div className="mt-3 flex gap-2">
         <button

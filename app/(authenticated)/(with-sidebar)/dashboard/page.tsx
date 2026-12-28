@@ -38,6 +38,7 @@ import { PageSuspense } from "@/src/components/shared/page-suspense";
 import { DashboardSkeleton } from "@/src/components/skeletons/with-sidebar";
 import { KickstartJourney } from "@/src/components/dashboard/kickstart-journey";
 import { isKycApproved } from "@/src/lib/normalize-kyc-status";
+import { FAVORITES_QUERY_KEY, getFavoriteSymbols } from "@/src/lib/trading-favorites";
 import { DepositAlertProvider } from "@/src/components/shared/deposit-alert-provider";
 import { useTranslations } from "next-intl";
 
@@ -283,23 +284,14 @@ function DashboardInner() {
   }, [displayTokens]);
 
   const favoritesQuery = useQuery({
-    queryKey: ["trading-favorites"],
+    queryKey: FAVORITES_QUERY_KEY,
     queryFn: () => tradingService.getFavorites(),
     staleTime: 30_000,
   });
   const favoriteKeys = useMemo(() => {
-    const response: any = favoritesQuery.data;
-    const rows = Array.isArray(response) ? response
-      : Array.isArray(response?.symbols) ? response.symbols
-      : Array.isArray(response?.data) ? response.data
-      : Array.isArray(response?.data?.symbols) ? response.data.symbols
-      : Array.isArray(response?.data?.favorites) ? response.data.favorites
-      : Array.isArray(response?.data?.items) ? response.data.items
-      : Array.isArray(response?.favorites) ? response.favorites
-      : [];
     return new Set<string>(
-      rows
-        .map((item: any) => pairKeyOf(normalizePair(typeof item === "string" ? item : item?.symbol ?? item?.pair ?? item?.market)))
+      getFavoriteSymbols(favoritesQuery.data)
+        .map((symbol) => pairKeyOf(normalizePair(symbol)))
         .filter(Boolean)
     );
   }, [favoritesQuery.data]);

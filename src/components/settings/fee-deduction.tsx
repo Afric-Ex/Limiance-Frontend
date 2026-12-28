@@ -11,6 +11,7 @@ import {
 import { useState, useEffect, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { userKeys, userService } from "@/src/services/user";
+import { tradingKeys, tradingService } from "@/src/services/trading";
 import { buildSettingsPayload } from "@/src/lib/user-settings";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
@@ -75,6 +76,12 @@ const formatDiscount = (raw: unknown): string | null => {
   return value.endsWith("%") ? value : `${value}%`;
 };
 
+const formatFeeRate = (raw: unknown): string => {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return "—";
+  return `${(n * 100).toFixed(4).replace(/\.?0+$/, "")}%`;
+};
+
 export const FeeDeduction = () => {
   const queryClient = useQueryClient();
 
@@ -96,6 +103,15 @@ export const FeeDeduction = () => {
     queryFn: () => userService.getLimDiscountPairs(),
     select: (res: any) => res.data ?? res,
     retry: false,
+  });
+
+  const { data: feeTier } = useQuery({
+    queryKey: tradingKeys.userFeeTier,
+    queryFn: () => tradingService.userFeeTier(),
+    select: (res: any) => res?.data ?? res,
+    staleTime: 60_000,
+    retry: false,
+    throwOnError: false,
   });
 
   const [tradeFeeDeductions, setTradeFeeDeductions] = useState<FeeToggles>({
@@ -225,6 +241,36 @@ export const FeeDeduction = () => {
       </div>
 
       <div className="h-px bg-white/[0.06]" />
+
+      {feeTier && (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <h5 className="text-[var(--text-body)] font-semibold text-[var(--color-text-primary)]">Trading fee rates</h5>
+            <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-white/60">
+              VIP {feeTier.tier ?? feeTier.tier_level ?? 0}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-3">
+              <div className="text-[var(--text-caption)] text-[var(--color-text-secondary)]">Maker</div>
+              <div className="font-mono text-[var(--text-body)] font-bold text-[var(--color-text-primary)]">
+                {formatFeeRate(feeTier.maker_rate_effective ?? feeTier.makerRateEffective)}
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-4 py-3">
+              <div className="text-[var(--text-caption)] text-[var(--color-text-secondary)]">Taker</div>
+              <div className="font-mono text-[var(--text-body)] font-bold text-[var(--color-text-primary)]">
+                {formatFeeRate(feeTier.taker_rate_effective ?? feeTier.takerRateEffective)}
+              </div>
+            </div>
+          </div>
+          <p className="text-[var(--text-caption)] text-[var(--color-text-secondary)]">
+            {feeTier.lim_discount_eligible ?? feeTier.limDiscountEligible
+              ? "LIM fee discount is available for your account."
+              : "LIM fee discount is not available for your account."}
+          </p>
+        </div>
+      )}
 
       <div className="flex flex-col gap-2">
         {feeToggles.map(({ key, title, desc }) => {
