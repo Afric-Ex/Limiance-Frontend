@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { Copy } from "@/src/components/shared/copy";
 import {
@@ -24,7 +25,7 @@ import {
   TextInput,
   Tooltip,
 } from "@mantine/core";
-import { MdKeyboardArrowRight, MdOutlineHelp, MdOutlineSendToMobile } from "react-icons/md";
+import { MdKeyboardArrowRight, MdKeyboardArrowDown, MdOutlineHelp, MdOutlineSendToMobile } from "react-icons/md";
 import { FaAddressBook } from "react-icons/fa6";
 import { TokenNetworkModal } from "@/src/components/transactions/token-network-modal";
 import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
@@ -109,6 +110,7 @@ const inputClass =
   "!bg-white/[0.03] !border !border-white/[0.08] hover:!border-white/[0.18] focus:!border-primary/60 focus:!shadow-[0_0_10px_rgba(77,119,240,0.12)] !rounded-xl !h-[56px] !text-white !text-sm !transition-all !duration-200 placeholder:!text-white/20";
 
 function WithdrawalInner() {
+  const t = useTranslations("Transactions");
   const {
     selectedCoin,
     form,
@@ -171,7 +173,7 @@ function WithdrawalInner() {
     fetchPage: (params) => asset.transactionHistory(params),
   });
 
-  const [modalOpened, { open: openModal, close: closeModal }] = useDisclosure(false);
+  const [picker, setPicker] = useState<"coin" | "network" | null>(null);
   const [selectedTransaction, setSelectedTransaction] = useState<any | null>(null);
   // Withdrawal method picked right after coin + network, before the address step.
   const [withdrawMethod, setWithdrawMethod] = useState<"onchain" | null>(null);
@@ -278,11 +280,20 @@ function WithdrawalInner() {
       <LoadingOverlay visible={withdrawalPending} />
 
       <TokenNetworkModal
-        opened={modalOpened}
-        onClose={closeModal}
+        opened={picker !== null}
+        selection={picker ?? undefined}
+        coin={selectedCoin}
+        onClose={() => setPicker(null)}
+        onCoinSelect={(coin) => {
+          setSelectedCoin(coin);
+          setSelectedNetwork({ name: "", symbol: "", blockchain: "" });
+          setWithdrawMethod(null);
+          form.reset();
+        }}
         onSelect={(coin, network) => {
           setSelectedCoin(coin);
           setSelectedNetwork(network);
+          form.reset();
           // Ask for the withdrawal method before the address step.
           setWithdrawMethod(null);
           openMethodModal();
@@ -341,60 +352,42 @@ function WithdrawalInner() {
         {/* Left: Steps */}
         <div className="flex w-full min-w-0 flex-col gap-4">
 
-          {/* Step 1: Coin & Network */}
-          <div className="w-full min-w-0 bg-[#181a20] border border-white/[0.06] rounded-2xl p-6 max-[1150px]:p-4 max-[1150px]:rounded-xl flex flex-col gap-5 max-[1150px]:gap-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <StepBadge num={1} />
-                <h3 className="text-base font-bold text-white">Select Coin & Network</h3>
-              </div>
-              {selectedCoin.symbol && (
-                <button
-                  onClick={openModal}
-                  className="text-xs font-semibold text-primary hover:text-primary/70 transition-colors"
-                >
-                  Change
-                </button>
-              )}
-            </div>
-
-            {selectedCoin.symbol && selectedNetwork.name ? (
-              <div className="flex min-w-0 items-center gap-4 px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl max-[480px]:gap-2">
-                <div className="flex items-center gap-2 flex-1 min-w-0">
-                  {selectedCoin.image && (
-                    <img src={selectedCoin.image} alt={selectedCoin.symbol} width={28} height={28} className="rounded-full shrink-0" />
-                  )}
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-sm font-bold text-white/90">{selectedCoin.symbol}</span>
-                    <span className="text-xs text-white/40 truncate">{selectedCoin.name}</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0 max-[480px]:gap-1">
-                  <span className="text-xs text-white/30">via</span>
-                  {selectedNetwork.image && (
-                    <img src={selectedNetwork.image} alt={selectedNetwork.symbol} width={20} height={20} className="rounded-full shrink-0" />
-                  )}
-                  <span className="px-2 py-1 bg-primary/10 text-primary text-xs font-bold rounded-lg">
-                    {selectedNetwork.symbol || selectedNetwork.name}
+          <div className="flex w-full min-w-0 flex-col gap-6 rounded-2xl border border-white/[0.06] bg-[#181a20] p-6 max-[1150px]:rounded-xl max-[1150px]:p-4">
+            <section className="flex min-w-0 gap-3">
+              <StepBadge num={1} />
+              <div className="flex min-w-0 flex-1 flex-col gap-3">
+                <h2 className="pt-1 text-base font-bold text-white">{t("selectCoin")}</h2>
+                <button type="button" onClick={() => setPicker("coin")}
+                  className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-white/[0.1] bg-white/[0.035] px-4 text-left hover:border-primary/50">
+                  {selectedCoin.image && <img src={selectedCoin.image} alt="" width={28} height={28} className="shrink-0 rounded-full" />}
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white">
+                    {selectedCoin.symbol ? `${selectedCoin.symbol} · ${selectedCoin.name}` : t("selectCoin")}
                   </span>
-                </div>
+                  <MdKeyboardArrowDown size={20} className="shrink-0 text-white/50" />
+                </button>
               </div>
-            ) : (
-              <button
-                onClick={openModal}
-                className="h-[56px] rounded-xl border border-white/[0.08] hover:border-primary/40 hover:bg-primary/[0.04] text-white/40 hover:text-primary text-sm font-semibold transition-all flex items-center justify-center gap-2"
-              >
-                Select Coin & Network
-                <MdKeyboardArrowRight size={18} />
-              </button>
-            )}
+            </section>
+            <section className="flex min-w-0 gap-3">
+              <StepBadge num={2} />
+              <div className="flex min-w-0 flex-1 flex-col gap-3">
+                <h2 className="pt-1 text-base font-bold text-white">{t("selectNetwork")}</h2>
+                <button type="button" disabled={!selectedCoin.symbol} onClick={() => setPicker("network")}
+                  className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-white/[0.1] bg-white/[0.035] px-4 text-left enabled:hover:border-primary/50 disabled:cursor-not-allowed disabled:opacity-45">
+                  {selectedNetwork.image && <img src={selectedNetwork.image} alt="" width={28} height={28} className="shrink-0 rounded-full" />}
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white">
+                    {selectedNetwork.name || t("selectNetwork")}
+                  </span>
+                  <MdKeyboardArrowDown size={20} className="shrink-0 text-white/50" />
+                </button>
+              </div>
+            </section>
           </div>
 
-          {/* Step 2: Withdrawal Details */}
+          {/* Step 3: Withdrawal Details */}
           <div className={`w-full min-w-0 bg-[#181a20] border rounded-2xl p-6 max-[1150px]:p-4 max-[1150px]:rounded-xl flex flex-col gap-6 max-[1150px]:gap-4 transition-all ${selectedWhitelistChain ? "border-white/[0.06]" : "border-white/[0.03] opacity-60 pointer-events-none"}`}>
             <div className="flex items-center gap-3">
-              <StepBadge num={2} />
-              <h3 className="text-base font-bold text-white">Withdrawal Details</h3>
+              <StepBadge num={3} />
+              <h2 className="text-base font-bold text-white">Withdrawal Details</h2>
             </div>
 
             {!selectedWhitelistChain ? (
@@ -451,7 +444,7 @@ function WithdrawalInner() {
 
             {/* Amount */}
             <div className="flex flex-col gap-2">
-              <div className="flex justify-between items-center">
+              <div className="flex flex-wrap justify-between items-center gap-1">
                 <label className="text-xs font-semibold text-white/40 uppercase tracking-wider">Amount</label>
                 {selectedCoin?.symbol && (
                   <span className="text-xs font-medium text-white/40">
@@ -501,7 +494,7 @@ function WithdrawalInner() {
                   <div className="p-4 flex justify-center"><InlineLoading /></div>
                 ) : (
                   <>
-                    <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.04]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.04]">
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-white/50">Source Account</span>
                         <InfoTooltip label="Choose which account to debit for this withdrawal." />
@@ -676,6 +669,7 @@ function WithdrawalInner() {
 
             {/* Submit */}
             <Button
+              fullWidth
               onClick={handleWithdrawal}
               className="!h-[56px] !rounded-xl !bg-primary hover:!bg-primary/90 hover:!shadow-[0_0_16px_rgba(77,119,240,0.3)] !text-white !font-bold !transition-all active:!scale-[0.98] disabled:!opacity-40"
               loading={emailVerificationLoading}

@@ -1265,6 +1265,7 @@
     "deleteAction": "Delete"
   },
   "Deposit": {
+    "confirmDepositDetails": "Confirm deposit details",
     "title": "Deposit",
     "subtitle": "Deposit crypto to your Limiance account",
     "selectAsset": "Select asset",

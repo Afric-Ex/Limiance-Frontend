@@ -1265,6 +1265,7 @@
     "deleteAction": "L?schen"
   },
   "Deposit": {
+    "confirmDepositDetails": "Einzahlungsdetails bestätigen",
     "title": "Einzahlung",
     "subtitle": "Krypto auf Ihr Limiance-Konto einzahlen",
     "selectAsset": "Asset auswählen",

@@ -1265,6 +1265,7 @@
     "deleteAction": "Slet"
   },
   "Deposit": {
+    "confirmDepositDetails": "Bekræft indbetalingsoplysninger",
     "title": "Indbetal",
     "subtitle": "Indbetal krypto til din Limiance-konto",
     "selectAsset": "Vælg aktiv",

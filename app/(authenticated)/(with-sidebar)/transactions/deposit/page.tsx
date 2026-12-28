@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Copy } from "@/src/components/shared/copy";
 import {
@@ -20,11 +20,10 @@ import {
   Skeleton as MantineSkeleton,
   Tooltip,
 } from "@mantine/core";
-import { MdKeyboardArrowRight, MdOutlineHelp, MdOutlineQrCode } from "react-icons/md";
+import { MdKeyboardArrowRight, MdKeyboardArrowDown, MdOutlineHelp, MdOutlineQrCode } from "react-icons/md";
 import { TokenNetworkModal } from "@/src/components/transactions/token-network-modal";
 import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
 import { useDeposit } from "@/src/hooks/use-deposit";
-import { useDisclosure } from "@mantine/hooks";
 import { InlineLoading } from "@/src/components/shared/inline-loading";
 import { WalletDropdown } from "@/src/components/assets/wallet-dropdown";
 import { assetKeys, asset } from "@/src/services/asset";
@@ -57,6 +56,26 @@ const faqs = [
     answer: "faqA4",
   },
 ];
+
+function DepositStep({ number, title, children, complete = false }: {
+  number: number;
+  title: string;
+  children: ReactNode;
+  complete?: boolean;
+}) {
+  return (
+    <section className="relative flex min-w-0 gap-3 sm:gap-4">
+      <span className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${complete ? "bg-primary text-white" : "bg-white/[0.08] text-white/55"}`}>
+        {number}
+      </span>
+      {number < 3 && <span aria-hidden="true" className="absolute bottom-[-20px] left-[15px] top-8 border-l border-dashed border-white/15" />}
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <h2 className="pt-1 text-base font-semibold text-white sm:text-lg">{title}</h2>
+        {children}
+      </div>
+    </section>
+  );
+}
 
 const InfoTooltip = ({ label }: { label: string }) => (
   <Tooltip withArrow multiline w={220} arrowSize={8} color="#181a20" label={label}
@@ -98,7 +117,7 @@ function DepositInner() {
     supportedTokens,
   } = useDeposit();
 
-  const [modalOpened, { open: openModal, close: closeModal }] = useDisclosure(false);
+  const [picker, setPicker] = useState<"coin" | "network" | null>(null);
   const [selectedTransaction, setSelectedTransaction] = useState<any | null>(null);
 
   const { data: minDepositData } = useQuery({
@@ -143,8 +162,14 @@ function DepositInner() {
   return (
     <div className="flex flex-col gap-10 max-[1150px]:pb-[90px] page-enter max-[1150px]:gap-6">
       <TokenNetworkModal
-        opened={modalOpened}
-        onClose={closeModal}
+        opened={picker !== null}
+        selection={picker ?? undefined}
+        coin={selectedCoin}
+        onClose={() => setPicker(null)}
+        onCoinSelect={(coin) => {
+          setSelectedCoin(coin);
+          setSelectedNetwork({ name: "", symbol: "", blockchain: "" });
+        }}
         onSelect={(coin, network) => {
           setSelectedCoin(coin);
           setSelectedNetwork(network);
@@ -170,53 +195,43 @@ function DepositInner() {
         {/* Main: Deposit card */}
         <div className="flex w-full min-w-0 flex-col gap-5 bg-[#181a20] border border-white/[0.06] rounded-2xl p-6 max-[1150px]:p-4 max-[1150px]:rounded-xl">
 
-          {/* Coin & Network picker */}
-          <div className="flex items-center justify-between gap-3 flex-wrap">
-            {selectedCoin.symbol && selectedNetwork.name ? (
-              <div className="flex items-center gap-4 px-4 py-3 bg-white/[0.02] border border-white/[0.04] rounded-xl min-w-0">
-                <div className="flex items-center gap-2 flex-1 min-w-0">
-                  {selectedCoin.image && (
-                    <img src={selectedCoin.image} alt={selectedCoin.symbol} width={28} height={28} className="rounded-full shrink-0" />
-                  )}
-                  <div className="flex flex-col min-w-0">
-                    <span className="text-sm font-bold text-white/90">{selectedCoin.symbol}</span>
-                    <span className="text-xs text-white/40 truncate">{selectedCoin.name}</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs text-white/30">{tt("via")}</span>
-                  {selectedNetwork.image && (
-                    <img src={selectedNetwork.image} alt={selectedNetwork.symbol} width={20} height={20} className="rounded-full shrink-0" />
-                  )}
-                  <span className="px-2 py-1 bg-primary/10 text-primary text-xs font-bold rounded-lg">
-                    {selectedNetwork.symbol || selectedNetwork.name}
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <button
-                onClick={openModal}
-                className="h-[56px] px-5 rounded-xl border border-white/[0.08] hover:border-primary/40 hover:bg-primary/[0.04] text-white/40 hover:text-primary text-sm font-semibold transition-all flex items-center justify-center gap-2 min-w-0"
-              >
-                {t("selectCoinAndNetwork")}
-                <MdKeyboardArrowRight size={18} />
-              </button>
-            )}
+          <DepositStep number={1} title={tt("selectCoin")} complete={!!selectedCoin.symbol}>
             <button
-              onClick={openModal}
-              className="text-xs font-semibold text-primary hover:text-primary/70 transition-colors shrink-0"
+              type="button"
+              onClick={() => setPicker("coin")}
+              className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-white/[0.1] bg-white/[0.035] px-4 text-left hover:border-primary/50"
             >
-              {t("change")}
+              {selectedCoin.image && <img src={selectedCoin.image} alt="" width={28} height={28} className="shrink-0 rounded-full" />}
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white">
+                {selectedCoin.symbol ? `${selectedCoin.symbol} · ${selectedCoin.name}` : t("selectAsset")}
+              </span>
+              <MdKeyboardArrowDown size={20} className="shrink-0 text-white/50" />
             </button>
-          </div>
+          </DepositStep>
 
-          <div className="h-px bg-white/[0.06]" />
+          <DepositStep number={2} title={tt("selectNetwork")} complete={!!selectedNetwork.name}>
+            <button
+              type="button"
+              disabled={!selectedCoin.symbol}
+              onClick={() => setPicker("network")}
+              className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-white/[0.1] bg-white/[0.035] px-4 text-left enabled:hover:border-primary/50 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {selectedNetwork.image && <img src={selectedNetwork.image} alt="" width={28} height={28} className="shrink-0 rounded-full" />}
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white">
+                {selectedNetwork.name || t("selectNetwork")}
+              </span>
+              <MdKeyboardArrowDown size={20} className="shrink-0 text-white/50" />
+            </button>
+          </DepositStep>
+
+          <DepositStep number={3} title={t("confirmDepositDetails")} complete={!!walletAddress}>
+            <div className="flex min-w-0 flex-col gap-5">
 
           {/* Address + QR */}
           <div className="flex flex-col sm:flex-row gap-4 sm:items-center">
             <div className="flex flex-col gap-2 flex-1 min-w-0">
               <label className="text-xs font-semibold text-white/40 uppercase tracking-wider">{t("address")}</label>
-              <div className="flex items-center gap-3 bg-white/[0.03] border border-white/[0.06] rounded-xl px-4 h-14 w-full min-w-0">
+              <div className="flex items-center gap-3 bg-white/[0.03] border border-white/[0.06] rounded-xl px-4 py-3 min-h-14 w-full min-w-0">
                 {walletLoading ? (
                   <InlineLoading />
                 ) : walletError ? (
@@ -262,6 +277,7 @@ function DepositInner() {
             )}
           </div>
 
+          {selectedNetwork.name && <>
           {/* Details grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {selectedCoin?.symbol && (
@@ -350,6 +366,9 @@ function DepositInner() {
               </div>
             </div>
           )}
+          </>}
+            </div>
+          </DepositStep>
         </div>
 
         {/* Right: FAQ */}
