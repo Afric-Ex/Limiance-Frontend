@@ -151,7 +151,7 @@ export const StatusPill = ({
 
 export const tableClassNames = {
   table: "!min-w-0 !w-full",
-  th: "!py-3.5 !px-4 !text-micro !font-semibold !uppercase !tracking-wider !text-white/45 !border-b !border-white/[0.08] !bg-[#1d2027] !whitespace-nowrap",
+  th: "!py-3.5 !px-4 !text-micro !font-semibold !uppercase !tracking-wider !text-white/45 !border-b !border-white/[0.08] !bg-elevated !whitespace-nowrap",
   tr: "!border-b !border-white/[0.04] last:!border-0 hover:!bg-white/[0.03] !transition-colors",
   td: "!py-4 !px-4 !text-sm !whitespace-nowrap !text-white/80 !font-medium",
 };
