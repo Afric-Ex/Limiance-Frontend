@@ -97,9 +97,12 @@ export const OrderCompletedOverlay = ({
               <>
                 <p className="text-white text-sm mb-1.5 leading-relaxed">
                   <span className="font-bold text-buy font-mono">
-                    {cryptoAmount.toLocaleString()} {asset}
+                    {cryptoAmount.toLocaleString(undefined, { maximumFractionDigits: 8 })} {asset}
                   </span>{" "}
                   has been added to your Funding Account.
+                </p>
+                <p className="text-white/40 text-xs mb-1.5">
+                  Trade fee: {fee.toLocaleString(undefined, { maximumFractionDigits: 8 })} {asset} deducted
                 </p>
                 <p className="text-white/45 text-xs mb-3">
                   Transfer to Spot Account to trade, or keep in Funding Account to withdraw.
