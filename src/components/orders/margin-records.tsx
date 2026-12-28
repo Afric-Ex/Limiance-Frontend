@@ -1,5 +1,7 @@
 "use client";
 
+import { detailRowProps } from "./detail-row";
+
 import { Table, TableTbody, TableTd, TableTh, TableThead, TableTr, TextInput } from "@mantine/core";
 import React, { useState } from "react";
 import { Search } from "../icons/search";
@@ -43,7 +45,7 @@ export const MarginRecords = () => {
         transaction={selectedTransaction}
         onClose={() => setSelectedTransaction(null)}
       />
-      <div className="flex flex-wrap items-center gap-3 border-y border-white/[0.08] px-5 py-3">
+      <div className="orders-filter">
         <ResponsiveFilters>
           <ChipToggle value={filter} options={["Cross", "Isolated"]} onChange={setFilter} labels={{ Cross: t("cross"), Isolated: t("isolated") }} />
         </ResponsiveFilters>
@@ -79,8 +81,8 @@ export const MarginRecords = () => {
             {filtered.map((rec: any, idx: number) => (
               <TableTr
                 key={rec.id ?? idx}
-                onClick={() => setSelectedTransaction(rec)}
-                className="cursor-pointer hover:!bg-white/[0.03]"
+                {...detailRowProps(() => setSelectedTransaction(rec))}
+                className="cursor-pointer hover:!bg-white/[0.03] focus-visible:!outline focus-visible:!outline-primary"
               >
                 <TableTd className="pl-5 !text-white !font-bold">{getPair(rec)}</TableTd>
                 <TableTd className={sideTone(rec.side)}>{rec.side ?? "—"}</TableTd>

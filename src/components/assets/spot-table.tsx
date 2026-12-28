@@ -26,7 +26,7 @@ export const SpotTable = () => {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="rounded-2xl border border-white/[0.06] bg-[#181a20] p-6">
+      <div className="rounded-2xl border border-white/[0.06] bg-[#181a20] p-3 sm:p-6">
         <div className="flex flex-col gap-5">
           <div className="flex items-center justify-between mb-2">
             <h3 className="text-base font-semibold text-white/80">{t("spot")}</h3>
@@ -44,17 +44,17 @@ export const SpotTable = () => {
             <div className="w-full overflow-x-auto">
               <Table
                 classNames={{
-                  table: "min-w-[720px]",
-                  th: "text-white/40 text-xs font-medium uppercase tracking-wider py-3 border-b border-white/[0.06]",
-                  tr: "border-b border-white/[0.06] hover:bg-white/[0.02] transition-colors",
-                  td: "py-4 text-sm text-white",
+                  table: "!w-auto !min-w-0 !table-auto",
+                  th: "!text-white/40 !uppercase !tracking-wider !text-2xs !font-bold !border-b !border-white/[0.06] !py-4 !bg-[#181a20]",
+                  tr: "hover:!bg-white/[0.02] !transition-colors",
+                  td: "!text-sm !py-4 !border-b !border-white/[0.04] !font-medium",
                 }}
               >
                 <TableTr>
-                  <TableTh className="min-w-[240px]">{t("coin")}</TableTh>
-                  <TableTh className="min-w-[150px]">{t("amount")}</TableTh>
-                  <TableTh className="min-w-[140px] whitespace-nowrap">{t("price")}</TableTh>
-                  <TableTh className="min-w-[190px] whitespace-nowrap">{t("action")}</TableTh>
+                  <TableTh className="!pl-6 max-sm:!pl-2">{t("coin")}</TableTh>
+                  <TableTh>{t("amount")}</TableTh>
+                  <TableTh className="whitespace-nowrap">{t("price")}</TableTh>
+                  <TableTh className="!pr-6 !text-right whitespace-nowrap max-sm:!pr-2">{t("action")}</TableTh>
                 </TableTr>
                 {portfolio?.map((item: any, index: number) => {
                   const balStr = String(item.spotBalance || item.spot_balance || item.balance || item.free || "0").replace(/,/g, "");

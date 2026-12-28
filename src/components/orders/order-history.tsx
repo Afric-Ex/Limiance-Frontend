@@ -1,5 +1,8 @@
 "use client";
 
+import { detailRowProps } from "./detail-row";
+import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
+
 import { Select, Table, TableTbody, TableTd, TableTh, TableThead, TableTr, TextInput } from "@mantine/core";
 import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -24,6 +27,7 @@ import {
 
 export const OrderHistory = () => {
   const t = useTranslations("Orders");
+  const [selectedRecord, setSelectedRecord] = useState<Record<string, any> | null>(null);
   const [query, setQuery] = useState("");
   const [side, setSide] = useState("All");
   const [status, setStatus] = useState("All");
@@ -58,6 +62,7 @@ export const OrderHistory = () => {
 
   return (
     <section className="flex flex-col gap-4">
+      <TransactionDetailsModal transaction={selectedRecord} onClose={() => setSelectedRecord(null)} />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 className="text-base font-semibold text-white">{t("orderHistory")}</h2>
@@ -68,7 +73,7 @@ export const OrderHistory = () => {
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 border-y border-white/[0.08] px-5 py-3">
+      <div className="orders-filter">
         <ResponsiveFilters>
           <Select
             aria-label={t("filterBySide")}
@@ -125,7 +130,7 @@ export const OrderHistory = () => {
             </TableThead>
             <TableTbody>
               {filtered.map((order: any, index) => (
-                <TableTr key={order.id ?? order.orderId ?? `${getPair(order)}-${index}`}>
+                <TableTr key={order.id ?? order.orderId ?? `${getPair(order)}-${index}`} {...detailRowProps(() => setSelectedRecord(order))}>
                   <TableTd className="pl-5 text-white/50">{fmtDate(order.createdAt ?? order.time)}</TableTd>
                   <TableTd className="!font-bold !text-white">{getPair(order)}</TableTd>
                   <TableTd className={sideTone(order.side)}>{String(order.side ?? "—").toUpperCase()}</TableTd>

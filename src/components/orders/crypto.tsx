@@ -1,5 +1,7 @@
 "use client";
 
+import { detailRowProps } from "./detail-row";
+
 import { Table, TableTbody, TableTd, TableTh, TableThead, TableTr, TextInput } from "@mantine/core";
 import React, { useState } from "react";
 import { Search } from "../icons/search";
@@ -58,7 +60,7 @@ export const Crypto = () => {
         transaction={selectedTransaction}
         onClose={() => setSelectedTransaction(null)}
       />
-      <div className="flex flex-wrap items-center gap-3 border-y border-white/[0.08] px-5 py-3">
+      <div className="orders-filter">
         <ResponsiveFilters>
           <ChipToggle value={type} options={["Deposit", "Withdrawal"]} onChange={(v) => setType(v as "Deposit" | "Withdrawal")} labels={{ Deposit: t("deposit"), Withdrawal: t("withdrawal") }} />
         </ResponsiveFilters>
@@ -124,8 +126,8 @@ export const Crypto = () => {
               return (
               <TableTr
                 key={tx.id ?? idx}
-                onClick={() => setSelectedTransaction(tx)}
-                className="cursor-pointer hover:!bg-white/[0.03]"
+                {...detailRowProps(() => setSelectedTransaction(tx))}
+                className="cursor-pointer hover:!bg-white/[0.03] focus-visible:!outline focus-visible:!outline-primary"
               >
                 <TableTd className="pl-5 text-white/50">{fmtDateTime(tx.createdAt)}</TableTd>
                 <TableTd className="capitalize">{tx.type ?? (type === "Deposit" ? t("deposit") : t("withdrawal"))}</TableTd>

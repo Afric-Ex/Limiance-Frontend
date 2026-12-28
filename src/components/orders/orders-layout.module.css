@@ -1,0 +1,111 @@
+.workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.workspace :global(.mantine-Tabs-panel) {
+  min-width: 0;
+  padding-top: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+.workspace :global(.orders-filter) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 16px 20px;
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 14px;
+  background: #181a20;
+}
+.tableCard {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 14px;
+  background: #181a20;
+}
+.tableViewport {
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.tableViewport table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.tableViewport th, .tableViewport td {
+  vertical-align: middle;
+}
+.tableViewport tr[tabindex="0"] {
+  cursor: pointer;
+  transition: background-color .15s ease;
+}
+.tableViewport tr[tabindex="0"]:hover {
+  background: rgba(255,255,255,.045);
+}
+.tableViewport tr[tabindex="0"]:focus-visible {
+  outline: 2px solid #4d77f0;
+  outline-offset: -2px;
+}
+.emptyState {
+  border: 1px solid rgba(255,255,255,.08);
+  border-radius: 14px;
+  background: #181a20;
+}
+.tableCard .emptyState {
+  border: 0;
+  background: transparent;
+}
+@media (max-width: 640px) {
+  .workspace { gap: 12px; }
+  .workspace :global(.orders-filter) {
+    padding: 12px;
+    gap: 10px;
+    align-items: stretch;
+  }
+  .workspace :global(.orders-filter) > * { min-width: 0 !important; max-width: 100%; }
+  .tableViewport { overflow-x: visible; padding: 10px; }
+  .tableViewport table, .tableViewport tbody { display: block; width: 100%; min-width: 0 !important; }
+  .tableViewport thead { display: none; }
+  .tableViewport tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    border: 1px solid rgba(255,255,255,.08) !important;
+    border-radius: 10px;
+    background: rgba(255,255,255,.018);
+  }
+  .tableViewport tbody tr:last-child { margin-bottom: 0; }
+  .tableViewport tbody td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 0 !important;
+    border: 0 !important;
+    white-space: normal !important;
+    text-align: right !important;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+  .tableViewport tbody td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 34%;
+    color: rgba(255,255,255,.45);
+    font-size: 11px;
+    font-weight: 600;
+    text-align: left;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+  }
+  .tableViewport tbody td > * { min-width: 0; max-width: 100%; }
+  .tableViewport tbody td * {
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+}

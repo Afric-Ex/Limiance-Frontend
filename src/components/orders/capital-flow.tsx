@@ -1,5 +1,8 @@
 "use client";
 
+import { detailRowProps } from "./detail-row";
+import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
+
 import { Table, TableTbody, TableTd, TableTh, TableThead, TableTr, TextInput } from "@mantine/core";
 import React, { useState } from "react";
 import { Search } from "../icons/search";
@@ -19,6 +22,7 @@ import {
 
 export const CapitalFlow = () => {
   const t = useTranslations("Orders");
+  const [selectedRecord, setSelectedRecord] = useState<Record<string, any> | null>(null);
   const [filter, setFilter] = useState("Capital Flow");
 
   const [coinSearch, setCoinSearch] = useState("");
@@ -45,7 +49,8 @@ export const CapitalFlow = () => {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-3 border-y border-white/[0.08] px-5 py-3">
+      <TransactionDetailsModal transaction={selectedRecord} onClose={() => setSelectedRecord(null)} />
+      <div className="orders-filter">
         <ResponsiveFilters>
           <ChipToggle
             value={filter}
@@ -87,7 +92,7 @@ export const CapitalFlow = () => {
           </TableThead>
           <TableTbody>
             {allRecords.map((r: any, idx: number) => (
-              <TableTr key={r.id ?? idx}>
+              <TableTr key={r.id ?? idx} {...detailRowProps(() => setSelectedRecord(r))}>
                 <TableTd className="pl-5 text-white/50">{fmtDate(r.createdAt)}</TableTd>
                 <TableTd className="!text-white !font-bold">{coin(r)}</TableTd>
                 <TableTd className="!text-white tabular-nums">{fmtNum(amount(r))}</TableTd>

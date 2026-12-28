@@ -59,7 +59,7 @@ export const MarginOrderDetails = () => {
       onClose={() => setSelectedRecord(null)}
     />
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-3 border-y border-white/[0.08] px-5 py-3">
+      <div className="orders-filter">
         <ResponsiveFilters>
           <Select
             label={t("orderType")}
@@ -86,16 +86,16 @@ export const MarginOrderDetails = () => {
       </div>
 
       <TableCard loading={isLoading} hasData={filtered.length > 0} emptyTitle={t("emptyMarginTradeRecords")}>
-        <Table classNames={{ ...tableClassNames, table: "!min-w-[1120px] !table-fixed" }}>
+        <Table classNames={tableClassNames}>
           <TableThead>
             <TableTr>
-              <TableTh className="w-[18%] pl-5">{t("date")}</TableTh>
+              <TableTh className="pl-5">{t("date")}</TableTh>
               <TableTh className="w-[14%]">{t("tradingPair")}</TableTh>
               <TableTh className="w-[9%]">{t("side")}</TableTh>
-              <TableTh className="w-[13%] text-right">{t("price")}</TableTh>
-              <TableTh className="w-[12%] text-right">{t("filledAmount")}</TableTh>
-              <TableTh className="w-[12%] text-right">{t("fee")}</TableTh>
-              <TableTh className="w-[13%] text-right">{t("total")}</TableTh>
+              <TableTh className="text-right">{t("price")}</TableTh>
+              <TableTh className="text-right">{t("filledAmount")}</TableTh>
+              <TableTh className="text-right">{t("fee")}</TableTh>
+              <TableTh className="text-right">{t("total")}</TableTh>
               <TableTh className="w-[9%]">{t("status")}</TableTh>
             </TableTr>
           </TableThead>

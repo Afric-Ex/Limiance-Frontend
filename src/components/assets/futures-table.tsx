@@ -53,7 +53,7 @@ export const FuturesTable = () => {
           ) : (
             <Table
               classNames={{
-                table: "min-w-[640px]",
+                table: "!w-auto !min-w-0 !table-auto",
                 th: "!text-white/40 !uppercase !tracking-wider !text-2xs !font-bold !border-b !border-white/[0.06] !py-4 !bg-[#181a20]",
                 td: "!text-sm !py-4 !border-b !border-white/[0.04] !font-medium",
                 tr: "hover:!bg-white/[0.02] !transition-colors",
@@ -61,10 +61,10 @@ export const FuturesTable = () => {
             >
               <thead>
                 <TableTr>
-                  <TableTh className="!pl-6">{t("coin")}</TableTh>
+                  <TableTh className="!pl-6 max-sm:!pl-2">{t("coin")}</TableTh>
                   <TableTh>{t("amount")}</TableTh>
                   <TableTh>{t("price")}</TableTh>
-                  <TableTh className="!pr-6 !text-right">{t("action")}</TableTh>
+                  <TableTh className="!pr-6 !text-right max-sm:!pr-2">{t("action")}</TableTh>
                 </TableTr>
               </thead>
               <tbody>
@@ -90,7 +90,7 @@ export const FuturesTable = () => {
 
                     return (
                       <TableTr key={`${item.symbol ?? item.name}-${index}`}>
-                        <TableTd className="!pl-6">
+                        <TableTd className="!pl-6 max-sm:!pl-2">
                           <span className="flex items-center gap-3">
                             {iconUrl ? (
                               <img
@@ -128,8 +128,8 @@ export const FuturesTable = () => {
                             ${priceNum.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })}
                           </span>
                         </TableTd>
-                        <TableTd className="!pr-6 !text-right">
-                          <div className="flex items-center justify-end gap-4">
+                        <TableTd className="!pr-6 !text-right max-sm:!pr-2">
+                          <div className="flex items-center justify-end gap-3">
                             <span
                               onClick={() => router.push(`/trades/futures/${item.symbol}USDT`)}
                               className="text-sm font-semibold text-primary hover:text-primary/80 cursor-pointer transition-colors"

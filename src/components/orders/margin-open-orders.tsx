@@ -1,5 +1,8 @@
 "use client";
 
+import { detailRowProps } from "./detail-row";
+import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
+
 import { Select, Table, TableTbody, TableTd, TableTh, TableThead, TableTr, TextInput, Skeleton } from "@mantine/core";
 import React, { useState } from "react";
 import clsx from "clsx";
@@ -12,7 +15,7 @@ import { mergeLiveOpenOrders } from "@/src/lib/trades/order-event-sync";
 import { cancelMarginOrderWs } from "@/src/lib/order-ws";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
-import { OrdersEmptyState, ResponsiveFilters } from "./orders-shared";
+import { OrdersEmptyState, ResponsiveFilters, OrderTableSurface, tableClassNames } from "./orders-shared";
 
 const selectStyles = {
   input: "!h-10 !rounded-lg !border !border-white/[0.09] hover:!border-white/[0.16] focus:!border-primary/50 !text-white !bg-elevated !text-sm !font-medium !transition-colors",
@@ -64,6 +67,7 @@ const getOrderLevels = (order: any) => {
 
 export const MarginOpenOrders = () => {
   const t = useTranslations("Orders");
+  const [selectedRecord, setSelectedRecord] = useState<Record<string, any> | null>(null);
   const [filter, setFilter] = useState("Cross");
   const [orderType, setOrderType] = useState("All");
   const [baseAsset, setBaseAsset] = useState("All");
@@ -130,8 +134,9 @@ export const MarginOpenOrders = () => {
 
   return (
     <div className="flex flex-col gap-6">
+      <TransactionDetailsModal transaction={selectedRecord} onClose={() => setSelectedRecord(null)} />
       {/* Top Filter Bar */}
-      <div className="flex flex-wrap items-end gap-3 border-y border-white/[0.08] px-5 py-3">
+      <div className="orders-filter">
         <ResponsiveFilters>
           {filterControls}
           {modeToggle}
@@ -152,7 +157,7 @@ export const MarginOpenOrders = () => {
       </div>
 
       {/* Table Section */}
-      <div className="min-h-[260px] overflow-hidden border-y border-white/[0.08]">
+      <OrderTableSurface>
         {isLoading ? (
           <div className="p-6 flex flex-col gap-4">
             {[1, 2, 3, 4, 5].map((i) => (
@@ -161,12 +166,7 @@ export const MarginOpenOrders = () => {
           </div>
         ) : hasOrders ? (
           <div className="overflow-x-auto custom-scrollbar">
-            <Table classNames={{ 
-              table: "min-w-[900px]",
-              th: "!text-white/40 !uppercase !tracking-wider !text-xs !font-bold !border-b !border-white/[0.06] !py-4 !bg-surface",
-              td: "!text-sm !py-4 !border-b !border-white/[0.04] !text-white/80 !font-medium",
-              tr: "hover:!bg-white/[0.02] !transition-colors"
-            }}>
+            <Table classNames={tableClassNames}>
               <TableThead>
                 <TableTr>
                   <TableTh className="pl-6">{t("pair")}</TableTh>
@@ -188,7 +188,7 @@ export const MarginOpenOrders = () => {
                   const levels = getOrderLevels(order);
                   const side = String(order.side ?? order.order_side ?? "").toUpperCase();
                   return (
-                  <TableTr key={orderId || index}>
+                  <TableTr key={orderId || index} {...detailRowProps(() => setSelectedRecord(order))}>
                     <TableTd className="pl-6 !text-white !font-bold">{order.pair ?? order.symbol ?? `${order.base ?? ""}/${order.quote ?? ""}`}</TableTd>
                     <TableTd className={side === "BUY" ? "!text-success-6" : "!text-error-1"}>
                       {side || "—"}
@@ -234,7 +234,7 @@ export const MarginOpenOrders = () => {
             description={t("emptyOpenMarginOrdersDescription")}
           />
         )}
-      </div>
+      </OrderTableSurface>
     </div>
   );
 };

@@ -1,5 +1,8 @@
 "use client";
 
+import { detailRowProps } from "./detail-row";
+import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
+
 import { Table, TableTbody, TableTd, TableTh, TableThead, TableTr, TextInput } from "@mantine/core";
 import React, { useState } from "react";
 import { Search } from "../icons/search";
@@ -27,6 +30,7 @@ import {
 
 export const OpenTab = () => {
   const t = useTranslations("Orders");
+  const [selectedRecord, setSelectedRecord] = useState<Record<string, any> | null>(null);
   const queryClient = useQueryClient();
   const [side, setSide] = useState("All");
   const [pair, setPair] = useState("");
@@ -57,6 +61,7 @@ export const OpenTab = () => {
 
   return (
     <section className="flex flex-col gap-4">
+      <TransactionDetailsModal transaction={selectedRecord} onClose={() => setSelectedRecord(null)} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold tracking-tight text-white">{t("openOrders")}</h2>
@@ -67,7 +72,7 @@ export const OpenTab = () => {
           {isLoading ? t("loading") : t("activeCount", { count: filtered.length })}
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-3 border-y border-white/[0.08] px-5 py-3">
+      <div className="orders-filter">
         <ResponsiveFilters>
           <div role="group" aria-label={t("filterBySide")} className="inline-flex shrink-0 items-center gap-0.5 rounded-lg bg-white/[0.035] p-1">
             {[{ value: "All", label: t("all") }, { value: "Buy", label: t("buy") }, { value: "Sell", label: t("sell") }].map((item) => (
@@ -130,7 +135,7 @@ export const OpenTab = () => {
             </TableThead>
             <TableTbody>
               {filtered.map((order: any) => (
-                <TableTr key={order.id}>
+                <TableTr key={order.id} {...detailRowProps(() => setSelectedRecord(order))}>
                   <TableTd className="pl-5 !text-white !font-bold">{getPair(order)}</TableTd>
                   <TableTd className={sideTone(order.side)}>
                     {String(order.side ?? "—").toUpperCase()}

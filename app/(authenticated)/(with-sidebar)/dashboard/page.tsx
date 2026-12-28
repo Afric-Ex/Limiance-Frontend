@@ -575,7 +575,7 @@ function DashboardInner() {
               <div className="w-full overflow-x-auto overscroll-x-contain">
               <Table
                 classNames={{
-                  table: clsx(classes.table_table, "!min-w-[680px]"),
+                  table: clsx(classes.table_table, "!w-auto !min-w-0 !table-auto"),
                   th: classes.table_th,
                   tr: classes.table_tr,
                   td: classes.table_td,
@@ -583,13 +583,13 @@ function DashboardInner() {
               >
                 <thead>
                   <TableTr>
-                    <TableTh className="!w-[31%] max-[768px]:!w-[25%] !text-white/40 uppercase tracking-wider text-2xs !pl-4 max-[768px]:!pl-2 !pr-1">{t("coin")}</TableTh>
-                    <TableTh className="!w-[22%] max-[768px]:!w-[27%] !text-white/40 uppercase tracking-wider text-2xs !px-1 max-[768px]:!text-right">{t("price")}</TableTh>
-                    <TableTh className="!w-[23%] max-[768px]:!w-[28%] !text-white/40 uppercase tracking-wider text-2xs !px-1 max-[768px]:!text-right">
+                    <TableTh className="!text-white/40 uppercase tracking-wider text-2xs !pl-4 max-[768px]:!pl-2 !pr-1">{t("coin")}</TableTh>
+                    <TableTh className="!text-white/40 uppercase tracking-wider text-2xs !px-3 max-[768px]:!px-1 max-[768px]:!text-right">{t("price")}</TableTh>
+                    <TableTh className="!text-white/40 uppercase tracking-wider text-2xs !px-3 max-[768px]:!px-1 max-[768px]:!text-right">
                       <span>{item.value === "Holding" ? t("balance") : t("volume24h")}</span>
                     </TableTh>
-                    <TableTh className="!w-[12%] !text-white/40 uppercase tracking-wider text-2xs max-[768px]:hidden">{t("change24h")}</TableTh>
-                    <TableTh className="!w-[12%] max-[768px]:!w-[20%] !text-white/40 uppercase tracking-wider text-2xs !text-right !pr-3 max-[768px]:!pr-2">{t("action")}</TableTh>
+                    <TableTh className="!text-white/40 uppercase tracking-wider text-2xs max-[768px]:hidden">{t("change24h")}</TableTh>
+                    <TableTh className="!text-white/40 uppercase tracking-wider text-2xs !text-right !pr-3 max-[768px]:!pr-2">{t("action")}</TableTh>
                   </TableTr>
                 </thead>
                 <tbody>
@@ -634,13 +634,13 @@ function DashboardInner() {
                           </span>
                         </span>
                       </TableTd>
-                      <TableTd className="!px-1 !py-3 max-[768px]:!text-right">
+                      <TableTd className="!px-3 !py-3 max-[768px]:!px-1 max-[768px]:!text-right">
                         <span className="flex flex-col items-start max-[768px]:items-end gap-1 overflow-hidden">
                           <PriceCell value={token.price} change={token.changePercent24h} />
                           <ChangeCell value={token.changePercent24h} mobile={true} />
                         </span>
                       </TableTd>
-                      <TableTd className="!px-1 !py-3 max-[768px]:!text-right">
+                      <TableTd className="!px-3 !py-3 max-[768px]:!px-1 max-[768px]:!text-right">
                         <span className="block truncate whitespace-nowrap text-caption max-[768px]:text-xs font-medium text-white/90 tabular-nums" title={item.value === "Holding" && token.balance != null
                           ? `${Number(token.balance).toLocaleString("en-US", { maximumFractionDigits: 6 })} ${token.symbol}`
                           : `$${formatVolume(token.volumeUsd)}`

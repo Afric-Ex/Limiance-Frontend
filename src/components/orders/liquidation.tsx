@@ -1,5 +1,8 @@
 "use client";
 
+import { detailRowProps } from "./detail-row";
+import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
+
 import { Select, Table, TableTbody, TableTd, TableTh, TableThead, TableTr, TextInput } from "@mantine/core";
 import React, { useState } from "react";
 import { Search } from "../icons/search";
@@ -21,6 +24,7 @@ import {
 
 export const Liquidation = () => {
   const t = useTranslations("Orders");
+  const [selectedRecord, setSelectedRecord] = useState<Record<string, any> | null>(null);
   const [filter, setFilter] = useState("Liquidation Orders");
 
   const { data: records, isLoading } = useQuery({
@@ -33,7 +37,8 @@ export const Liquidation = () => {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-3 border-y border-white/[0.08] px-5 py-3">
+      <TransactionDetailsModal transaction={selectedRecord} onClose={() => setSelectedRecord(null)} />
+      <div className="orders-filter">
         <ResponsiveFilters>
           <ChipToggle value={filter} options={["Liquidation Orders", "Liquidation History"]} onChange={setFilter} labels={{ "Liquidation Orders": t("liquidationOrders"), "Liquidation History": t("liquidationHistory") }} />
           <Select
@@ -77,7 +82,7 @@ export const Liquidation = () => {
               const price = Number(r.price ?? r.liquidationPrice ?? 0) || 0;
               const qty = Number(r.quantity ?? r.executed ?? r.filled ?? 0) || 0;
               return (
-                <TableTr key={r.id ?? idx}>
+                <TableTr key={r.id ?? idx} {...detailRowProps(() => setSelectedRecord(r))}>
                   <TableTd className="pl-5 !text-white !font-bold">{r.coin ?? r.asset ?? getPair(r)}</TableTd>
                   <TableTd>{getPair(r)}</TableTd>
                   <TableTd className={sideTone(r.side)}>{r.side ? String(r.side).toUpperCase() : t("liquidated")}</TableTd>
