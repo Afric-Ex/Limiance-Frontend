@@ -123,7 +123,6 @@ function WithdrawalInner() {
     withdrawalPending,
     withdrawableAmountAfterNetworkFee,
     networkFee,
-    networkFeeUsd,
     withdrawalFee,
     withdrawalFeeUsd,
     platformNetworkFee,
