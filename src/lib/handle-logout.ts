@@ -26,6 +26,7 @@ function clearSession(reason: "manual" | "unauthorized" | "expired" | "account-s
     localStorage.removeItem(CROSS_ORIGIN_TOKEN_KEY);
     localStorage.removeItem("limiance-display-currency");
     localStorage.removeItem("limiance_display_currency");
+    localStorage.removeItem("limiance_display_currency:anon");
   }
   useAuthStore.getState().reset();
   useUserStore.getState().reset();
