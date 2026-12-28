@@ -1599,6 +1599,8 @@
     "editProfile": "Edit profile",
     "editProfileDesc": "Keep your contact information up to date.",
     "editProfileTitle": "Edit Profile",
+    "editProfileHint": "Update your nickname and profile photo.",
+    "invalidPhoto": "Choose a valid JPG or PNG image.",
     "emailAddress": "Email Address",
     "emailVerification": "Email Verification",
     "enabled": "Enabled",

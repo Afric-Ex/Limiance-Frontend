@@ -114,7 +114,7 @@ function PaymentMethodsPageInner() {
   };
 
   return (
-    <main className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 pb-8 page-enter max-[1150px]:pb-[100px]">
+    <main className="page-enter mx-auto flex w-full min-w-0 max-w-[1180px] flex-col gap-5 pb-8 max-[1150px]:pb-[100px]">
       <AccountPageHeader
         title={t("paymentMethodsTitle")}
         description={t("paymentMethodsDescription")}
@@ -125,7 +125,7 @@ function PaymentMethodsPageInner() {
             <button
               type="button"
               onClick={openModal}
-              className="flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(77,119,240,0.2)] transition-all hover:bg-primary/90 active:scale-[0.98]"
+              className="flex max-w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-[0_8px_24px_rgba(77,119,240,0.2)] transition-all hover:bg-primary/90 active:scale-[0.98]"
             >
               <Add />
               {t("addPaymentMethod")}

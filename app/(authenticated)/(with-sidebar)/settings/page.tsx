@@ -12,7 +12,7 @@ import { LimianceAvatarSm } from "@/src/components/icons/limiance-avatar-sm";
 import { PriceTrend } from "@/src/components/icons/price-trend";
 import { PriceTrend2 } from "@/src/components/icons/price-trend-2";
 import { ChartsColor } from "@/src/components/settings/charts-color";
-import { EditProfile } from "@/src/components/settings/edit-profile";
+import { EditProfile, EDIT_PROFILE_MODAL_ID } from "@/src/components/settings/edit-profile";
 import { FeeDeduction } from "@/src/components/settings/fee-deduction";
 import { NotificationPreference } from "@/src/components/settings/notification-preference";
 import { PriceAlert } from "@/src/components/settings/price-alert";
@@ -65,6 +65,8 @@ function SettingsInner() {
       buttonText: "Edit",
       withArrow: false,
       modal: <EditProfile />,
+      ownModalSurface: true,
+      modalId: EDIT_PROFILE_MODAL_ID,
     },
     {
       group: [

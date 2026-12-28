@@ -1599,6 +1599,8 @@
     "editProfile": "Rediger profil",
     "editProfileDesc": "Hold dine kontaktoplysninger opdaterede.",
     "editProfileTitle": "Rediger profil",
+    "editProfileHint": "Opdater dit kaldenavn og profilbillede.",
+    "invalidPhoto": "Vælg et gyldigt JPG- eller PNG-billede.",
     "emailAddress": "E-mailadresse",
     "emailVerification": "E-mailbekræftelse",
     "enabled": "Aktiveret",
