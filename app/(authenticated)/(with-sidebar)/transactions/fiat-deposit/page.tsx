@@ -25,6 +25,7 @@ import { IoMdInformationCircleOutline } from "react-icons/io";
 import classes from "@/src/styles/assets-margin.module.css";
 import { FiatBankDeposit } from "@/src/components/fiat/fiat-bank-deposit";
 import { FiatCardDeposit } from "@/src/components/fiat/fiat-card-deposit";
+import { FiatCngnDeposit } from "@/src/components/fiat/fiat-cngn-deposit";
 import { PageSuspense } from "@/src/components/shared/page-suspense";
 import { DepositSkeleton } from "@/src/components/skeletons/orders";
 import { useInfiniteList } from "@/src/hooks/use-infinite-list";
@@ -121,12 +122,16 @@ function FiatDepositInner() {
             <TabsList>
               <TabsTab value="bank">{t("bankTransfer")}</TabsTab>
               <TabsTab value="card">{t("card")}</TabsTab>
+              <TabsTab value="cngn">cNGN</TabsTab>
             </TabsList>
             <TabsPanel value="bank" pt="lg">
               <FiatBankDeposit />
             </TabsPanel>
             <TabsPanel value="card" pt="lg">
               <FiatCardDeposit defaultSymbol={requestedAsset} />
+            </TabsPanel>
+            <TabsPanel value="cngn" pt="lg">
+              <FiatCngnDeposit />
             </TabsPanel>
           </Tabs>
 

@@ -80,10 +80,17 @@ export function parseWhitelistAddresses(response: unknown): WhitelistedAddress[]
     const address = record.address ?? record.wallet_address;
     if (typeof address !== "string" || !address.trim()) return [];
 
-    const name = record.name ?? record.alias ?? record.label;
-    const chain = record.chain ?? record.network ?? record.blockchain;
-    const createdAt = record.createdAt ?? record.created_at ?? record.addedAt ?? record.added_at;
-    const updatedAt = record.updatedAt ?? record.updated_at;
+    const nonEmpty = (...vals: unknown[]): string | undefined => {
+      for (const v of vals) {
+        if (typeof v === "string" && v.trim()) return v.trim();
+      }
+      return undefined;
+    };
+
+    const name = nonEmpty(record.name, record.alias, record.label);
+    const chain = nonEmpty(record.chain, record.network, record.blockchain);
+    const createdAt = nonEmpty(record.createdAt, record.created_at, record.addedAt, record.added_at);
+    const updatedAt = nonEmpty(record.updatedAt, record.updated_at, createdAt);
     const isActive = record.isActive ?? record.is_active;
     const activatesAt = record.activatesAt ?? record.activates_at;
     return [{

@@ -1,11 +1,14 @@
+const ALLOWED_FIAT_DEPOSIT_TOKENS = new Set(["USDT", "LIM"]);
+
 export function uniqueFiatAssetSymbols(assets: string[]): string[] {
   const seen = new Set<string>();
-  return assets.filter((asset) => {
+  const filtered = assets.filter((asset) => {
     const identity = asset.trim().toUpperCase();
-    if (seen.has(identity)) return false;
+    if (!ALLOWED_FIAT_DEPOSIT_TOKENS.has(identity) || seen.has(identity)) return false;
     seen.add(identity);
     return true;
   });
+  return filtered.length > 0 ? filtered : ["USDT", "LIM"];
 }
 
 export function fiatAssetImageMap(tokens: unknown[]): Record<string, string> {
