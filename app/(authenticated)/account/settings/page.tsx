@@ -286,7 +286,7 @@ function SettingsPageInner() {
     Boolean((settings as any)?.[group]?.[key]);
 
   return (
-    <main className="page-enter mx-auto flex w-full max-w-[1180px] flex-col gap-5 pb-8 max-[1150px]:pb-[100px]">
+    <main className="page-enter mx-auto flex w-full min-w-0 max-w-[1180px] flex-col gap-5 pb-8 max-[1150px]:pb-[100px]">
       <AccountPageHeader
         title={t("accountSettings")}
         description={t("settingsDescription")}
@@ -343,8 +343,8 @@ function SettingsPageInner() {
           <Loader color="blue" />
         </div>
       ) : (
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-          <section className="account-card flex flex-col gap-5 !p-5 sm:!p-6">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+          <section className="account-card flex min-w-0 flex-col gap-5 !p-5 sm:!p-6">
             <div className="flex items-start gap-3 border-b border-white/[0.07] pb-4">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/[0.1] text-primary">
                 <MdOutlinePalette size={20} />
@@ -386,8 +386,8 @@ function SettingsPageInner() {
               </div>
               */}
 
-              <label className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <span>
+              <label className="flex flex-col gap-3 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                <span className="min-w-0 sm:flex-[1_1_9rem]">
                   <span className="block text-sm font-semibold text-white/85">{t("currency")}</span>
                   <span className="mt-1 block text-xs text-white/40">{t("displayCurrencyDesc")}</span>
                 </span>
@@ -402,8 +402,8 @@ function SettingsPageInner() {
                 </select>
               </label>
 
-              <label className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <span>
+              <label className="flex flex-col gap-3 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                <span className="min-w-0 sm:flex-[1_1_9rem]">
                   <span className="block text-sm font-semibold text-white/85">{t("language")}</span>
                   <span className="mt-1 block text-xs text-white/40">{t("languageInterface")}</span>
                 </span>
@@ -418,21 +418,21 @@ function SettingsPageInner() {
                 </select>
               </label>
 
-              <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
+              <div className="flex flex-col gap-3 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                <div className="min-w-0 sm:flex-[1_1_9rem]">
                   <p className="text-sm font-semibold text-white/85">{t("timezone")}</p>
                   <p className="mt-1 text-xs text-white/40">{t("timezoneDesc")}</p>
                 </div>
-                <div className="relative w-full sm:w-64" ref={tzDropRef}>
+                <div className="relative w-full min-w-0 sm:w-64 sm:max-w-full" ref={tzDropRef}>
                   <button
                     type="button"
                     aria-expanded={tzDropOpen}
                     onClick={() => setTzDropOpen((open) => !open)}
                     className="flex min-h-10 w-full items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-elevated px-3 text-left text-sm text-white outline-none transition-colors hover:border-white/[0.15] focus:border-primary/60"
                   >
-                    <span className="flex min-w-0 items-center gap-2 truncate">
+                    <span className="flex min-w-0 items-center gap-2">
                       <MdAccessTime className="shrink-0 text-white/40" size={16} />
-                      {selectedTimezoneLabel}
+                      <span className="truncate">{selectedTimezoneLabel}</span>
                     </span>
                     <span className={clsx("text-white/40 transition-transform", tzDropOpen && "rotate-180")}>⌄</span>
                   </button>
@@ -463,7 +463,7 @@ function SettingsPageInner() {
                                 type="button"
                                 onClick={() => handleTimezoneChange(value)}
                                 className={clsx(
-                                  "w-full rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-white/[0.05]",
+                                  "w-full break-words rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-white/[0.05]",
                                   timezone === value && "bg-primary/10 text-primary"
                                 )}
                               >
@@ -482,7 +482,7 @@ function SettingsPageInner() {
             </div>
           </section>
 
-          <section className="flex flex-col gap-4">
+          <section className="flex min-w-0 flex-col gap-4">
             <div className="flex items-center gap-2 px-1">
               <MdOutlineNotificationsActive className="text-primary" size={18} />
               <h2 className="text-sm font-semibold text-white/85">{t("notificationsTrading")}</h2>
@@ -490,7 +490,7 @@ function SettingsPageInner() {
             </div>
 
             {preferenceGroups.map((group) => (
-              <article key={group.key} className="account-card !p-0">
+              <article key={group.key} className="account-card min-w-0 !p-0">
                 <div className="border-b border-white/[0.06] px-4 py-4 sm:px-5">
                   <h3 className="text-sm font-semibold text-white">{t(group.titleKey as "accountNotifications")}</h3>
                   <p className="mt-1 text-xs leading-5 text-white/40">{t(group.descriptionKey as "accountActivityDetail")}</p>

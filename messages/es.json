@@ -1599,6 +1599,8 @@
     "editProfile": "Editar perfil",
     "editProfileDesc": "Mantenga su información de contacto actualizada.",
     "editProfileTitle": "Editar perfil",
+    "editProfileHint": "Actualiza tu apodo y tu foto de perfil.",
+    "invalidPhoto": "Elige una imagen JPG o PNG válida.",
     "emailAddress": "Dirección de correo",
     "emailVerification": "Verificación de correo",
     "enabled": "Activado",

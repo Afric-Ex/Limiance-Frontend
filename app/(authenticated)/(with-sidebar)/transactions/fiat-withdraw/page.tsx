@@ -91,11 +91,15 @@ function FiatWithdrawInner() {
 
   const { coins: portfolio, isLoading: portfolioLoading, notice: portfolioNotice } = usePortfolioWs({ coins: true });
   const [resolvingAccount, setResolvingAccount] = useState(false);
+  const { accountNumber, bankCode } = form.values;
+  const { setFieldValue } = form;
 
   useEffect(() => {
-    const cleanNum = (form.values.accountNumber || "").replace(/\D/g, "");
-    const bankCode = form.values.bankCode || "";
-    if (cleanNum.length !== 10 || !bankCode) return;
+    const cleanNum = (accountNumber || "").replace(/\D/g, "");
+    if (cleanNum.length !== 10 || !bankCode) {
+      setResolvingAccount(false);
+      return;
+    }
 
     let cancelled = false;
     setResolvingAccount(true);
@@ -105,7 +109,7 @@ function FiatWithdrawInner() {
         if (cancelled) return;
         const resolvedName = res?.data?.accountName;
         if (resolvedName) {
-          form.setFieldValue("accountName", resolvedName);
+          setFieldValue("accountName", resolvedName);
         }
       })
       .catch(() => {
@@ -117,7 +121,7 @@ function FiatWithdrawInner() {
     return () => {
       cancelled = true;
     };
-  }, [form.values.accountNumber, form.values.bankCode]);
+  }, [accountNumber, bankCode, setFieldValue]);
   const limit = 30;
 
   // Withdrawable assets come from the portfolio API rather than a hardcoded list.

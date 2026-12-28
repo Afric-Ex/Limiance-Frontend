@@ -29,11 +29,11 @@ export function AccountPageHeader({
     >
       <div
         className={clsx(
-          "relative z-10 flex justify-between",
-          compact ? "items-center gap-3" : "flex-wrap items-end gap-5"
+          "relative z-10 flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:justify-between",
+          compact ? "sm:items-center" : "sm:items-end sm:gap-5"
         )}
       >
-        <div className={clsx("flex min-w-0 items-start", compact ? "gap-3" : "gap-4")}>
+        <div className={clsx("flex min-w-0 items-start", compact ? "gap-3 sm:flex-[1_1_15rem]" : "gap-4 sm:flex-[1_1_18rem]")}>
           <span
             className={clsx(
               "flex shrink-0 items-center justify-center rounded-2xl border border-primary/25 bg-primary/[0.12] text-primary",
@@ -42,7 +42,7 @@ export function AccountPageHeader({
           >
             {icon}
           </span>
-          <div className="min-w-0 pt-0.5">
+          <div className="min-w-0 break-words pt-0.5">
             <p
               className={clsx(
                 "font-bold uppercase tracking-[0.17em] text-primary",
@@ -76,8 +76,7 @@ export function AccountPageHeader({
         {action && (
           <div
             className={clsx(
-              "shrink-0",
-              !compact && "max-[640px]:w-full [&>button]:max-[640px]:w-full"
+              "w-full min-w-0 max-w-full shrink-0 [&>button]:w-full sm:w-auto sm:[&>button]:w-auto"
             )}
           >
             {action}

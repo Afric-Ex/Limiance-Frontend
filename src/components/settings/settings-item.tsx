@@ -17,6 +17,8 @@ interface Props {
   descMaxWidth: string;
   withArrow: boolean;
   withContainer?: boolean;
+  ownModalSurface?: boolean;
+  modalId?: string;
 }
 
 export const SettingsItem = ({ withContainer = true, ...props }: Props) => {
@@ -59,6 +61,8 @@ const Setting = ({
   withArrow,
   descMaxWidth,
   modal,
+  ownModalSurface = false,
+  modalId,
 }: Props) => {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(150px,auto)_auto] items-center gap-x-8 gap-y-4 max-[900px]:grid-cols-[minmax(0,1fr)_auto] max-[900px]:gap-x-5 max-[640px]:grid-cols-1 max-[640px]:gap-3">
@@ -83,10 +87,12 @@ const Setting = ({
           aria-label={`${buttonText} ${title}`}
           onClick={() =>
             modals.open({
-              children: (
+              "aria-label": title,
+              children: ownModalSurface ? modal : (
                 <SettingsModalContainer>{modal}</SettingsModalContainer>
               ),
               ...DEFAULT_MODAL_SETTINGS,
+              modalId,
             })
           }
         >
