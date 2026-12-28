@@ -22,6 +22,11 @@ Limiance Gateway.md
 next-env.d.ts
 # Playwright tests and generated artifacts.
 tests/
+!tests/
+tests/*
+!tests/unit/
+tests/unit/*
+!tests/unit/p2p-market-matching.spec.ts
 test-results
 playwright-report
 .env.local

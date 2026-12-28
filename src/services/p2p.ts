@@ -335,7 +335,8 @@ export const p2p = {
   },
 
   addPaymentMethod: async (data: CreatePaymentMethod): Promise<ApiResponse<CreatePaymentMethodResponse>> => {
-    const response = await api.post("/trading/p2p/payment_methods/bank", data);
+    const { bankName, accountNumber, accountName } = data;
+    const response = await api.post("/trading/p2p/payment_methods/bank", { bankName, accountNumber, accountName });
     return response;
   },
 
@@ -345,39 +346,17 @@ export const p2p = {
   },
 
   matchOrder: async (data: P2PMatchOrder): Promise<ApiResponse<CreatePaymentMethodResponse>> => {
-    // WS-first: p2p_match_order → HTTP fallback
-    return withRestFallback(
-      async () => {
-        const { matchP2POrderWs } = await loadP2PWs();
-        const payload = await matchP2POrderWs({
-          orderId: data.orderId,
-          quantity: data.quantity,
-          paymentMethodId: data.paymentMethodId,
-        });
-        return { data: payload } as unknown as ApiResponse<CreatePaymentMethodResponse>;
-      },
-      () => api.post("trading/p2p/match_order", data)
-    );
+    // A timeout can occur after escrow is locked. Never retry a match on another transport.
+    return api.post("trading/p2p/match_order", data);
   },
 
   releaseOrder: async (data: P2PReleaseOrder): Promise<ApiResponse<CreatePaymentMethodResponse>> => {
-    // WS-first: p2p_release_order → HTTP fallback
-    // Must use `api` (with /api/v1 prefix) for HTTP — apiRoot misses the prefix and returns 404
-    return withRestFallback(
-      async () => {
-        const { releaseP2POrderWs } = await loadP2PWs();
-        const payload = await releaseP2POrderWs({
-          orderMatchId: data.id,
-          releaseCode: data.releaseCode,
-          totpCode: data.totpCode,
-        });
-        return { data: payload } as unknown as ApiResponse<CreatePaymentMethodResponse>;
-      },
-      () =>
-        api.post(`trading/p2p/release_order/${data.id}`, {
-          releaseCode: data.releaseCode,
-          ...(data.totpCode ? { totpCode: data.totpCode } : {}),
-        })
+    // The REST contract carries authenticator codes in X-2FA-Code. A timed-out
+    // release must not be retried automatically through a second transport.
+    return api.post(
+      `trading/p2p/release_order/${encodeURIComponent(data.id)}`,
+      { releaseCode: data.releaseCode },
+      data.totpCode ? { headers: { "X-2FA-Code": data.totpCode } } : undefined
     );
   },
 
@@ -474,43 +453,12 @@ export const p2p = {
     status: string;
     [key: string]: unknown;
   }): Promise<ApiResponse<unknown>> => {
-    // WS-first for all statuses (including DISPUTED): p2p_update_match_status → HTTP fallback
-    // If the update includes dispute evidence fields, skip WS (server expects multipart/form
-    // data for evidence) and go straight to REST.
-    const hasEvidenceFields = Boolean(data.reason || data.description || data.evidence);
-
-    if (!hasEvidenceFields) {
-      return withRestFallback(
-        async () => {
-          const { updateP2PMatchStatusWs } = await loadP2PWs();
-          const payload = await updateP2PMatchStatusWs(data.orderMatchId, data.status);
-          return { data: payload } as unknown as ApiResponse<unknown>;
-        },
-        // /api/v1 prefix is required — apiRoot (no prefix) returns 404 for this endpoint
-        () => api.patch(`trading/p2p/update_matched_order`, data),
-        { fallbackOnAnyError: true }
-      );
-    }
-
-    // Evidence-bearing dispute: go directly to REST (multipart evidence upload)
-    const response = await api.patch(`trading/p2p/update_matched_order`, data);
-    return response;
+    // Status changes can move funds. Send once and refresh the order after an uncertain result.
+    return api.patch("trading/p2p/update_matched_order", data);
   },
 
-  getReleaseCode: async (id: string): Promise<ApiResponse<unknown>> => {
-    // WS-first: p2p_request_release_code → HTTP fallback
-    // Both paths trigger OTP dispatch; HTTP fallback ensures delivery even when WS is down.
-    // Must use `api` (with /api/v1 prefix) — apiRoot misses the prefix so OTP email was never sent
-    return withRestFallback(
-      async () => {
-        const { requestP2PReleaseCodeWs } = await loadP2PWs();
-        const payload = await requestP2PReleaseCodeWs(id);
-        return { data: payload } as unknown as ApiResponse<unknown>;
-      },
-      () => api.get(`trading/p2p/get_release_order_code/${id}`),
-      { fallbackOnAnyError: true }
-    );
-  },
+  getReleaseCode: async (id: string): Promise<ApiResponse<unknown>> =>
+    api.get(`trading/p2p/get_release_order_code/${encodeURIComponent(id)}`),
 
   addReview: async (data: AddP2PReviewPayload): Promise<ApiResponse<unknown>> => {
     const response = await api.post(`trading/p2p/add_review`, data);

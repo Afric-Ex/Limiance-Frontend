@@ -3,6 +3,7 @@ import { p2p, p2pKey } from "../../services/p2p";
 import type { EditP2POrderInput } from "../../lib/p2p-ws";
 import { AddP2PReviewPayload, CreateOrder, CreatePaymentMethod, P2PChatMessage, P2PMatchOrder, P2PReleaseOrder } from "../../types/p2p";
 import toast from "react-hot-toast";
+import { requireP2PSuccess } from "../../lib/p2p-response";
 import { useP2PAdsFeed } from "./use-p2p-realtime";
 
 function getErrorMessage(error: any, fallback: string): string {
@@ -90,7 +91,7 @@ export const useP2PAdvertiserStatus = () => {
 export const useBecomeAdvertiser = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: p2p.becomeAdvertiser,
+    mutationFn: async () => requireP2PSuccess(await p2p.becomeAdvertiser()),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: p2pKey.advertiserInfo });
       toast.success("Successfully registered as an advertiser");
@@ -104,12 +105,12 @@ export const useBecomeAdvertiser = () => {
 export const useCreateAd = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: CreateOrder) => {
+    mutationFn: async (data: CreateOrder) => {
       // Payment-method IDs are the backend contract. Do not convert them to
       // display names here — data-manager resolves IDs against the user's
       // saved methods and rejects names with "payment method not found".
       // BUY ads omit methods; the responding seller supplies their own method.
-      return p2p.createOrder(data, data.paymentMethod);
+      return requireP2PSuccess(await p2p.createOrder(data, data.paymentMethod));
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: p2pKey.userOrdersRoot });
@@ -124,7 +125,7 @@ export const useCreateAd = () => {
 export const useMatchOrder = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: P2PMatchOrder) => p2p.matchOrder(data),
+    mutationFn: async (data: P2PMatchOrder) => requireP2PSuccess(await p2p.matchOrder(data)),
     onSuccess: (res: any) => {
       const payload = res?.data;
       const matchId =
@@ -243,7 +244,7 @@ function getP2PUpdateSuccessMessage(status: string): string {
 
 export const useRequestReleaseCode = () => {
   return useMutation({
-    mutationFn: (id: string) => p2p.getReleaseCode(id),
+    mutationFn: async (id: string) => requireP2PSuccess(await p2p.getReleaseCode(id)),
     onError: (error: any) => {
       toast.error(getErrorMessage(error, "Failed to send verification code"));
     },
@@ -253,7 +254,7 @@ export const useRequestReleaseCode = () => {
 export const useReleaseOrder = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: P2PReleaseOrder) => p2p.releaseOrder(data),
+    mutationFn: async (data: P2PReleaseOrder) => requireP2PSuccess(await p2p.releaseOrder(data)),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: p2pKey.matchedOrder(variables.id) });
       queryClient.invalidateQueries({ queryKey: p2pKey.allMatchedOrdersRoot });
@@ -268,7 +269,7 @@ export const useReleaseOrder = () => {
 export const useAddReview = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: AddP2PReviewPayload) => p2p.addReview(data),
+    mutationFn: async (data: AddP2PReviewPayload) => requireP2PSuccess(await p2p.addReview(data)),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: p2pKey.matchedOrder(variables.orderMatchId) });
       queryClient.invalidateQueries({ queryKey: p2pKey.allMatchedOrdersRoot });
@@ -291,7 +292,7 @@ export const usePaymentMethods = (options?: { enabled?: boolean }) => {
 export const useAddPaymentMethod = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: CreatePaymentMethod) => p2p.addPaymentMethod(data),
+    mutationFn: async (data: CreatePaymentMethod) => requireP2PSuccess(await p2p.addPaymentMethod(data)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: p2pKey.paymentMethods() });
       toast.success("Payment method added successfully");
@@ -305,7 +306,7 @@ export const useAddPaymentMethod = () => {
 export const useDeactivateSingleOrder = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => p2p.deactivateSingleOrder(id),
+    mutationFn: async (id: string) => requireP2PSuccess(await p2p.deactivateSingleOrder(id)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: p2pKey.userOrdersRoot });
       toast.success("Ad status updated");
@@ -319,7 +320,7 @@ export const useDeactivateSingleOrder = () => {
 export const useReactivateSingleOrder = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => p2p.reactivateSingleOrder(id),
+    mutationFn: async (id: string) => requireP2PSuccess(await p2p.reactivateSingleOrder(id)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: p2pKey.userOrdersRoot });
       toast.success("Ad status updated");
@@ -333,8 +334,8 @@ export const useReactivateSingleOrder = () => {
 export const useBulkToggleAds = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (action: "deactivate" | "reactivate") =>
-      p2p.toggleAllOrders(action),
+    mutationFn: async (action: "deactivate" | "reactivate") =>
+      requireP2PSuccess(await p2p.toggleAllOrders(action)),
     onSuccess: (_response, action) => {
       queryClient.invalidateQueries({ queryKey: p2pKey.userOrdersRoot });
       toast.success(
@@ -352,8 +353,8 @@ export const useBulkToggleAds = () => {
 export const useEditAd = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: EditP2POrderInput }) =>
-      p2p.editOrder(id, data),
+    mutationFn: async ({ id, data }: { id: string; data: EditP2POrderInput }) =>
+      requireP2PSuccess(await p2p.editOrder(id, data)),
     onSuccess: (_response, variables) => {
       queryClient.invalidateQueries({ queryKey: p2pKey.userOrdersRoot });
       queryClient.invalidateQueries({ queryKey: p2pKey.orderById(variables.id) });

@@ -145,16 +145,24 @@ function OrderRoomPageInner() {
     { buyerId, sellerId, advertiserId, matcherId, matchedAs, adType },
     currentUserId
   );
-  const isBuyer = myRole === "BUY";
-  const isSeller = !isBuyer;
+  const isParticipant = [buyerId, sellerId, advertiserId, matcherId].some(
+    (id) => sameId(id, currentUserId)
+  );
+  const hasSide = (value: string) => ["BUY", "SELL"].includes(value);
+  const roleKnown = sameId(buyerId, currentUserId) || sameId(sellerId, currentUserId) ||
+    ((sameId(matcherId, currentUserId) || sameId(advertiserId, currentUserId)) &&
+      (hasSide(matchedAs) || hasSide(adType)));
+  const isBuyer = isParticipant && roleKnown && myRole === "BUY";
+  const isSeller = isParticipant && roleKnown && myRole === "SELL";
   // Side is always shown from the signed-in user's perspective: the buyer sees
   // BUY and the seller sees SELL, regardless of the ad's own side.
   const userSide: "BUY" | "SELL" = isBuyer ? "BUY" : "SELL";
 
-  const normalizedStatus =
-    status.toUpperCase() === "PARTIALLY_COMPLETED" || status.toUpperCase() === "FULFILLED"
-      ? "PAID"
-      : status.toUpperCase();
+  const normalizedStatus = ["PARTIALLY_COMPLETED", "FULFILLED"].includes(status.toUpperCase())
+    ? "PAID"
+    : status.toUpperCase() === "PENDING_PAYMENT"
+      ? "PENDING"
+      : status.toUpperCase() === "CANCELED" ? "CANCELLED" : status.toUpperCase();
 
   const asset = order?.asset ?? originalOrder?.asset ?? "";
   const fiat = String(order?.fiatCurrency ?? originalOrder?.currency ?? originalOrder?.fiat ?? "USD").toUpperCase();
@@ -326,6 +334,7 @@ function OrderRoomPageInner() {
   const updatedAtStr = (updatedAtDate ?? new Date()).toISOString();
 
   const handleConfirmPayment = () => {
+    if (!isBuyer || normalizedStatus !== "PENDING") return;
     updateStatus(
       { orderMatchId: orderId, status: P2PMatchStatus.FULFILLED },
       {
@@ -338,6 +347,7 @@ function OrderRoomPageInner() {
   };
 
   const handleCancel = (reason: string) => {
+    if (!isBuyer || normalizedStatus !== "PENDING") return;
     void reason;
     updateStatus(
       { orderMatchId: orderId, status: P2PMatchStatus.CANCELLED },
@@ -351,6 +361,7 @@ function OrderRoomPageInner() {
   };
 
   const handleRequestOtp = () => {
+    if (!isSeller || normalizedStatus !== "PAID") return;
     const request = () => {
       requestReleaseCode(orderId, {
         onSuccess: () => {
@@ -380,6 +391,7 @@ function OrderRoomPageInner() {
   };
 
   const handleRelease = () => {
+    if (!isSeller || normalizedStatus !== "PAID" || !otpRequested) return;
     if (!otpValue || otpValue.length < 6) {
       toast.error("Please enter the 6-digit code");
       return;
@@ -402,6 +414,7 @@ function OrderRoomPageInner() {
   };
 
   const handleSubmitFeedback = (rating: "POSITIVE" | "NEGATIVE", tags: string[], comment: string) => {
+    if (!["COMPLETED", "RELEASED"].includes(normalizedStatus) || existingFeedbackSubmitted) return;
     if (!counterpartyId) {
       toast.error("Unable to determine counterparty for this trade");
       return;
@@ -472,7 +485,7 @@ function OrderRoomPageInner() {
     );
   }
 
-  if (!order) {
+  if (!order || !isParticipant || !roleKnown) {
     return (
       <P2PLayout>
         <div className="flex flex-col items-center justify-center py-16 text-white/50 bg-[#181a20] border border-white/[0.07] rounded-xl max-w-md mx-auto my-6 px-4 text-center">
@@ -722,7 +735,6 @@ function OrderRoomPageInner() {
                   fiatAmount={fiatAmount}
                   fiat={fiat}
                   paymentMethod={paymentMethod}
-                  setCancelModalOpen={setCancelModalOpen}
                 />
               )}
 

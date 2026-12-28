@@ -10,6 +10,9 @@ import { useOrderListings, useAdvertiserInfo } from "@/src/hooks/p2p/use-p2p";
 import { useRouter } from "next/navigation";
 import { P2POrderListings } from "@/src/types/p2p";
 import { isAdvertiserBlocked } from "@/src/lib/p2p-user-actions";
+import { findBestP2PListing } from "@/src/lib/p2p-market-matching";
+import { useUserStore } from "@/src/stores/user-store";
+import toast from "react-hot-toast";
 import { MdOutlineStorefront, MdVerified, MdRefresh } from "react-icons/md";
 import { PageSuspense } from "@/src/components/shared/page-suspense";
 import { P2PMarketplaceSkeleton } from "@/src/components/skeletons/p2p";
@@ -19,6 +22,7 @@ function P2PMarketplacePageInner() {
   const [selectedAdvertiser, setSelectedAdvertiser] = useState<any | null>(null);
   const [, setRelationshipRefreshKey] = useState(0);
   const router = useRouter();
+  const userId = useUserStore((state) => state.user?.id);
 
   // Map our UI filters to backend params.
   // If the user wants to BUY, we need to fetch ads where the advertiser is SELLING.
@@ -27,7 +31,7 @@ function P2PMarketplacePageInner() {
     type: adFilters.type === "BUY" ? "Sell" : "Buy",
     currency: adFilters.fiat,
     asset: adFilters.asset,
-    ...(adFilters.amount ? { minimum_quantity: adFilters.amount } : {}),
+    limit: 100,
     ...(adFilters.paymentMethod && adFilters.paymentMethod !== "All"
       ? { payment_method: adFilters.paymentMethod }
       : {}),
@@ -36,16 +40,29 @@ function P2PMarketplacePageInner() {
   const { data: listingsData, isLoading, refetch, isRefetching } = useOrderListings(queryParams);
   const { data: advertiserData, isLoading: isAdvertiserLoading } = useAdvertiserInfo();
 
-  const listings: P2POrderListings["data"] =
+  const availableListings: P2POrderListings["data"] =
     (listingsData?.data?.data ?? []).filter(
       (ad) => !isAdvertiserBlocked(ad.advertiser?.id)
     );
-  const isAdvertiser = !!advertiserData?.data?.data?.id;
+  const listings = adFilters.amount
+    ? availableListings.filter((ad) => !!findBestP2PListing(
+        [ad], Number(adFilters.amount), adFilters.type
+      ))
+    : availableListings;
 
-  // Access is enforced globally in P2PLayout, so this page only needs the
-  // advertiser flag to decide whether "Post Ad" is reachable.
+  const handleQuickBuy = () => {
+    const amount = Number(adFilters.amount);
+    const best = findBestP2PListing(availableListings, amount, "BUY", advertiserData?.data?.data?.id, userId);
+    if (!best) {
+      toast.error("No eligible sell ad matches this amount.");
+      return;
+    }
+    router.push(`/trades/p2p/order/create?adId=${encodeURIComponent(best.id)}&fiatAmount=${encodeURIComponent(amount)}`);
+  };
+
+  // The create page routes non-advertisers to registration.
   const handlePostAd = () => {
-    if (isAdvertiserLoading || !isAdvertiser) return;
+    if (isAdvertiserLoading) return;
     router.push("/trades/p2p/ads/create");
   };
 
@@ -85,6 +102,20 @@ function P2PMarketplacePageInner() {
         </div>
 
         <FilterBar />
+        {adFilters.type === "BUY" && Number(adFilters.amount) > 0 && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-elevated p-4">
+            <p className="text-xs text-white/60">
+              Find the best eligible sell listing for {adFilters.amount} {adFilters.fiat}.
+            </p>
+            <Button
+              onClick={handleQuickBuy}
+              loading={isLoading || isAdvertiserLoading}
+              className="!bg-primary !text-white"
+            >
+              Quick Buy
+            </Button>
+          </div>
+        )}
 
         {isLoading ? (
           <div className="bg-[#181a20] border border-white/[0.07] rounded-xl overflow-hidden">
