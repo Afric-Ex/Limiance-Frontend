@@ -232,6 +232,12 @@ export const asset = {
     const response = await api.get("trading/platform_fees");
     return response.data;
   },
+  withdrawalLimits: async (params: { asset: string; network?: string }) => {
+    const response = await api.get("wallet/withdrawal_limits", {
+      params: { asset: params.asset, network: params.network },
+    });
+    return response.data;
+  },
   minimumDeposit: async (params: { token: string; chain?: string }) => {
     const response = await api.get("wallet/minimum_deposit", { params: { asset: params.token } });
     return response.data;

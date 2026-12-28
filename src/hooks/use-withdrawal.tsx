@@ -263,6 +263,15 @@ export const useWithdrawal = () => {
     return percentage === null ? null : percentage / 100;
   }, [platformFeeData, sourceWallet]);
 
+  const { data: withdrawalLimitsData, isLoading: withdrawalLimitsLoading } = useQuery({
+    queryKey: ["withdrawal-limits", selectedCoin?.symbol, chainId],
+    queryFn: () =>
+      asset.withdrawalLimits({ asset: selectedCoin?.symbol, network: chainId }),
+    enabled: !!selectedCoin?.symbol,
+    retry: false,
+    throwOnError: false,
+  });
+
   const { data: minWithdrawData, isLoading: minWithdrawLoading } = useQuery({
     queryKey: ["minimum-withdrawal", selectedCoin?.symbol, chainId],
     queryFn: () =>
@@ -273,29 +282,39 @@ export const useWithdrawal = () => {
   });
 
   const minimumWithdrawalValue = readEnvelopeNumber(minWithdrawData, "minimum");
-  const minimumWithdrawal = minimumWithdrawalValue ?? 0;
+  const minWdAssetFromLimits = readNumber(withdrawalLimitsData, "minWithdrawalAssetAmount");
+  const minimumWithdrawalUsd = readNumber(withdrawalLimitsData, "minWithdrawalUsd") ?? 0;
+  const minimumWithdrawal =
+    minWdAssetFromLimits !== null && minWdAssetFromLimits > 0
+      ? minWdAssetFromLimits
+      : (minimumWithdrawalValue ?? 0);
 
-  // The rate is a percentage of the amount's USD value:
-  //   feeUsd = amountUsd * percentage / 100   (percentage is already scaled, so
-  //   Funding's 0.015 means 0.015%, not 1.5%)
-  // The fee is charged in coin units, so it converts back with the coin's USD
-  // price and the price cancels: feeCoins = (amountUsd * pct) / usdPrice, and
-  // amountUsd = amount * usdPrice, leaving amount * pct. No price lookup needed.
+  const feeAssetFromLimits = readNumber(withdrawalLimitsData, "feeAssetAmount");
+  const networkFeeUsd = readNumber(withdrawalLimitsData, "feeUsd") ?? 0;
   const amount = +(form.values.amount || 0);
   const feeRate = feeRateForSourceWallet;
-  const networkFee = feeRate !== null ? amount * feeRate : 0;
+  const networkFee =
+    feeAssetFromLimits !== null && feeAssetFromLimits > 0
+      ? feeAssetFromLimits
+      : feeRate !== null
+        ? amount * feeRate
+        : 0;
   // null rate means the backend never told us, which is not the same as a zero fee.
-  const networkFeeKnown = feeRate !== null;
+  const networkFeeKnown = (feeAssetFromLimits !== null && feeAssetFromLimits >= 0) || feeRate !== null;
 
   const withdrawableAmountAfterNetworkFee = amount - networkFee;
 
   return {
     withdrawableAmountAfterNetworkFee,
     networkFee,
+    networkFeeUsd,
     networkFeeKnown,
-    networkFeeLoading,
+    networkFeeLoading: networkFeeLoading || withdrawalLimitsLoading,
     minimumWithdrawal,
+    minimumWithdrawalUsd,
     minWithdrawLoading,
+    withdrawalLimits: withdrawalLimitsData ?? null,
+    withdrawalLimitsLoading,
     selectedCoin,
     selectedNetwork,
     setSelectedNetwork,
