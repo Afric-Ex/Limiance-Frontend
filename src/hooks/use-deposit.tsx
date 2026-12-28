@@ -4,6 +4,8 @@ import { useState, useEffect } from "react";
 import { useUserStore } from "../stores/user-store";
 import { useDepositStore } from "../stores/deposit-store";
 import { mapSymbolToWalletChain } from "../utils/network-mapper";
+import { usePortfolioWs } from "./use-portfolio-ws";
+import { isAssetRestricted } from "../lib/account-restrictions";
 
 export interface SelectedCoin {
   name: string;
@@ -36,6 +38,10 @@ export const useDeposit = () => {
   const [walletType, setWalletType] = useState(0);
   const user = useUserStore((state) => state.user);
   const markPendingDeposit = useDepositStore((state) => state.markPending);
+  const { coins } = usePortfolioWs({ coins: true });
+  const assetRestricted = coins.some((coin) =>
+    coin.symbol.toUpperCase() === selectedCoin.symbol.toUpperCase() && isAssetRestricted(coin)
+  );
 
   // tokens needed for history table coin image lookup
   const { data: supportedTokens } = useQuery({
@@ -86,13 +92,14 @@ export const useDeposit = () => {
     enabled:
       !!selectedCoin?.name &&
       !!chainId &&
+      !assetRestricted &&
       !existingWallet &&
       !!user?.id,
     retry: false,
     throwOnError: false,
   });
 
-  const walletAddress =
+  const walletAddress = assetRestricted ? undefined :
     existingWallet?.address ?? (generatedWallet as any)?.address ?? (generatedWallet as any)?.data?.address;
   const walletLoading =
     allWalletsLoading ||
@@ -110,6 +117,7 @@ export const useDeposit = () => {
 
   return {
     supportedTokens,
+    assetRestricted,
     selectedCoin,
     selectedNetwork,
     setSelectedCoin,

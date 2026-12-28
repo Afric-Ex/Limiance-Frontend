@@ -363,7 +363,9 @@ export const useFiatCardDeposit = (defaultSymbol?: string) => {
       setPendingTokenId(d.tokenId || d.paymentReference || "");
 
       const status = (d.paymentStatus || "").toLowerCase();
-      if (status.includes("3ds") || status.includes("secure") || status.includes("challenge")) {
+      if (["failed", "declined", "rejected", "error"].some((value) => status.includes(value))) {
+        errorMessageHandler(new Error(d.responseMessage || "Card payment failed"));
+      } else if (status.includes("3ds") || status.includes("secure") || status.includes("challenge")) {
         setAuthMode("3ds");
       } else if (status.includes("otp") || status.includes("sms") || status.includes("pending")) {
         setAuthMode("otp");
@@ -378,6 +380,10 @@ export const useFiatCardDeposit = (defaultSymbol?: string) => {
     mutationFn: ({ tokenId, otp }: { tokenId: string; otp: string }) =>
       fiatService.cardOtp({ transactionReference: pendingReference, tokenId, otp }),
     onSuccess: (res) => {
+      if ((res as any)?.success === false || (res as any)?.error) {
+        errorMessageHandler(new Error((res as any)?.error || "Card verification failed"));
+        return;
+      }
       const d = unwrap<{ message?: string }>(res);
       finishCardAuth(d?.message);
     },
@@ -398,6 +404,10 @@ export const useFiatCardDeposit = (defaultSymbol?: string) => {
         ...params,
       }),
     onSuccess: (res) => {
+      if ((res as any)?.success === false || (res as any)?.error) {
+        errorMessageHandler(new Error((res as any)?.error || "Card verification failed"));
+        return;
+      }
       const d = unwrap<{ message?: string }>(res);
       finishCardAuth(d?.message);
     },

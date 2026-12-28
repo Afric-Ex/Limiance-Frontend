@@ -115,6 +115,7 @@ function DepositInner() {
     walletType,
     setWalletType,
     supportedTokens,
+    assetRestricted,
   } = useDeposit();
 
   const [picker, setPicker] = useState<"coin" | "network" | null>(null);
@@ -226,6 +227,7 @@ function DepositInner() {
 
           <DepositStep number={3} title={t("confirmDepositDetails")} complete={!!walletAddress}>
             <div className="flex min-w-0 flex-col gap-5">
+          {assetRestricted && <p role="alert" className="text-sm text-warning-1">Deposits for this asset are suspended.</p>}
 
           {/* Address + QR */}
           <div className="flex flex-col sm:flex-row gap-4 sm:items-center">

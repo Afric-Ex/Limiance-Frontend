@@ -53,6 +53,19 @@ export const useDisplayCurrencyStore = create<DisplayCurrencyState>()(
     {
       name: "limiance-display-currency",
       storage: createJSONStorage(() => localStorage),
+      merge: (persisted, current) => {
+        let legacy: string | null = null;
+        try {
+          legacy = typeof window !== "undefined" ? window.localStorage.getItem("limiance_display_currency") : null;
+        } catch {
+          // Storage may be unavailable.
+        }
+        const saved = legacy ?? (persisted as Partial<DisplayCurrencyState> | undefined)?.currency;
+        return {
+          ...current,
+          currency: DISPLAY_CURRENCIES.includes(saved as DisplayCurrency) ? saved as DisplayCurrency : current.currency,
+        };
+      },
     }
   )
 );

@@ -89,8 +89,18 @@ export function parseWhitelistAddresses(response: unknown): WhitelistedAddress[]
 
     const name = nonEmpty(record.name, record.alias, record.label);
     const chain = nonEmpty(record.chain, record.network, record.blockchain);
-    const createdAt = nonEmpty(record.createdAt, record.created_at, record.addedAt, record.added_at);
-    const updatedAt = nonEmpty(record.updatedAt, record.updated_at, createdAt);
+    const timestamp = (...values: unknown[]): string | undefined => {
+      for (const value of values) {
+        if (typeof value === "string" && value.trim() && value.trim() !== "_" && !Number.isNaN(Date.parse(value))) return value;
+        if (typeof value === "number" && Number.isFinite(value)) {
+          const date = new Date(value < 1e12 ? value * 1000 : value);
+          if (!Number.isNaN(date.getTime())) return date.toISOString();
+        }
+      }
+      return undefined;
+    };
+    const createdAt = timestamp(record.createdAt, record.created_at, record.addedAt, record.added_at);
+    const updatedAt = timestamp(record.updatedAt, record.updated_at);
     const isActive = record.isActive ?? record.is_active;
     const activatesAt = record.activatesAt ?? record.activates_at;
     return [{

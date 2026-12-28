@@ -23,6 +23,11 @@ export interface PortfolioCoin {
   pnlBalance: string;
   pnl?: string;
   pnlPercentage?: string;
+  suspendedAt?: string;
+  suspended_at?: string;
+  isSuspended?: boolean;
+  isFrozen?: boolean;
+  status?: string;
 }
 
 export interface AllocationItem {

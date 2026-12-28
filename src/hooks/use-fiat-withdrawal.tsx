@@ -121,7 +121,7 @@ export const useFiatWithdrawal = () => {
       setReference(ref);
 
       const status = (d.status || "").toUpperCase();
-      if (status.includes("PENDING_AUTHORIZATION") || status.includes("AUTH")) {
+      if (["PENDING_AUTHORIZATION", "PENDING_AUTH", "REQUIRES_AUTHORIZATION", "AUTHORIZATION_REQUIRED"].includes(status)) {
         // boundlesspay sent an authorization code — collect it before the payout settles.
         modals.open({
           children: (
