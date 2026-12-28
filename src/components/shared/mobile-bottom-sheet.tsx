@@ -1,7 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useId } from "react";
 import { Drawer } from "@mantine/core";
+import { useTranslations } from "next-intl";
 import { MdClose } from "react-icons/md";
 
 export interface MobileBottomSheetProps {
@@ -21,10 +22,13 @@ export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
   allowBackgroundInteraction = false,
   fullBleed = false,
 }) => {
+  const titleId = useId();
+  const t = useTranslations("Common");
   return (
     <Drawer
       opened={opened}
       onClose={onClose}
+      aria-labelledby={title ? titleId : undefined}
       position="bottom"
       size={fullBleed ? "85vh" : "auto"}
       withCloseButton={false}
@@ -49,17 +53,15 @@ export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
         {/* Title */}
         {title && (
           <div className="flex items-center justify-between gap-3 px-5 pb-3">
-            <h3 className="text-lg font-bold text-white/90">{title}</h3>
-            {allowBackgroundInteraction && (
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close panel"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/60 hover:bg-white/[0.08] hover:text-white"
-              >
-                <MdClose size={18} />
-              </button>
-            )}
+            <h3 id={titleId} className="text-lg font-bold text-white/90">{title}</h3>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t("close")}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.05] text-white/70 hover:bg-white/[0.1] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            >
+              <MdClose size={20} />
+            </button>
           </div>
         )}
         
