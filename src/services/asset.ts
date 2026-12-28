@@ -140,18 +140,13 @@ export const asset = {
       `wallet/initiate_withdrawal`,
       {
         walletId: data.walletId,
-        walletID: data.walletId,
-        WalletID: data.walletId,
         asset: data.asset,
         chain: data.chain?.toUpperCase(),
         amount: data.amount,
         destinationAddress: data.destinationAddress,
         sourceWallet: data.sourceWallet,
         tokenAddress: data.tokenAddress,
-        TokenAddress: data.tokenAddress,
-        contractAddress: data.tokenAddress,
         idempotencyKey: data.idempotencyKey,
-        idempotency_key: data.idempotencyKey,
       },
       data.totpCode ? { headers: { "X-2FA-Code": data.totpCode } } : undefined
     );
@@ -163,8 +158,6 @@ export const asset = {
       `wallet/confirm_withdrawal`,
       {
         otpCode: data.otpCode,
-        otp_code: data.otpCode,
-        otp: data.otpCode,
       },
       data.totpCode ? { headers: { "X-2FA-Code": data.totpCode } } : undefined
     );
