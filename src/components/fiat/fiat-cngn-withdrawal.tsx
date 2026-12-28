@@ -17,6 +17,8 @@ function rows(response: any, key: string): any[] {
   return Array.isArray(data) ? data : Array.isArray(data?.[key]) ? data[key] : [];
 }
 
+import { usePortfolioWs } from "@/src/hooks/use-portfolio-ws";
+
 export function FiatCngnWithdrawal() {
   const [bank, setBank] = useState<string | null>(null);
   const [account, setAccount] = useState("");
@@ -24,6 +26,10 @@ export function FiatCngnWithdrawal() {
   const [network, setNetwork] = useState<string | null>(null);
   const user = useUserStore((state) => state.user);
   const queryClient = useQueryClient();
+  const { coins: portfolio } = usePortfolioWs({ coins: true });
+  const cngnBalance = Number(
+    portfolio?.find((p: any) => String(p.symbol ?? "").toUpperCase() === "CNGN")?.fundingBalance ?? "0"
+  );
   const banks = useQuery({ queryKey: fiatKeys.cngnBanks, queryFn: fiatService.getCngnBanks, select: (r) => rows(r, "banks") });
   const networks = useQuery({ queryKey: fiatKeys.cngnNetworks, queryFn: fiatService.getCngnNetworks, select: (r) => rows(r, "networks") });
   const verified = useQuery({
@@ -39,6 +45,7 @@ export function FiatCngnWithdrawal() {
   const withdraw = useMutation({
     mutationFn: async (totpCode?: string) => {
       if (!bank || !verified.data || !/^\d{10}$/.test(account) || Number(amount) <= 0) throw new Error("Verify the bank account and enter an amount.");
+      if (Number(amount) > cngnBalance) throw new Error(`Insufficient cNGN balance (available: ${cngnBalance.toLocaleString()} cNGN).`);
       const response = await fiatService.withdrawCngn({
         amount, bankCode: bank, accountNumber: account, accountName: verified.data,
         ...(network ? { networkId: network } : {}), totpCode,
@@ -61,12 +68,22 @@ export function FiatCngnWithdrawal() {
       ...DEFAULT_MODAL_SETTINGS,
       children: <AuthenticatorVerificationModal email={user.email ?? ""}
         intitiateWithdrawal={(_otp, totp) => { if (totp) withdraw.mutate(totp); }}
-        onFallback={() => modals.closeAll()} />,
+        onFallback={() => { modals.closeAll(); withdraw.mutate(undefined); }} />,
     });
   };
   return (
     <section className="flex min-w-0 flex-col gap-4 rounded-2xl border border-white/[0.06] bg-surface p-4 sm:p-6">
-      <h2 className="text-lg font-semibold text-white">Withdraw cNGN to bank</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold text-white">Withdraw cNGN to bank</h2>
+        <span className="text-xs text-white/50">
+          Available: <span className="font-semibold text-primary">{cngnBalance.toLocaleString(undefined, { maximumFractionDigits: 4 })} cNGN</span>
+        </span>
+      </div>
+      {(banks.isError || networks.isError) && (
+        <p className="rounded-lg border border-error-1/30 bg-error-1/10 px-3 py-2 text-xs text-error-1">
+          cNGN service is currently unavailable. Please try again later or contact support.
+        </p>
+      )}
       <Select label="Bank" searchable placeholder="Search banks" data={(banks.data ?? []).map((b) => ({ value: String(b.code ?? b.bankCode), label: String(b.name ?? b.bankName) }))}
         value={bank} onChange={setBank} disabled={banks.isLoading} nothingFoundMessage="No matching banks" />
       <TextInput label="Account number" inputMode="numeric" maxLength={10} value={account}

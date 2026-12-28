@@ -52,10 +52,11 @@ export const useWithdrawal = () => {
   const generateChain = selectedNetwork?.blockchain || chainId;
 
   const { data: allWallets, isLoading: allWalletsLoading } = useQuery({
-    queryKey: assetKeys.allWallets(),
+    queryKey: [...assetKeys.allWallets(), user?.id ?? "anon"],
     queryFn: () => asset.allWallets({ limit: 100 }),
     select: (res: any) => Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []),
-    staleTime: Infinity,
+    staleTime: 30_000,
+    enabled: !!user?.id,
   });
 
   const existingWallet = generateChain

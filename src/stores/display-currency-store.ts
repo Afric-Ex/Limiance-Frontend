@@ -35,6 +35,13 @@ interface DisplayCurrencyState {
   setCurrency: (currency: DisplayCurrency) => void;
 }
 
+import { useUserStore } from "@/src/stores/user-store";
+
+function getScopedStorageKey(): string {
+  const uid = useUserStore.getState().user?.id;
+  return uid ? `limiance_display_currency:${uid}` : "limiance_display_currency:anon";
+}
+
 export const useDisplayCurrencyStore = create<DisplayCurrencyState>()(
   persist(
     (set) => ({
@@ -42,7 +49,7 @@ export const useDisplayCurrencyStore = create<DisplayCurrencyState>()(
       setCurrency: (currency) => {
         try {
           if (typeof window !== "undefined") {
-            window.localStorage.setItem("limiance_display_currency", currency);
+            window.localStorage.setItem(getScopedStorageKey(), currency);
           }
         } catch {
           // Ignore storage access errors
@@ -53,22 +60,45 @@ export const useDisplayCurrencyStore = create<DisplayCurrencyState>()(
     {
       name: "limiance-display-currency",
       storage: createJSONStorage(() => localStorage),
-      merge: (persisted, current) => {
-        let legacy: string | null = null;
+      merge: (_persisted, current) => {
+        let scoped: string | null = null;
         try {
-          legacy = typeof window !== "undefined" ? window.localStorage.getItem("limiance_display_currency") : null;
+          scoped = typeof window !== "undefined" ? window.localStorage.getItem(getScopedStorageKey()) : null;
         } catch {
           // Storage may be unavailable.
         }
-        const saved = legacy ?? (persisted as Partial<DisplayCurrencyState> | undefined)?.currency;
         return {
           ...current,
-          currency: DISPLAY_CURRENCIES.includes(saved as DisplayCurrency) ? saved as DisplayCurrency : current.currency,
+          currency: DISPLAY_CURRENCIES.includes(scoped as DisplayCurrency)
+            ? (scoped as DisplayCurrency)
+            : "USD",
         };
       },
     }
   )
 );
+
+if (typeof window !== "undefined") {
+  let prevUserId = useUserStore.getState().user?.id ?? null;
+  useUserStore.subscribe((state) => {
+    const nextUserId = state.user?.id ?? null;
+    if (nextUserId === prevUserId) return;
+    prevUserId = nextUserId;
+    let nextCurrency: DisplayCurrency = "USD";
+    try {
+      const key = nextUserId
+        ? `limiance_display_currency:${nextUserId}`
+        : "limiance_display_currency:anon";
+      const saved = window.localStorage.getItem(key);
+      if (DISPLAY_CURRENCIES.includes(saved as DisplayCurrency)) {
+        nextCurrency = saved as DisplayCurrency;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    useDisplayCurrencyStore.setState({ currency: nextCurrency });
+  });
+}
 
 async function fetchUsdFxRate(target: DisplayCurrency): Promise<number> {
   if (target === "USD" || target === "USDT") return 1;

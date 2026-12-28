@@ -67,7 +67,7 @@ export const useFiatCoinSymbols = (search?: string) => {
   const coinSymbols = useMemo(() => {
     const symbols = items
       .map((token: any) => String(token?.symbol ?? "").trim().toUpperCase())
-      .filter(Boolean);
+      .filter((s: string) => s !== "" && s !== "CNGN");
     return symbols;
   }, [items]);
   const coinImages = useMemo(() => fiatAssetImageMap(items), [items]);

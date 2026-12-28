@@ -572,17 +572,25 @@ function WithdrawalInner() {
                     <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.04]">
                       <span className="text-sm text-white/50">Withdrawal Fee</span>
                       <span className="text-sm font-bold text-white/70">
-                        {networkFeeLoading
-                          ? "Calculating..."
-                          : withdrawalFee > 0
-                            ? withdrawalFee.toFixed(6)
-                            : networkFeeKnown
-                              ? networkFee.toFixed(6)
-                              : "—"}{" "}
-                        <span className="text-white/40 font-medium text-xs">
-                          {selectedCoin?.symbol}
-                          {withdrawalFeeUsd > 0 ? ` ($${withdrawalFeeUsd.toFixed(2)} USD)` : ""}
-                        </span>
+                        {networkFeeLoading ? (
+                          "Calculating..."
+                        ) : withdrawalFeeUsd > 0 ? (
+                          <>
+                            ${withdrawalFeeUsd.toFixed(2)} USD{" "}
+                            {withdrawalFee > 0 && (
+                              <span className="text-white/40 font-medium text-xs">
+                                ({withdrawalFee.toFixed(6)} {selectedCoin?.symbol})
+                              </span>
+                            )}
+                          </>
+                        ) : networkFeeKnown ? (
+                          <>
+                            {networkFee.toFixed(6)}{" "}
+                            <span className="text-white/40 font-medium text-xs">{selectedCoin?.symbol}</span>
+                          </>
+                        ) : (
+                          "—"
+                        )}
                       </span>
                     </div>
                     {platformNetworkFee > 0 && (

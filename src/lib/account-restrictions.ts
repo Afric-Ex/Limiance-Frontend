@@ -11,8 +11,21 @@ export function isAccountRestricted(user: unknown): boolean {
 export function isAssetRestricted(asset: unknown): boolean {
   if (!asset || typeof asset !== "object") return false;
   const a = asset as Record<string, unknown>;
-  return a.isSuspended === true || a.is_suspended === true ||
-    a.isFrozen === true || a.is_frozen === true ||
-    Boolean(a.suspendedAt || a.suspended_at) ||
-    ["suspended", "frozen", "blocked"].includes(String(a.status ?? "").toLowerCase());
+  const status = String(a.status ?? "").trim().toLowerCase();
+  if (status === "active") return false;
+
+  const rawSuspendedAt = String(a.suspendedAt ?? a.suspended_at ?? "").trim();
+  const hasRealSuspendedAt =
+    rawSuspendedAt !== "" &&
+    !rawSuspendedAt.startsWith("0001-01-01") &&
+    !rawSuspendedAt.startsWith("1970-01-01");
+
+  return (
+    a.isSuspended === true ||
+    a.is_suspended === true ||
+    a.isFrozen === true ||
+    a.is_frozen === true ||
+    hasRealSuspendedAt ||
+    ["suspended", "frozen", "blocked", "deactivated", "inactive"].includes(status)
+  );
 }

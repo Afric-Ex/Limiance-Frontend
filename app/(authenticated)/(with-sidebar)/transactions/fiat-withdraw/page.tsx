@@ -136,7 +136,7 @@ function FiatWithdrawInner() {
   const assetOptions = useMemo(() => {
     const symbols = (portfolio ?? [])
       .map((p: any) => String(p.symbol ?? "").toUpperCase())
-      .filter(Boolean);
+      .filter((s: string) => s !== "" && s !== "CNGN");
     return Array.from(new Set(symbols)).sort();
   }, [portfolio]);
 
