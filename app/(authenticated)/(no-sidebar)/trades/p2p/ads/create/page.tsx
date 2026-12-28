@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { P2PLayout } from "@/src/components/p2p/p2p-layout";
+import { FloatingMarginStepper } from "@/src/components/p2p/floating-margin-stepper";
 import { PaymentMethodManager } from "@/src/components/p2p/payment-method-manager";
 import { PaymentMethodBadge } from "@/src/components/p2p/payment-method-badge";
 import { Button, Select, NumberInput, Textarea, Checkbox, Tooltip } from "@mantine/core";
@@ -265,8 +266,12 @@ function CreateAdPageInner() {
     paymentWindow !== "" && Number(paymentWindow) >= 5 && Number(paymentWindow) <= 60;
 
   const handleSubmit = () => {
+    const isPriceValid =
+      priceType === "FLOATING"
+        ? price !== "" && Number(price) >= -15 && Number(price) <= 15
+        : price !== "" && Number(price) > 0;
     if (
-      !price ||
+      !isPriceValid ||
       !totalAmount ||
       !minOrder ||
       !maxOrder ||
@@ -508,7 +513,10 @@ function CreateAdPageInner() {
                       "px-4 py-1.5 rounded-md text-xs font-semibold transition-colors",
                       priceType === "FIXED" ? "bg-white/10 text-white" : "text-white/40 hover:text-white"
                     )}
-                    onClick={() => setPriceType("FIXED")}
+                    onClick={() => {
+                      setPriceType("FIXED");
+                      setPrice("");
+                    }}
                   >
                     Fixed
                   </button>
@@ -517,33 +525,45 @@ function CreateAdPageInner() {
                       "px-4 py-1.5 rounded-md text-xs font-semibold transition-colors",
                       priceType === "FLOATING" ? "bg-white/10 text-white" : "text-white/40 hover:text-white"
                     )}
-                    onClick={() => setPriceType("FLOATING")}
+                    onClick={() => {
+                      setPriceType("FLOATING");
+                      setPrice((prev) =>
+                        prev === "" || Number(prev) < -15 || Number(prev) > 15 ? 0 : Number(prev)
+                      );
+                    }}
                   >
                     Floating
                   </button>
                 </div>
               </div>
 
-              <NumberInput
-                label={priceType === "FIXED" ? "Price" : "Floating Margin (Premium %)"}
-                description={
-                  priceType === "FIXED"
-                    ? marketPriceInFiat !== null
+              {priceType === "FLOATING" ? (
+                <FloatingMarginStepper
+                  value={price === "" ? 0 : Number(price)}
+                  onChange={(val) => setPrice(val)}
+                  marketPrice={marketPriceInFiat}
+                  fiat={fiat}
+                />
+              ) : (
+                <NumberInput
+                  label="Price"
+                  description={
+                    marketPriceInFiat !== null
                       ? `Market price: ${marketPriceInFiat.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ${fiat}`
                       : undefined
-                    : "Positive values add a premium above market, negative values discount below market."
-                }
-                value={price}
-                onChange={(val) => setPrice(val === "" ? "" : Number(val))}
-                decimalScale={priceType === "FIXED" ? 4 : 2}
-                hideControls
-                rightSection={<span className="text-white/40 pr-3 text-xs font-medium">{priceType === "FIXED" ? fiat : "%"}</span>}
-                classNames={{
-                  label: labelClass,
-                  description: descriptionClass,
-                  input: inputClass,
-                }}
-              />
+                  }
+                  value={price}
+                  onChange={(val) => setPrice(val === "" ? "" : Number(val))}
+                  decimalScale={4}
+                  hideControls
+                  rightSection={<span className="text-white/40 pr-3 text-xs font-medium">{fiat}</span>}
+                  classNames={{
+                    label: labelClass,
+                    description: descriptionClass,
+                    input: inputClass,
+                  }}
+                />
+              )}
             </div>
           </StepCard>
 
