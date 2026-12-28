@@ -17,6 +17,11 @@ import { buildSettingsPayload } from "@/src/lib/user-settings";
 import { useLimWallet } from "@/src/hooks/use-lim-wallet";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
+import {
+  FAVORITES_QUERY_KEY,
+  getFavoriteSymbols,
+  isFavoriteSymbol,
+} from "@/src/lib/trading-favorites";
 import type {
   LimDiscountMarket,
   LimDiscountPairsSettings,
@@ -44,31 +49,6 @@ const formatRate = (raw: unknown) => {
 
 const formatBalance = (value: number) =>
   value.toLocaleString("en-US", { maximumFractionDigits: 4 });
-
-function getFavoriteSymbols(raw: unknown): string[] {
-  const response = raw as Record<string, unknown> | string[] | null;
-  const rows = Array.isArray(response)
-    ? response
-    : Array.isArray(response?.symbols)
-      ? response.symbols
-      : Array.isArray(response?.data)
-        ? response.data
-        : Array.isArray((response?.data as Record<string, unknown> | undefined)?.symbols)
-          ? (response?.data as Record<string, unknown>).symbols as unknown[]
-          : Array.isArray((response?.data as Record<string, unknown> | undefined)?.favorites)
-            ? (response?.data as Record<string, unknown>).favorites as unknown[]
-            : Array.isArray(response?.favorites)
-              ? response.favorites
-              : [];
-  return rows
-    .map((item) => {
-      if (typeof item === "string") return item;
-      if (!item || typeof item !== "object") return "";
-      const record = item as Record<string, unknown>;
-      return String(record.symbol ?? record.pair ?? record.market ?? "");
-    })
-    .filter(Boolean);
-}
 
 export function MobileTradingMenu({
   opened,
@@ -118,7 +98,7 @@ export function MobileTradingMenu({
   });
 
   const { data: favoriteData, isLoading: favoritesLoading, isError: favoritesError, refetch: refetchFavorites } = useQuery({
-    queryKey: ["trading-favorites"],
+    queryKey: FAVORITES_QUERY_KEY,
     queryFn: () => tradingService.getFavorites(),
     staleTime: 30_000,
     retry: false,
@@ -126,7 +106,7 @@ export function MobileTradingMenu({
   });
 
   const favorites = useMemo(() => getFavoriteSymbols(favoriteData), [favoriteData]);
-  const isFavorite = favorites.some((favorite) => normalizeSymbol(favorite) === normalizedPair);
+  const isFavorite = isFavoriteSymbol(favorites, pair);
 
   const pairConfig = (pairSettings as LimDiscountPairsSettings | undefined)?.availablePairs?.[market]
     ?.find((candidate) => normalizeSymbol(candidate.symbol) === normalizedPair);
@@ -189,7 +169,7 @@ export function MobileTradingMenu({
       next ? tradingService.addFavorite(pair) : tradingService.removeFavorite(pair),
     onSuccess: (_data, added) => {
       successNotification(added ? marketsT("favoriteAdded") : marketsT("favoriteRemoved"));
-      void queryClient.invalidateQueries({ queryKey: ["trading-favorites"] });
+      void queryClient.invalidateQueries({ queryKey: FAVORITES_QUERY_KEY });
     },
     onError: (error) => errorMessageHandler(error),
   });
@@ -323,7 +303,7 @@ export function MobileTradingMenu({
             ) : (
               <MdStarBorder size={20} className="text-white/70" />
             )}
-            {isFavorite ? "Remove favorite" : "Add to favorites"}
+            {t(isFavorite ? "removeFavorite" : "addFavorite", { pair })}
           </button>
           <Link
             href="/assets/earn"

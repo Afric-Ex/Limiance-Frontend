@@ -35,9 +35,9 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import { MdKeyboardArrowDown } from "react-icons/md";
 import clsx from "clsx";
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { normalizePair } from "@/src/utils/pair";
+import { matchesPairSearch, normalizePair } from "@/src/utils/pair";
 
 import { MobileTopBar } from "@/src/components/shared/mobile-top-bar";
 import { IoChevronDown, IoChevronUp, IoSwapHorizontal, IoBarChartOutline, IoListOutline } from "react-icons/io5";
@@ -114,6 +114,8 @@ function MarginTrades() {
   useEffect(() => {
     setPlacedFill(null);
     setTpslPreview({});
+    setClickedPrice(null);
+    setChartLastPrice(null);
   }, [selectedPair]);
 
   const feed = useMarketFeed(selectedPair);
@@ -279,17 +281,19 @@ function MarginTrades() {
 
   // Price flash effect
   const [flashClass, setFlashClass] = useState("");
-  const [prevPrice, setPrevPrice] = useState<number | null>(null);
+  const prevPriceRef = useRef<number | null>(null);
   useEffect(() => {
-    if (feed.price !== null && prevPrice !== null && feed.price !== prevPrice) {
-      setFlashClass(feed.price > prevPrice ? "animate-flash-green" : "animate-flash-red");
-      const t = setTimeout(() => setFlashClass(""), 600);
-      return () => clearTimeout(t);
-    }
-    setPrevPrice(feed.price);
-    // prevPrice is compared above and updated here; adding it would re-run the
-    // flash effect unnecessarily on every price tick.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setFlashClass("");
+    prevPriceRef.current = null;
+  }, [selectedPair]);
+  useEffect(() => {
+    if (feed.price === null) return;
+    const prev = prevPriceRef.current;
+    prevPriceRef.current = feed.price;
+    if (prev === null || feed.price === prev) return;
+    setFlashClass(feed.price > prev ? "animate-flash-green" : "animate-flash-red");
+    const t = setTimeout(() => setFlashClass(""), 600);
+    return () => clearTimeout(t);
   }, [feed.price]);
 
   const displayPriceDecimals =
@@ -300,15 +304,11 @@ function MarginTrades() {
 
 
   const filteredMarkets = pairSearch.trim()
-    ? (feed.markets || []).filter(
-        (m) =>
-          m.symbol.toLowerCase().includes(pairSearch.toLowerCase()) ||
-          m.base.toLowerCase().includes(pairSearch.toLowerCase())
-      )
+    ? (feed.markets || []).filter((m: any) => matchesPairSearch(m, pairSearch))
     : (feed.markets || []);
 
   const handleSelectPair = (base: string, quote: string) => {
-    const nextPair = `${base}/${quote}`;
+    const nextPair = normalizePair(`${base}/${quote}`);
     setSelectedPair(nextPair);
     router.replace(`/trades/margin?pair=${encodeURIComponent(nextPair)}`, { scroll: false });
     setPairSearch("");

@@ -1,3 +1,5 @@
+import { parseDate } from "@/src/lib/parse-date";
+
 type TradeRecord = Record<string, unknown>;
 
 const normalizePair = (value: string) =>
@@ -18,7 +20,7 @@ export function getLatestTradePrice(
 
     const rawTime =
       trade.createdAt ?? trade.timestamp ?? trade.time ?? trade.ts ?? trade.executedAt;
-    const time = rawTime == null ? NaN : new Date(rawTime as string | number).getTime();
+    const time = parseDate(rawTime)?.getTime() ?? NaN;
 
     if (Number.isFinite(time) && time > latestTime) {
       latestTime = time;

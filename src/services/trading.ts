@@ -215,14 +215,16 @@ export interface OrderAmendInput {
   triggerPrice?: number | string;
   takeProfit?: number | string;
   stopLoss?: number | string;
+  timeInForce?: string;
+  postOnly?: boolean;
 }
 
 /**
  * The gateway binds camelCase numeric fields. Empty / non-numeric values are
  * dropped so they never overwrite an existing level; 0 clears TP/SL.
  */
-function buildOrderAmendBody(data: OrderAmendInput): Record<string, number> {
-  const body: Record<string, number> = {};
+function buildOrderAmendBody(data: OrderAmendInput): Record<string, number | string | boolean> {
+  const body: Record<string, number | string | boolean> = {};
   const put = (key: string, value: number | string | undefined) => {
     if (value === undefined || value === null || value === "") return;
     const n = Number(value);
@@ -233,6 +235,8 @@ function buildOrderAmendBody(data: OrderAmendInput): Record<string, number> {
   put("triggerPrice", data.triggerPrice);
   put("takeProfit", data.takeProfit);
   put("stopLoss", data.stopLoss);
+  if (data.timeInForce) body.timeInForce = data.timeInForce;
+  if (typeof data.postOnly === "boolean") body.postOnly = data.postOnly;
   return body;
 }
 
@@ -244,12 +248,20 @@ export const tradingService = {
 
   addFavorite: async (symbol: string) => {
     const response = await api.post(`trading/favorites/${encodeURIComponent(favoriteSymbol(symbol))}`);
-    return response.data;
+    const body = response.data;
+    if (body?.status === false || body?.success === false) {
+      throw new Error(body?.error || body?.message || body?.data?.message || "Failed to add favorite");
+    }
+    return body;
   },
 
   removeFavorite: async (symbol: string) => {
     const response = await api.delete(`trading/favorites/${encodeURIComponent(favoriteSymbol(symbol))}`);
-    return response.data;
+    const body = response.data;
+    if (body?.status === false || body?.success === false) {
+      throw new Error(body?.error || body?.message || body?.data?.message || "Failed to remove favorite");
+    }
+    return body;
   },
 
   orderBooks: async (symbol = "BTC/USDT", depth = 50): Promise<ApiResponse<OrderBooksResponse>> => {

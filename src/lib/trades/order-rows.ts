@@ -99,6 +99,24 @@ export const getAvgPrice = (order: any) => {
     order?.fill_price;
   const parsed = Number(val);
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
+  // Open / unfilled orders do not have an average fill price; never surface a
+  // stale or echoed order price as the fill price.
+  const status = String(getOrderStatus(order) ?? "").toUpperCase();
+  const hasFilledQty = Number(getFilledQuantity(order)) > 0;
+  const isTerminalFill = status === "FILLED" || status === "CLOSED";
+  if (!isTerminalFill && !hasFilledQty) return null;
+  return val;
+};
+
+export const getTriggerPrice = (order: any) => {
+  const val =
+    order?.triggerPrice ??
+    order?.trigger_price ??
+    order?.stopPrice ??
+    order?.stop_price ??
+    order?.trigger?.price;
+  const parsed = Number(val);
+  if (!Number.isFinite(parsed) || parsed <= 0) return null;
   return val;
 };
 

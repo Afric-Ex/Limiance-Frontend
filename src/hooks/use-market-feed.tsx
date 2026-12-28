@@ -183,9 +183,12 @@ export const useMarketFeed = (
   // The WS disconnect handler fires on every reconnect attempt (backoff schedule),
   // which can hammer the endpoint and hit a backend account-status check failure.
   const lastFallbackAt = useRef<number>(0);
+  const currentPairRef = useRef(pair);
+  currentPairRef.current = pair;
 
   const fetchHttpFallback = useCallback(
     async (options?: { force?: boolean; statsOnly?: boolean }) => {
+      const requestedPair = pair;
       const force = options?.force === true;
       const statsOnly = options?.statsOnly === true;
       const now = Date.now();
@@ -206,6 +209,8 @@ export const useMarketFeed = (
         ]);
         const extracted = extractMarketPayload(res.data);
         const items: any[] = extracted.items;
+        // A response for the previous pair must not overwrite the new pair's stats.
+        if (currentPairRef.current !== requestedPair) return;
         const match = findMarket(items, pair);
         const fundingPayload = fundingRes?.data?.data ?? fundingRes?.data;
 
@@ -285,6 +290,20 @@ export const useMarketFeed = (
 
   // --- real mode: single shared WebSocket connection via wsClient ---
   useEffect(() => {
+    // Drop the previous pair's ticker stats so the header never shows another
+    // pair's price/24h numbers while the new pair's stream is still loading.
+    setData((prev) => ({
+      ...prev,
+      price: null,
+      change24h: null,
+      changePercent24h: null,
+      high24h: null,
+      low24h: null,
+      volume24h: null,
+      fundingRate: null,
+      nextFundingTime: null,
+      lastUpdated: null,
+    }));
     // HTTP only if the socket stays down past the grace period (connecting != failed).
     const cancelGraceFallback = fallbackIfSocketStaysDown(fetchHttpFallback);
     let sawConnected = false;

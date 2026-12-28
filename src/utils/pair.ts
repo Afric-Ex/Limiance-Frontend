@@ -25,3 +25,36 @@ export function splitPair(pair: string | null | undefined): [string, string] {
   const parts = normalized.split("/");
   return [parts[0] || "", parts[1] || ""];
 }
+
+const compactPair = (value: unknown) =>
+  String(value ?? "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+
+/**
+ * Separator-insensitive pair search: "btc/usdt", "BTC-USDT" and "btcusdt"
+ * all match a market whose symbol is "BTCUSDT" or pair is "BTC/USDT".
+ */
+export function matchesPairSearch(
+  market: Record<string, unknown> | null | undefined,
+  query: string
+): boolean {
+  const needle = compactPair(query);
+  if (!needle) return true;
+  if (!market) return false;
+  const base = market.base ?? market.baseAsset;
+  const quote = market.quote ?? market.quoteAsset;
+  const candidates = [
+    market.symbol,
+    market.pair,
+    market.tradingPair,
+    market.trading_pair,
+    base && quote ? `${base}${quote}` : undefined,
+    base,
+    quote,
+  ];
+  return candidates.some((candidate) => {
+    const haystack = compactPair(candidate);
+    return haystack.length > 0 && haystack.includes(needle);
+  });
+}

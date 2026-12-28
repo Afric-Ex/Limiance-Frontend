@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { parseDate } from "@/src/lib/parse-date";
 
 type TradeRecord = Record<string, unknown>;
 
@@ -16,9 +17,14 @@ const firstValue = (record: TradeRecord, keys: string[]) =>
 
 const formatTimestamp = (value: unknown) => {
   if (value === undefined || value === null || value === "") return "—";
-  const date = new Date(String(value));
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+  const date = parseDate(value);
+  return date ? date.toLocaleString() : String(value);
 };
+
+const timeMsOf = (record: TradeRecord) =>
+  parseDate(
+    firstValue(record, ["createdAt", "created_at", "executedAt", "executed_at", "time", "ts"])
+  )?.getTime() ?? NaN;
 
 const formatNumber = (value: unknown) => {
   if (value === undefined || value === null || value === "") return "—";
@@ -44,8 +50,8 @@ export function TradeRecordsList({
   }
 
   const sortedTrades = [...trades].sort((left, right) => {
-    const leftTime = new Date(String(firstValue(left, ["createdAt", "created_at", "executedAt", "executed_at", "time", "ts"]) ?? 0)).getTime();
-    const rightTime = new Date(String(firstValue(right, ["createdAt", "created_at", "executedAt", "executed_at", "time", "ts"]) ?? 0)).getTime();
+    const leftTime = timeMsOf(left);
+    const rightTime = timeMsOf(right);
     return (Number.isNaN(rightTime) ? 0 : rightTime) - (Number.isNaN(leftTime) ? 0 : leftTime);
   });
 

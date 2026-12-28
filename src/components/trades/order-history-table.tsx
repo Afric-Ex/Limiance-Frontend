@@ -8,6 +8,7 @@ import { MdContentCopy } from "react-icons/md";
 import { successNotification } from "@/src/lib/notification-handler";
 import { parseDate } from "@/src/lib/parse-date";
 import type { HistoryMarket, MarketHistoryPage } from "@/src/hooks/use-order-history";
+import { openOrderDetailModal } from "@/src/components/trades/fee-risk-banner";
 
 /* ─────────────────────────────────────────────────────────────────────────────
  * Order History tab.
@@ -36,6 +37,7 @@ export interface OrderHistoryRow {
   isBuy: boolean;
   status: string;
   price: number | null;
+  triggerPrice: number | null;
   avgPrice: number | null;
   quantity: number | null;
   filledQuantity: number | null;
@@ -85,7 +87,10 @@ function toRow(raw: any, market: HistoryMarket, index: number): OrderHistoryRow 
   const direction =
     side === "long" ? "long" : side === "short" ? "short" : side === "buy" ? "buy" : side === "sell" ? "sell" : text(raw?.side) || "—";
 
-  const price = num(firstDefined(raw?.price, raw?.orderPrice, raw?.order_price, raw?.limit_price, raw?.trigger_price, raw?.takeProfit));
+  const price = num(firstDefined(raw?.price, raw?.orderPrice, raw?.order_price, raw?.limit_price));
+  const triggerPrice = num(
+    firstDefined(raw?.triggerPrice, raw?.trigger_price, raw?.stopPrice, raw?.stop_price, raw?.stopLimitPrice)
+  );
   const quantity = num(firstDefined(raw?.quantity, raw?.amount, raw?.size, raw?.origQty));
   const rawAvgPrice = num(
     firstDefined(raw?.avgPrice, raw?.avg_price, raw?.averagePrice, raw?.average_price, raw?.avgFillPrice, raw?.filledPrice)
@@ -126,6 +131,7 @@ function toRow(raw: any, market: HistoryMarket, index: number): OrderHistoryRow 
     isBuy: side === "buy" || side === "long",
     status,
     price,
+    triggerPrice: triggerPrice !== null && triggerPrice > 0 ? triggerPrice : null,
     avgPrice,
     quantity,
     filledQuantity,
@@ -288,7 +294,11 @@ export function OrderHistoryTable({ rows, loading, emptyState, page, totalPages,
         {rows.length === 0 ? emptyState : (
           <div className="flex flex-col divide-y divide-white/[0.04]">
             {rows.map((row) => (
-              <div key={row.key} className="px-4 py-3 flex flex-col gap-2">
+              <div
+                key={row.key}
+                onClick={() => row.id && openOrderDetailModal(row.id, row.market)}
+                className="px-4 py-3 flex flex-col gap-2 cursor-pointer active:bg-white/[0.03]"
+              >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-sm text-white">{row.pair}</span>
@@ -302,13 +312,23 @@ export function OrderHistoryTable({ rows, loading, emptyState, page, totalPages,
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
                   <div className="flex justify-between"><span className="text-white/40">{t("avgPrice")}</span><span className="text-white/90 font-mono">{fmtPrice(row.avgPrice)}</span></div>
                   <div className="flex justify-between"><span className="text-white/40">{t("orderPrice")}</span><span className="text-white/90 font-mono">{row.price ? fmtPrice(row.price) : row.type.includes("market") ? t("market") : "—"}</span></div>
+                  {row.triggerPrice !== null && (
+                    <div className="flex justify-between"><span className="text-white/40">{t("triggerPrice")}</span><span className="text-white/90 font-mono">{fmtPrice(row.triggerPrice)}</span></div>
+                  )}
                   <div className="flex justify-between"><span className="text-white/40">{t("filled")}</span><span className="text-white/90 font-mono">{fmt(row.filledQuantity)} {row.base}</span></div>
                   <div className="flex justify-between"><span className="text-white/40">{t("total")}</span><span className="text-white/90 font-mono">{fmt(row.quantity)} {row.base}</span></div>
                   <div className="flex justify-between"><span className="text-white/40">{t("value")}</span><span className="text-white/90 font-mono">{fmtMoney(row.filledValue)} {row.quote}</span></div>
                   <div className="flex justify-between"><span className="text-white/40">{t("time")}</span><span className="text-white/70 font-mono">{row.timeMs !== null ? new Date(row.timeMs).toLocaleString() : "—"}</span></div>
                 </div>
                 {row.id && (
-                  <button type="button" onClick={() => void copyId(row.id)} className="flex items-center gap-1 text-2xs text-white/30 self-start">
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void copyId(row.id);
+                    }}
+                    className="flex items-center gap-1 text-2xs text-white/30 self-start"
+                  >
                     ID: {shortId(row.id)} <MdContentCopy size={10} />
                   </button>
                 )}
@@ -344,7 +364,11 @@ export function OrderHistoryTable({ rows, loading, emptyState, page, totalPages,
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.key} className="border-b border-white/[0.02] hover:bg-white/[0.02]">
+                <tr
+                  key={row.key}
+                  onClick={() => row.id && openOrderDetailModal(row.id, row.market)}
+                  className="cursor-pointer border-b border-white/[0.02] hover:bg-white/[0.02]"
+                >
                   <td className="px-3 py-2.5 text-white/70">{t(MARKET_LABEL_KEY[row.market])}</td>
                   <td className="px-3 py-2.5 font-semibold text-white/90">{row.pair}</td>
                   <td className="px-3 py-2.5 text-white/70">{typeText(row.type)}</td>
@@ -354,6 +378,11 @@ export function OrderHistoryTable({ rows, loading, emptyState, page, totalPages,
                   <td className="px-3 py-2.5 font-mono text-white/90">
                     {fmtPrice(row.avgPrice)} <span className="text-white/30">/</span>{" "}
                     {row.price ? fmtPrice(row.price) : row.type.includes("market") ? t("market") : "—"}
+                    {row.triggerPrice !== null && (
+                      <div className="text-2xs text-white/40">
+                        {t("triggerPrice")}: {fmtPrice(row.triggerPrice)}
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2.5 font-mono text-white/90">
                     {fmt(row.filledQuantity)} <span className="text-white/30">/</span> {fmt(row.quantity)}{" "}
@@ -366,7 +395,10 @@ export function OrderHistoryTable({ rows, loading, emptyState, page, totalPages,
                     {row.id ? (
                       <button
                         type="button"
-                        onClick={() => void copyId(row.id)}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void copyId(row.id);
+                        }}
                         title={t("idClickToCopy", { id: row.id })}
                         className="inline-flex items-center gap-1 font-mono text-white/70 transition-colors hover:text-white"
                       >

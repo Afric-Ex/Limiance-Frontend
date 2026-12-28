@@ -40,6 +40,7 @@ import {
   getOrderStatus,
   getOrderTotal,
   getOrderTypeLabel,
+  getTriggerPrice,
   isBuySide,
   filterOpenOrdersByType,
 } from "@/src/lib/trades/order-rows";
@@ -540,7 +541,12 @@ export function TradingPanel({
     },
     onSuccess: () => {
       successNotification(t("allOpenOrdersCancelled"));
+      (openOrders ?? []).forEach((order: any) => {
+        if (order?.id) removeOpenOrder(queryClient, String(order.id));
+      });
       queryClient.invalidateQueries({ queryKey: ["open-orders"] });
+      queryClient.invalidateQueries({ queryKey: tradingKeys.spotOcos("open") });
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginConditionalOrders });
       queryClient.invalidateQueries({ queryKey: [ORDER_HISTORY_QUERY_KEY] });
       refreshBalances();
     },
@@ -674,6 +680,61 @@ export function TradingPanel({
     },
     onError: (e) => errorMessageHandler(e),
   });
+
+  const { mutate: editOrder } = useMutation({
+    mutationFn: (data: {
+      id: string;
+      market: string;
+      price?: number;
+      quantity?: number;
+      timeInForce?: string;
+      postOnly?: boolean;
+    }) => {
+      const orderMarket = data.market.toLowerCase();
+      const payload = {
+        orderId: data.id,
+        price: data.price,
+        quantity: data.quantity,
+        timeInForce: data.timeInForce,
+        postOnly: data.postOnly,
+      };
+      if (orderMarket === "futures") return tradingService.editFuturesOrder(payload);
+      if (orderMarket === "margin") return tradingService.editMarginOrder(payload);
+      return tradingService.editSpotOrder(payload);
+    },
+    onSuccess: () => {
+      successNotification(t("orderModified"));
+      queryClient.invalidateQueries({ queryKey: ["open-orders"] });
+      modals.closeAll();
+    },
+    onError: (e) => errorMessageHandler(e),
+  });
+
+  const handleModifyOrder = (order: any) => {
+    const orderMarket = getOrderMarket(order);
+    const currentPrice = getOrderPrice(order);
+    const currentQuantity = getOrderQuantity(order);
+    modals.open({
+      title: `${t("modifyOrder")} (${getOrderPair(order)})`,
+      centered: true,
+      children: (
+        <ModifyOrderModalForm
+          initialPrice={currentPrice != null ? String(currentPrice) : ""}
+          initialQuantity={currentQuantity != null ? String(currentQuantity) : ""}
+          onSubmit={(price, quantity) => {
+            editOrder({
+              id: String(order.id),
+              market: orderMarket,
+              price: price ? Number(price) : undefined,
+              quantity: quantity ? Number(quantity) : undefined,
+              timeInForce: String(order.timeInForce ?? order.time_in_force ?? "GTC"),
+              postOnly: Boolean(order.postOnly ?? order.post_only ?? false),
+            });
+          }}
+        />
+      ),
+    });
+  };
 
   const handleEditOrderTpsl = (order: any) => {
     const currentTp = order.takeProfit ?? order.take_profit ?? "";
@@ -1111,6 +1172,7 @@ export function TradingPanel({
             loading={openOrdersLoading}
             onCancel={closeOrder}
             cancelling={closeOrderPending}
+            onModifyOrder={handleModifyOrder}
             onEditOrderTpsl={handleEditOrderTpsl}
             onViewDetail={(id: string, orderMarket: string) => {
               const m = orderMarket === "futures" ? "futures" : orderMarket === "margin" || orderMarket === "cross" || orderMarket === "isolated" ? "margin" : "spot";
@@ -1242,6 +1304,50 @@ function MobileRow({ label, value, valueClass }: { label: string; value: React.R
 }
 
 
+function ModifyOrderModalForm({
+  initialPrice,
+  initialQuantity,
+  onSubmit,
+}: {
+  initialPrice: string;
+  initialQuantity: string;
+  onSubmit: (price: string, quantity: string) => void;
+}) {
+  const t = useTranslations("Trading");
+  const [price, setPrice] = useState(initialPrice);
+  const [quantity, setQuantity] = useState(initialQuantity);
+  const isPositive = (v: string) => Number.isFinite(Number(v)) && Number(v) > 0;
+  const valid = isPositive(price) && isPositive(quantity);
+  return (
+    <div className="flex min-w-[280px] flex-col gap-3 p-1">
+      <NumberInput
+        label={t("price")}
+        value={price}
+        onChange={(value) => setPrice(String(value ?? ""))}
+        min={0}
+        hideControls
+        error={price !== "" && !isPositive(price) ? t("enterValidPrice") : undefined}
+      />
+      <NumberInput
+        label={t("quantity")}
+        value={quantity}
+        onChange={(value) => setQuantity(String(value ?? ""))}
+        min={0}
+        hideControls
+        error={quantity !== "" && !isPositive(quantity) ? t("quantityMustBeGreaterThanZero") : undefined}
+      />
+      <button
+        type="button"
+        disabled={!valid}
+        onClick={() => onSubmit(price.trim(), quantity.trim())}
+        className="mt-2 h-10 w-full rounded bg-primary text-sm font-semibold text-white transition-opacity disabled:opacity-40"
+      >
+        {t("confirmUpdate")}
+      </button>
+    </div>
+  );
+}
+
 function TpslOrderModalForm({
   initialTp,
   initialSl,
@@ -1290,6 +1396,7 @@ function OpenOrdersTable({
   loading,
   onCancel,
   cancelling,
+  onModifyOrder,
   onEditOrderTpsl,
   onViewDetail,
   onBatchCancel,
@@ -1409,10 +1516,18 @@ function OpenOrdersTable({
                 <span className={clsx("text-xs font-bold uppercase", isBuySide(order.side) ? "text-success-5" : "text-error-1")}>{order.side}</span>
                 <span className="text-2xs text-white/40 capitalize bg-white/[0.06] px-1.5 py-0.5 rounded">{getOrderTypeLabel(order)}</span>
               </div>
-              <button onClick={() => onCancel({ id: order.id, market: getOrderMarket(order), source: order._source })} disabled={cancelling || isPendingOrderId(order.id)} className="text-xs font-semibold text-white/40 active:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors">{tp("cancel")}</button>
+              <div className="flex items-center gap-3">
+                {onModifyOrder && order.id && getOrderPrice(order) != null && (
+                  <button type="button" onClick={() => onModifyOrder(order)} className="text-xs font-semibold text-white/40 active:text-primary transition-colors">{tp("modifyOrder")}</button>
+                )}
+                <button onClick={() => onCancel({ id: order.id, market: getOrderMarket(order), source: order._source })} disabled={cancelling || isPendingOrderId(order.id)} className="text-xs font-semibold text-white/40 active:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors">{tp("cancel")}</button>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
               <MobileRow label={tp("price")} value={formatOrderNumber(getOrderPrice(order))} />
+              {getTriggerPrice(order) !== null && (
+                <MobileRow label={tp("triggerPrice")} value={formatOrderNumber(getTriggerPrice(order))} />
+              )}
               <MobileRow label={tp("avgFill")} value={formatOrderNumber(getAvgPrice(order))} />
               <MobileRow label={tp("amount")} value={`${formatOrderNumber(getFilledQuantity(order))} / ${formatOrderNumber(getOrderQuantity(order))}`} />
               <MobileRow
@@ -1505,6 +1620,11 @@ function OpenOrdersTable({
               </td>
               <td className="px-3 py-2.5 text-white/90 font-mono">
                 <div>{formatOrderNumber(getOrderPrice(order))}</div>
+                {getTriggerPrice(order) !== null && (
+                  <div className="text-2xs text-white/40">
+                    {tp("triggerPrice")}: {formatOrderNumber(getTriggerPrice(order))}
+                  </div>
+                )}
                 {getAvgPrice(order) && String(getAvgPrice(order)) !== String(getOrderPrice(order)) && (
                   <div className="text-2xs text-white/40">{tp("avgPrefix")} {formatOrderNumber(getAvgPrice(order))}</div>
                 )}
@@ -1557,13 +1677,23 @@ function OpenOrdersTable({
                 )}
               </td>
               <td className="px-3 py-2.5 text-right">
-                <button
-                  onClick={() => onCancel({ id: order.id, market: getOrderMarket(order), source: order._source })}
-                  disabled={cancelling || isPendingOrderId(order.id)}
-                  className="text-xs font-semibold text-white/40 hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                >
-                  {tp("cancel")}
-                </button>
+                <div className="flex items-center justify-end gap-2">
+                  {onModifyOrder && order.id && getOrderPrice(order) != null && (
+                    <button
+                      onClick={() => onModifyOrder(order)}
+                      className="text-xs font-semibold text-white/40 hover:text-primary transition-colors"
+                    >
+                      {tp("modifyOrder")}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => onCancel({ id: order.id, market: getOrderMarket(order), source: order._source })}
+                    disabled={cancelling || isPendingOrderId(order.id)}
+                    className="text-xs font-semibold text-white/40 hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  >
+                    {tp("cancel")}
+                  </button>
+                </div>
               </td>
             </tr>
           ))}

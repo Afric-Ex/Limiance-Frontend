@@ -13,6 +13,7 @@ import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
 import { splitPair } from "@/src/utils/pair";
 import {
   DEFAULT_MARKET_PRECISION,
+  isMultipleOfStep,
   isValidDecimalInput,
   snapToStep,
   validateOrderPrecision,
@@ -395,6 +396,50 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
 
   const buyTotal = totalFor("buy");
   const sellTotal = totalFor("sell");
+  const minQty = Number(rules.minOrderQty) || 0;
+  const minNotional = Number(rules.minNotional) || 0;
+  const tickSize = Number(rules.tickSize) || 0;
+  const lotSize = Number(rules.lotSize) || 0;
+
+  const inlineErrorFor = (side: "buy" | "sell"): string | null => {
+    const amountStr = side === "buy" ? buyAmount : sellAmount;
+    const amountNum = parseNum(amountStr);
+    if (amountNum > 0) {
+      if (minQty > 0 && amountNum < minQty) return t("orderBelowMinQty", { value: minQty, asset: base });
+      if (lotSize > 0 && !isMultipleOfStep(amountStr, lotSize)) return t("orderLotSizeError", { value: lotSize });
+      if (side === "buy") {
+        const total = totalFor("buy");
+        if (rawQuote <= 0 || (rawQuote > 0 && round2(total) > round2(rawQuote))) {
+          return t("orderInsufficientBalance", { asset: quote });
+        }
+        if (minNotional > 0 && total > 0 && total < minNotional) {
+          return t("orderBelowMinNotional", { value: minNotional, quote });
+        }
+      } else {
+        if (amountNum > rawBase) return t("orderInsufficientBalance", { asset: base });
+        const price = effectivePriceFor("sell");
+        if (minNotional > 0 && price > 0 && amountNum * price < minNotional) {
+          return t("orderBelowMinNotional", { value: minNotional, quote });
+        }
+      }
+    }
+    if (effectiveTab !== "market" && effectiveTab !== "oco") {
+      const priceStr = side === "buy" ? buyPrice : sellPrice;
+      if (parseNum(priceStr) > 0 && tickSize > 0 && !isMultipleOfStep(priceStr, tickSize)) {
+        return t("orderTickSizeError", { value: tickSize });
+      }
+    }
+    return null;
+  };
+  const buyInlineError = inlineErrorFor("buy");
+  const sellInlineError = inlineErrorFor("sell");
+  const rulesHint =
+    minQty > 0 || minNotional > 0
+      ? t("orderLimitsHint", {
+          qty: minQty > 0 ? `${minQty} ${base}` : "—",
+          notional: minNotional > 0 ? `${minNotional} ${quote}` : "—",
+        })
+      : null;
 
   const getOrderType = (side: "buy" | "sell") => {
     if (activeTab === "limit") return side === "buy" ? "buy_limit" as const : "sell_limit" as const;
@@ -512,6 +557,37 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     const rawQty = isBuy ? buyAmount : sellAmount;
     const rawTp = tpslEnabled ? (isBuy ? buyTp : sellTp) : null;
     const rawSl = tpslEnabled ? (isBuy ? buySl : sellSl) : null;
+
+    const qtyNum = Number(payload.quantity);
+    if (minQty > 0 && qtyNum < minQty) {
+      errorMessageHandler(new Error(t("orderBelowMinQty", { value: minQty, asset: base })));
+      return false;
+    }
+    if (lotSize > 0 && !isMultipleOfStep(rawQty, lotSize)) {
+      errorMessageHandler(new Error(t("orderLotSizeError", { value: lotSize })));
+      return false;
+    }
+    if (isBuy) {
+      const totalPayable = activeTab === "market" ? qtyNum * parseNum(marketPrice) : qtyNum * Number(payload.price);
+      if (rawQuote <= 0 || (rawQuote > 0 && round2(totalPayable) > round2(rawQuote))) {
+        errorMessageHandler(new Error(t("orderInsufficientBalance", { asset: quote })));
+        return false;
+      }
+      if (minNotional > 0 && totalPayable > 0 && totalPayable < minNotional) {
+        errorMessageHandler(new Error(t("orderBelowMinNotional", { value: minNotional, quote })));
+        return false;
+      }
+    } else {
+      if (qtyNum > rawBase) {
+        errorMessageHandler(new Error(t("orderInsufficientBalance", { asset: base })));
+        return false;
+      }
+      const sellPriceForNotional = activeTab === "market" ? parseNum(marketPrice) : Number(payload.price);
+      if (minNotional > 0 && sellPriceForNotional > 0 && qtyNum * sellPriceForNotional < minNotional) {
+        errorMessageHandler(new Error(t("orderBelowMinNotional", { value: minNotional, quote })));
+        return false;
+      }
+    }
 
     const precisionErr = validateOrderPrecision({
       rules,
@@ -1732,6 +1808,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           </div>
 
           <FieldRow label={t("total")} value={buyTotal || ""} unit={quote} readOnly />
+          {rulesHint && <span className="px-1 text-2xs leading-4 text-white/40">{rulesHint}</span>}
+          {buyInlineError && <span className="px-1 text-2xs font-semibold leading-4 text-error-1">{buyInlineError}</span>}
 
           {/* TP/SL section */}
           {tpslVisible && !isCompactSide && (
@@ -1841,6 +1919,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           </div>
 
           <FieldRow label={t("total")} value={sellTotal || ""} unit={quote} readOnly />
+          {rulesHint && <span className="px-1 text-2xs leading-4 text-white/40">{rulesHint}</span>}
+          {sellInlineError && <span className="px-1 text-2xs font-semibold leading-4 text-error-1">{sellInlineError}</span>}
 
           {tpslVisible && !isCompactSide && (
             <>

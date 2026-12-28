@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { asset, assetKeys } from "@/src/services/asset";
+import { parseDate } from "@/src/lib/parse-date";
 
 type TokenInfo = {
   symbol?: string;
@@ -34,11 +35,10 @@ const safeUrl = (value?: string) => {
 const shorten = (value: string) => (value.length > 18 ? `${value.slice(0, 8)}…${value.slice(-6)}` : value);
 
 const formatDate = (value?: string) => {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? null
-    : date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+  const date = parseDate(value);
+  return date
+    ? date.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" })
+    : null;
 };
 
 function DetailRow({ label, value, title }: { label: string; value: string; title?: string }) {

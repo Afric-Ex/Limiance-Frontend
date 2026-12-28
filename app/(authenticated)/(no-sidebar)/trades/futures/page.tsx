@@ -59,6 +59,7 @@ import { FuturesTradePageSkeleton } from "@/src/components/skeletons/trades";
 import type { OrderLevel } from "@/src/components/trades/candlestick-chart";
 import { MobileMarketStats } from "@/src/components/trades/mobile-market-stats";
 import { countDecimalPlaces, snapToStep, validateOrderPrecision } from "@/src/utils/market-precision";
+import { matchesPairSearch, normalizePair } from "@/src/utils/pair";
 import { useTranslations } from "next-intl";
 
 const CandlestickChart = dynamic(
@@ -172,8 +173,14 @@ function FuturesTradesInner() {
   useEffect(() => { setMounted(true); }, []);
   // Futures is deep-linkable like spot/margin: /trades/futures?pair=BTC_USDT
   const searchParams = useSearchParams();
-  const initialPair = searchParams.get('pair')?.replace('_', '/') ?? 'BTC/USDT';
+  const pairParam = searchParams.get('pair');
+  const initialPair = pairParam ? normalizePair(pairParam) : 'BTC/USDT';
   const [selectedPair, setSelectedPair] = useState(initialPair);
+
+  // Mirror ?pair= changes into state when navigating here while already mounted.
+  useEffect(() => {
+    setSelectedPair(pairParam ? normalizePair(pairParam) : 'BTC/USDT');
+  }, [pairParam]);
   const [pairSearch, setPairSearch] = useState('');
   // Mobile and desktop headers are BOTH mounted (one is hidden by CSS), so they
   // need separate state — sharing it would open both dropdowns at once.
@@ -197,7 +204,6 @@ function FuturesTradesInner() {
   const [takeProfit, setTakeProfit] = useState<number | string>('');
   const [stopLoss, setStopLoss] = useState<number | string>('');
   const [flashClass, setFlashClass] = useState('');
-  const [prevPrice, setPrevPrice] = useState<number | null>(null);
   const [chartLastPrice, setChartLastPrice] = useState<number | null>(null);
   const accountModalShownRef = useRef(false);
   const openFuturesModalIdRef = useRef<string | null>(null);
@@ -223,6 +229,7 @@ function FuturesTradesInner() {
   } | null>(null);
   useEffect(() => {
     setPlacedFill(null);
+    setChartLastPrice(null);
   }, [selectedPair]);
   const [quickOrderOpen, setQuickOrderOpen] = useState(false);
 
@@ -628,14 +635,20 @@ function FuturesTradesInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedPair, orderType]);
 
+  const prevPriceRef = useRef<number | null>(null);
   useEffect(() => {
-    if (feed.price !== null && prevPrice !== null && feed.price !== prevPrice) {
-      setFlashClass(feed.price > prevPrice ? 'animate-flash-green' : 'animate-flash-red');
-      const timer = setTimeout(() => setFlashClass(''), 600);
-      return () => clearTimeout(timer);
-    }
-    setPrevPrice(feed.price);
-  }, [feed.price, prevPrice]);
+    setFlashClass('');
+    prevPriceRef.current = null;
+  }, [selectedPair]);
+  useEffect(() => {
+    if (feed.price === null) return;
+    const prev = prevPriceRef.current;
+    prevPriceRef.current = feed.price;
+    if (prev === null || feed.price === prev) return;
+    setFlashClass(feed.price > prev ? 'animate-flash-green' : 'animate-flash-red');
+    const timer = setTimeout(() => setFlashClass(''), 600);
+    return () => clearTimeout(timer);
+  }, [feed.price]);
 
   const [baseAsset, quoteAsset = "USDT"] = selectedPair.split('/');
   // For stop-limit / conditional: futuresPrice is the TRIGGER price, stopLimitPrice is the LIMIT price
@@ -761,14 +774,12 @@ function FuturesTradesInner() {
 
   const filteredMarkets = (feed.markets || []).filter((market: any) => {
     if (!pairSearch.trim()) return true;
-    const needle = pairSearch.trim().toLowerCase();
-    const marketPair = market.pair || market.symbol || `${market.base}/${market.quote}`;
-    return marketPair.toLowerCase().includes(needle);
+    return matchesPairSearch(market, pairSearch);
   });
 
   // Close both dropdowns, update selected pair, and keep ?pair= in URL synced.
   const handleSelectPair = (base: string, quote: string) => {
-    const nextPair = `${base}/${quote}`;
+    const nextPair = normalizePair(`${base}/${quote}`);
     setSelectedPair(nextPair);
     router.replace(`/trades/futures?pair=${encodeURIComponent(nextPair)}`, { scroll: false });
     setPairSearch('');

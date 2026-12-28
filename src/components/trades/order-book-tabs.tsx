@@ -10,6 +10,7 @@ import { IoArrowDown, IoArrowForward, IoArrowUp } from "react-icons/io5";
 import type { OrderBookEntry } from "@/src/hooks/use-order-book";
 import type { RecentTrade } from "@/src/hooks/use-recent-trades";
 import { getLatestTradePrice } from "@/src/lib/recent-trades";
+import { parseDate } from "@/src/lib/parse-date";
 import { buildOrderBookSteps } from "@/src/utils/market-precision";
 import type { LimDiscountMarket } from "@/src/types/settings";
 import { MobileTradingMenu } from "@/src/components/trades/mobile-trading-menu";
@@ -54,8 +55,8 @@ const USD_PEGGED = new Set(["USDT", "USDC", "USD", "BUSD", "DAI", "FDUSD", "TUSD
 
 function formatTime(value: unknown) {
   if (!value) return "—";
-  const date = new Date(String(value));
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleTimeString();
+  const date = parseDate(value);
+  return date ? date.toLocaleTimeString() : String(value);
 }
 
 function formatNumber(value: unknown, digits = 6, minDigits?: number) {
@@ -109,7 +110,7 @@ function directionFromTrades(trades: readonly Record<string, unknown>[]): "up" |
     .map((trade) => {
       const price = Number(trade.price ?? trade.rate);
       const raw = trade.createdAt ?? trade.timestamp ?? trade.time ?? trade.ts ?? trade.executedAt;
-      const time = raw == null ? NaN : new Date(raw as string | number).getTime();
+      const time = parseDate(raw)?.getTime() ?? NaN;
       return { price, time };
     })
     .filter((row) => Number.isFinite(row.price) && row.price > 0);
@@ -291,7 +292,7 @@ export function OrderBookTabs({
     [rawBids, activeStep, stepOptions, finestDecimals]
   );
 
-  const rowLimit = expandedMobile ? 20 : viewMode === "both" ? 10 : 20;
+  const rowLimit = expandedMobile ? 20 : viewMode === "both" ? 8 : 20;
   const askRows = useMemo(() => withTotals(asks.slice(0, rowLimit)), [asks, rowLimit]);
   const bidRows = useMemo(() => withTotals(bids.slice(0, rowLimit)), [bids, rowLimit]);
   const maxTotal = Math.max(
@@ -300,18 +301,19 @@ export function OrderBookTabs({
     0.000001
   );
 
-  const totalBuy = buyOrders.reduce((total, order) => total + order.quantity, 0);
-  const totalSell = sellOrders.reduce((total, order) => total + order.quantity, 0);
+  // Derive pressure from the same visible levels rendered in the book so the
+  // bar always agrees with the rows on screen; the feed split is only a
+  // fallback when the visible book has no depth.
+  const totalBuy = bidRows.reduce((sum, level) => sum + level.total, 0);
+  const totalSell = askRows.reduce((sum, level) => sum + level.total, 0);
   const total = totalBuy + totalSell;
   const calculatedBuyPercent = total > 0 ? (totalBuy / total) * 100 : 50;
-  // The order-book feed already carries the pressure split; only derive it from
-  // the visible levels when the feed omits it.
   const backendBuyPercent =
     buyPercentage ?? (sellPercentage != null ? 100 - sellPercentage : null);
-  const hasPressureData = backendBuyPercent != null || total > 0;
+  const hasPressureData = total > 0 || backendBuyPercent != null;
   const buyPercent = Math.max(
     0,
-    Math.min(100, Math.round(backendBuyPercent ?? calculatedBuyPercent))
+    Math.min(100, Math.round(total > 0 ? calculatedBuyPercent : (backendBuyPercent ?? 50)))
   );
   const sellPercent = 100 - buyPercent;
   const pressureBar = hasPressureData && (
@@ -443,10 +445,7 @@ export function OrderBookTabs({
       type="button"
       key={`${side}-${distance}-${order.price}`}
       onClick={() => onSelectPrice(order.price)}
-      className={clsx(
-        "relative grid shrink-0 grid-cols-2 min-[1150px]:grid-cols-3 overflow-hidden px-3 py-[3px] text-left hover:bg-white/[0.04]",
-        distance >= 5 && "max-[1150px]:hidden"
-      )}
+      className="relative grid shrink-0 grid-cols-2 min-[1150px]:grid-cols-3 overflow-hidden px-3 py-[3px] text-left hover:bg-white/[0.04]"
     >
       <span
         className={clsx("absolute inset-y-0 right-0", side === "ask" ? "bg-error-1/[0.12]" : "bg-success-6/[0.12]")}
