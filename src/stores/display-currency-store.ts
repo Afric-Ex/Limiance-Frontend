@@ -1,8 +1,8 @@
 import { useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
 import { api } from "@/src/lib/axios";
+import { useUserStore } from "@/src/stores/user-store";
 
 export type DisplayCurrency = "USD" | "EUR" | "GBP" | "NGN" | "USDT";
 
@@ -35,48 +35,33 @@ interface DisplayCurrencyState {
   setCurrency: (currency: DisplayCurrency) => void;
 }
 
-import { useUserStore } from "@/src/stores/user-store";
-
-function getScopedStorageKey(): string {
-  const uid = useUserStore.getState().user?.id;
-  return uid ? `limiance_display_currency:${uid}` : "limiance_display_currency:anon";
+function readUserCurrency(userId: string | undefined | null): DisplayCurrency {
+  if (!userId || typeof window === "undefined") return "USD";
+  try {
+    const saved = window.localStorage.getItem(`limiance_display_currency:${userId}`);
+    if (DISPLAY_CURRENCIES.includes(saved as DisplayCurrency)) {
+      return saved as DisplayCurrency;
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return "USD";
 }
 
-export const useDisplayCurrencyStore = create<DisplayCurrencyState>()(
-  persist(
-    (set) => ({
-      currency: "USD",
-      setCurrency: (currency) => {
-        try {
-          if (typeof window !== "undefined") {
-            window.localStorage.setItem(getScopedStorageKey(), currency);
-          }
-        } catch {
-          // Ignore storage access errors
-        }
-        set({ currency });
-      },
-    }),
-    {
-      name: "limiance-display-currency",
-      storage: createJSONStorage(() => localStorage),
-      merge: (_persisted, current) => {
-        let scoped: string | null = null;
-        try {
-          scoped = typeof window !== "undefined" ? window.localStorage.getItem(getScopedStorageKey()) : null;
-        } catch {
-          // Storage may be unavailable.
-        }
-        return {
-          ...current,
-          currency: DISPLAY_CURRENCIES.includes(scoped as DisplayCurrency)
-            ? (scoped as DisplayCurrency)
-            : "USD",
-        };
-      },
+export const useDisplayCurrencyStore = create<DisplayCurrencyState>()((set) => ({
+  currency: readUserCurrency(useUserStore.getState().user?.id),
+  setCurrency: (currency) => {
+    const uid = useUserStore.getState().user?.id;
+    if (uid && typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(`limiance_display_currency:${uid}`, currency);
+      } catch {
+        // Ignore storage access errors
+      }
     }
-  )
-);
+    set({ currency });
+  },
+}));
 
 if (typeof window !== "undefined") {
   let prevUserId = useUserStore.getState().user?.id ?? null;
@@ -84,19 +69,7 @@ if (typeof window !== "undefined") {
     const nextUserId = state.user?.id ?? null;
     if (nextUserId === prevUserId) return;
     prevUserId = nextUserId;
-    let nextCurrency: DisplayCurrency = "USD";
-    try {
-      const key = nextUserId
-        ? `limiance_display_currency:${nextUserId}`
-        : "limiance_display_currency:anon";
-      const saved = window.localStorage.getItem(key);
-      if (DISPLAY_CURRENCIES.includes(saved as DisplayCurrency)) {
-        nextCurrency = saved as DisplayCurrency;
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-    useDisplayCurrencyStore.setState({ currency: nextCurrency });
+    useDisplayCurrencyStore.setState({ currency: readUserCurrency(nextUserId) });
   });
 }
 
