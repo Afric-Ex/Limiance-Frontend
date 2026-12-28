@@ -392,6 +392,8 @@ function FiatWithdrawInner() {
                   <TableTh>{tt("tableType")}</TableTh>
                   <TableTh>{tt("tableFiatAmount")}</TableTh>
                   <TableTh>{tt("tableReceived")}</TableTh>
+                  <TableTh>Rate</TableTh>
+                  <TableTh>Provider</TableTh>
                   <TableTh className="pr-6">{tt("tableStatus")}</TableTh>
                 </TableTr>
               </TableThead>
@@ -399,8 +401,8 @@ function FiatWithdrawInner() {
                 {historyLoading &&
                   Array.from({ length: 5 }).map((_, i) => (
                     <TableTr key={`sk-${i}`}>
-                      {Array.from({ length: 5 }).map((_, j) => (
-                        <TableTd key={j} className={j === 0 ? "pl-6" : j === 4 ? "pr-6" : ""}>
+                      {Array.from({ length: 7 }).map((_, j) => (
+                        <TableTd key={j} className={j === 0 ? "pl-6" : j === 6 ? "pr-6" : ""}>
                           <MantineSkeleton height={16} radius="sm" className="!bg-white/[0.04]" width="60%" />
                         </TableTd>
                       ))}
@@ -416,12 +418,18 @@ function FiatWithdrawInner() {
                     <TableTd className="pl-6 !text-white/40">
                       {new Date(item.createdAt).toLocaleString()}
                     </TableTd>
-                    <TableTd className="font-bold uppercase">{item.type ?? "—"}</TableTd>
+                    <TableTd className="font-bold uppercase">{item.type?.replace(/_/g, " ") ?? "—"}</TableTd>
                     <TableTd className="!text-white !font-bold tabular-nums">
                       {item.fiatAmount ? `${Number(item.fiatAmount).toLocaleString()} ${item.currency ?? ""}`.trim() : "—"}
                     </TableTd>
                     <TableTd className="tabular-nums">
-                      {item.assetAmount ? `${Number(item.assetAmount).toLocaleString()} ${item.asset ?? ""}`.trim() : "—"}
+                      {item.assetAmount ? `${Number(item.assetAmount).toLocaleString(undefined, { maximumFractionDigits: 8 })} ${item.asset ?? ""}`.trim() : "—"}
+                    </TableTd>
+                    <TableTd className="tabular-nums text-white/60">
+                      {Number(item.rate) > 0 ? `₦${Number(item.rate).toLocaleString()}` : "—"}
+                    </TableTd>
+                    <TableTd className="uppercase text-xs text-white/50">
+                      {item.provider || "—"}
                     </TableTd>
                     <TableTd className="pr-6">
                       <StatusBadge status={item.status} />
