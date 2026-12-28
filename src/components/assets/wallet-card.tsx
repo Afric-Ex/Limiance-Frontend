@@ -70,14 +70,19 @@ export const WalletCard = ({
   const totalUsd = safeNum(acctBal?.inUsd);
   const totalBtc = safeNum(acctBal?.inBtc);
 
-  // Server-provided 24h P&L (from get_portfolio / get_portfolio_balance).
-  // pnlPercentage is a fraction (e.g. 0.00496626) → ×100 for display.
+  // Server-provided P&L (only returned for the overall account view).
+  // Backend already returns pnlPercentage in percent (e.g. -1.39 for -1.39%).
   const pnl = safeNum(acctBal?.pnl);
-  const pnlPct = safeNum(acctBal?.pnlPercentage) * 100;
+  const pnlPct = safeNum(acctBal?.pnlPercentage);
 
-  const pnlDisplay = (pnl >= 0 ? "+" : "") + pnl.toFixed(2);
+  const pnlDisplay =
+    (pnl >= 0 ? "+" : "-") +
+    Math.abs(pnl).toLocaleString(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
   const pnlPctDisplay = (pnlPct >= 0 ? "+" : "") + pnlPct.toFixed(2) + "%";
-  const isPnlUp = pnlPct >= 0;
+  const isPnlUp = pnl >= 0;
 
   const balance = { inUsd: totalUsd, inBtc: totalBtc };
 
@@ -228,20 +233,22 @@ export const WalletCard = ({
             {/* Heads-up under the balance when it may be out of date or could not load */}
             <BalanceNotice notice={notice} className="mt-1" />
 
-            {/* P&L line */}
-            <div className="mt-1 flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-white/40">
-                Today&apos;s P&L
-              </span>
-              {showBalanceLoader ? (
-                <Skeleton variant="text" width="100px" height="14px" />
-              ) : (
-                <span className={clsx("flex items-center gap-1 text-sm font-mono font-bold", isPnlUp ? "text-[#25AB42]" : "text-error-1")}>
-                  <span>{pnlDisplay}</span>
-                  <span>({pnlPctDisplay})</span>
+            {/* P&L line (account-wide only; sub-accounts don't have per-wallet PnL) */}
+            {!singleAccount && (
+              <div className="mt-1 flex items-center gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-white/40">
+                  Today&apos;s P&L
                 </span>
-              )}
-            </div>
+                {showBalanceLoader ? (
+                  <Skeleton variant="text" width="100px" height="14px" />
+                ) : (
+                  <span className={clsx("flex items-center gap-1 text-sm font-mono font-bold", isPnlUp ? "text-[#25AB42]" : "text-error-1")}>
+                    <span>{pnlDisplay}</span>
+                    <span>({pnlPctDisplay})</span>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Right: action cards */}

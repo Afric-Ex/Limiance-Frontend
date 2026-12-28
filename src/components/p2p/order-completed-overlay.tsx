@@ -121,12 +121,12 @@ export const OrderCompletedOverlay = ({
                 </p>
                 <p className="text-white text-sm mb-1.5">
                   <span className="font-bold text-[#F6465D] font-mono">
-                    {cryptoAmount.toLocaleString()} {asset}
+                    {cryptoAmount.toLocaleString(undefined, { maximumFractionDigits: 8 })} {asset}
                   </span>{" "}
                   released.
                 </p>
                 <p className="text-white/40 text-xs">
-                  Trade fee: {fee.toLocaleString()} {asset} deducted
+                  Trade fee: {fee.toLocaleString(undefined, { maximumFractionDigits: 8 })} {asset} deducted
                 </p>
               </>
             )}
