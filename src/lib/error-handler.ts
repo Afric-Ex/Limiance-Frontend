@@ -20,8 +20,27 @@ export type ErrorType = {
   code?: string;
 };
 export const errorMessageHandler = (obj: ErrorType) => {
+  const isSystemErrorText = (errStr: string): boolean => {
+    const lower = errStr.toLowerCase();
+    return (
+      lower.includes("rpc error:") ||
+      lower.includes("dial tcp") ||
+      lower.includes("missing encryption key") ||
+      lower.includes("in config") ||
+      lower.includes("createcngntemporaryaccount") ||
+      lower.includes("cngn:") ||
+      lower.includes("sql:") ||
+      lower.includes("gorm:") ||
+      lower === "internal error" ||
+      lower === "internal server error"
+    );
+  };
+
   const formatErrorString = (errStr: string): string => {
     if (typeof errStr !== "string") return String(errStr);
+    if (isSystemErrorText(errStr)) {
+      return "Something went wrong. Please contact support.";
+    }
     if (
       errStr.includes("web3-engine returned") ||
       errStr.includes("web3engine:") ||
@@ -105,8 +124,8 @@ export const errorMessageHandler = (obj: ErrorType) => {
         void handleLogout(obj);
       }
     }
-    if (obj.response.status === 500) {
-      return notifyError(obj?.response?.data?.message ?? errorMessage("server"));
+    if (obj.response.status >= 500) {
+      return notifyError("Something went wrong. Please contact support.");
     }
     if (obj.response.status === 404) {
       const error = obj.response?.data?.error;
