@@ -15,6 +15,7 @@ import { useAssets } from "@/src/hooks/use-assets";
 import { useRouter } from "next/navigation";
 import { ConvertAsset } from "../transactions/convert-asset";
 import { BalanceCloak } from "../shared/balance-cloak";
+import { useDisplayCurrency } from "@/src/stores/display-currency-store";
 import { BalanceNotice } from "../shared/balance-notice";
 import { BalanceRevealControl } from "../shared/balance-reveal-control";
 import { MdRefresh } from "react-icons/md";
@@ -32,6 +33,7 @@ export const WalletCard = ({
   variant?: "account" | "dashboard";
 }) => {
   const { push } = useRouter();
+  const { currency, convertFromUsd } = useDisplayCurrency();
   const {
     handleOpenInternalTransferModal,
     handleOpenExternalTransferModal,
@@ -211,9 +213,9 @@ export const WalletCard = ({
               <>
                 <div className="flex items-baseline gap-2">
                   <span className="text-2xl sm:text-3xl font-extrabold text-white tabular-nums leading-none">
-                    <BalanceCloak balance={balance?.inUsd ?? 0} />
+                    <BalanceCloak balance={convertFromUsd(balance?.inUsd ?? 0)} />
                   </span>
-                  <span className="text-base font-semibold text-white/40">USD</span>
+                  <span className="text-base font-semibold text-white/40">{currency}</span>
                 </div>
                 <div className="flex items-center gap-1 text-sm text-white/50">
                   <span>≈</span>

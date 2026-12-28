@@ -22,6 +22,7 @@ import { AccountPageHeader } from "@/src/components/settings/account-page-header
 import { useLocale, useTranslations } from "next-intl";
 import { useLocaleSwitcher } from "@/src/hooks/use-locale-switcher";
 import { locales, localeNames, isLocale } from "@/i18n/routing";
+import { useDisplayCurrencyStore, type DisplayCurrency, DISPLAY_CURRENCIES } from "@/src/stores/display-currency-store";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "NGN", "USDT"];
 
@@ -109,7 +110,8 @@ function SettingsPageInner() {
   });
 
   // Local form state
-  const [currency, setCurrency] = useState("USD");
+  const currency = useDisplayCurrencyStore((s) => s.currency);
+  const setCurrency = useDisplayCurrencyStore((s) => s.setCurrency);
   const [language, setLanguage] = useState(locale);
   const languageCorrectedRef = useRef(false);
   const [timezone, setTimezone] = useState("UTC");
@@ -160,14 +162,14 @@ function SettingsPageInner() {
   // Restore local display currency preference on mount
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem("limiance_display_currency");
-      if (saved === "USD" || saved === "EUR" || saved === "GBP") {
+      const saved = window.localStorage.getItem("limiance_display_currency") as DisplayCurrency | null;
+      if (saved && DISPLAY_CURRENCIES.includes(saved)) {
         setCurrency(saved);
       }
     } catch {
       // Ignore storage access errors
     }
-  }, []);
+  }, [setCurrency]);
 
   // Seed from API
   useEffect(() => {
@@ -228,13 +230,10 @@ function SettingsPageInner() {
   );
 
   // Display currency is a local presentation preference; the backend settings
-  // contract does not include it, so persist it in localStorage.
+  // contract does not include it, so persist it in localStorage/store.
   const handleCurrencyChange = (val: string) => {
-    setCurrency(val);
-    try {
-      window.localStorage.setItem("limiance_display_currency", val);
-    } catch {
-      // Ignore storage access errors
+    if (DISPLAY_CURRENCIES.includes(val as DisplayCurrency)) {
+      setCurrency(val as DisplayCurrency);
     }
     setSaveStatus("saved");
     setTimeout(() => setSaveStatus("idle"), 2500);

@@ -127,10 +127,21 @@ export const fiatService = {
       transactionReference: data.transactionReference,
       apiKey: data.apiKey,
       cardNumber: data.cardNumber,
-      cardExpiryMonth: data.cardExpiryMonth,
-      cardExpiryYear: data.cardExpiryYear,
-      cardCvv: data.cardCvv,
-      cardPin: data.cardPin,
+      cardExpiryMonth: Number(data.cardExpiryMonth),
+      cardExpiryYear: Number(data.cardExpiryYear),
+      cardCvv: Number(data.cardCvv),
+      ...(data.cardPin ? { cardPin: Number(data.cardPin) } : {}),
+    });
+    return response.data;
+  },
+
+  resolveAccount: async (data: {
+    accountNumber: string;
+    bankCode: string;
+  }): Promise<{ success: boolean; data?: { accountName?: string; accountNumber?: string }; error?: string }> => {
+    const response = await api.post("wallet/fiat/resolve_account", {
+      accountNumber: data.accountNumber,
+      bankCode: data.bankCode,
     });
     return response.data;
   },
@@ -138,7 +149,7 @@ export const fiatService = {
   withdraw: async (
     data: {
       symbol: string;
-      amount: string;
+      amount: string | number;
       bankCode: string;
       accountNumber: string;
       accountName: string;
@@ -149,7 +160,7 @@ export const fiatService = {
       "wallet/fiat/withdraw",
       {
         symbol: data.symbol,
-        amount: data.amount,
+        amount: String(data.amount),
         bankCode: data.bankCode,
         accountNumber: data.accountNumber,
         accountName: data.accountName,
@@ -199,15 +210,18 @@ export const fiatService = {
   },
 
   /** Resolve a Nigerian bank account before withdrawing via cNGN. */
-  verifyCngnAccount: async (data: { bank_code: string; account_number: string }) => {
-    const response = await api.post("wallet/fiat/cngn/account/verify", data);
+  verifyCngnAccount: async (data: { bankCode: string; accountNumber: string }) => {
+    const response = await api.post("wallet/fiat/cngn/account/verify", {
+      bankCode: data.bankCode,
+      accountNumber: data.accountNumber,
+    });
     return response.data;
   },
 
   /** Create a temporary virtual account for an NGN deposit via cNGN rails. */
   createCngnDepositAccount: async (data: { amount: string | number; symbol?: string }) => {
     const response = await api.post("wallet/fiat/cngn/deposit/account", {
-      amount: data.amount,
+      amount: String(data.amount),
       symbol: data.symbol ?? "CNGN",
     });
     return response.data;
@@ -217,19 +231,23 @@ export const fiatService = {
   withdrawCngn: async (data: {
     amount: string | number;
     symbol?: string;
-    bank_code: string;
-    account_number: string;
-    account_name?: string;
+    bankCode: string;
+    accountNumber: string;
+    accountName: string;
+    narration?: string;
+    networkId?: string;
     totpCode?: string;
   }) => {
     const response = await api.post(
       "wallet/fiat/cngn/withdraw",
       {
-        amount: data.amount,
+        amount: String(data.amount),
         symbol: data.symbol ?? "CNGN",
-        bank_code: data.bank_code,
-        account_number: data.account_number,
-        account_name: data.account_name,
+        bankCode: data.bankCode,
+        accountNumber: data.accountNumber,
+        accountName: data.accountName,
+        ...(data.narration ? { narration: data.narration } : {}),
+        ...(data.networkId ? { networkId: data.networkId } : {}),
       },
       data.totpCode ? { headers: { "X-2FA-Code": data.totpCode } } : undefined
     );

@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Button, NumberInput } from "@mantine/core";
+import { Button, NumberInput, Select } from "@mantine/core";
 import { FiCreditCard } from "react-icons/fi";
 import { MdOutlineContentCopy, MdOutlineTimer } from "react-icons/md";
 import { IoMdInformationCircleOutline } from "react-icons/io";
@@ -209,27 +209,21 @@ export const FiatBankDeposit = () => {
       {/* Bank */}
       <div className="flex flex-col gap-2">
         <label className="text-xs pl-1 font-semibold text-white/40 uppercase tracking-wider">Preferred settlement bank</label>
-        <div className="relative">
-          <select
-            {...form.getInputProps("bankCode")}
-            name="settlement-bank"
-            id="settlement-bank"
-            autoComplete="off"
-            className={`${inputClass} px-2 w-full !appearance-none !cursor-pointer !pr-10 [&>option]:!bg-[#181a20] [&>option]:!text-white [&>option]:!text-sm`}
-          >
-            <option value="">
-              {banksLoading ? "Loading banks…" : "Select a bank"}
-            </option>
-            {banks?.map((b) => (
-              <option key={b.code} value={b.code}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-white/40">
-            <IoChevronDownOutline size={18} />
-          </span>
-        </div>
+        <Select
+          data={(banks ?? []).map((b) => ({ value: b.code, label: b.name }))}
+          value={form.values.bankCode || null}
+          onChange={(val) => form.setFieldValue("bankCode", val ?? "")}
+          placeholder={banksLoading ? "Loading banks…" : "Search or select a bank"}
+          nothingFoundMessage="No matching banks"
+          searchable
+          clearable
+          disabled={banksLoading}
+          classNames={{
+            input: `${inputClass} px-3`,
+            dropdown: "!bg-[#181a20] !border !border-white/[0.08] !text-white",
+            option: "!text-white hover:!bg-white/[0.08]",
+          }}
+        />
       </div>
 
       {/* summary strip */}

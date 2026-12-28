@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import {
@@ -90,6 +90,34 @@ function FiatWithdrawInner() {
   } = useFiatWithdrawal();
 
   const { coins: portfolio, isLoading: portfolioLoading, notice: portfolioNotice } = usePortfolioWs({ coins: true });
+  const [resolvingAccount, setResolvingAccount] = useState(false);
+
+  useEffect(() => {
+    const cleanNum = (form.values.accountNumber || "").replace(/\D/g, "");
+    const bankCode = form.values.bankCode || "";
+    if (cleanNum.length !== 10 || !bankCode) return;
+
+    let cancelled = false;
+    setResolvingAccount(true);
+    fiatService
+      .resolveAccount({ accountNumber: cleanNum, bankCode })
+      .then((res) => {
+        if (cancelled) return;
+        const resolvedName = res?.data?.accountName;
+        if (resolvedName) {
+          form.setFieldValue("accountName", resolvedName);
+        }
+      })
+      .catch(() => {
+        // Keep manual entry available if lookup fails
+      })
+      .finally(() => {
+        if (!cancelled) setResolvingAccount(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [form.values.accountNumber, form.values.bankCode]);
   const limit = 30;
 
   // Withdrawable assets come from the portfolio API rather than a hardcoded list.
@@ -236,7 +264,9 @@ function FiatWithdrawInner() {
 
             {/* Account Name */}
             <div className="flex flex-col gap-2">
-              <label className="text-xs font-semibold text-white/40 uppercase tracking-wider">{t("accountName")}</label>
+              <label className="text-xs font-semibold text-white/40 uppercase tracking-wider">
+                {t("accountName")} {resolvingAccount ? "(Resolving…)" : ""}
+              </label>
               <TextInput
                 placeholder={t("accountNamePlaceholder")}
                 classNames={{ input: inputClass }}

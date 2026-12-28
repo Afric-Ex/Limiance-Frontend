@@ -348,6 +348,10 @@ export const useFiatCardDeposit = (defaultSymbol?: string) => {
         cardCvv: form.values.cardCvv,
       }),
     onSuccess: (res) => {
+      if ((res as any)?.success === false || (res as any)?.error) {
+        errorMessageHandler(new Error((res as any)?.error || "Card payment failed"));
+        return;
+      }
       const d = unwrap<{
         transactionReference?: string;
         paymentReference?: string;

@@ -15,6 +15,7 @@ import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
 import { ConvertAsset } from "../transactions/convert-asset";
 import { useWalletBalances } from "@/src/hooks/use-wallet-balances";
 import { useBalanceCloak } from "@/src/stores/balance-cloak-store";
+import { useDisplayCurrency } from "@/src/stores/display-currency-store";
 import { Eye } from "../icons/eye";
 import { BsEyeSlashFill } from "react-icons/bs";
 import toast from "react-hot-toast";
@@ -27,6 +28,7 @@ export const MyWallet = () => {
   const { handleOpenDepositModal, handleOpenInternalTransferModal } = useAssets();
   const { funding, trading, isLoading, isConnected, notice } = useWalletBalances();
   const { enabled, toggleCloak } = useBalanceCloak();
+  const { currency, convertFromUsd } = useDisplayCurrency();
 
   const prevConnectedRef = useRef(isConnected);
 
@@ -118,9 +120,9 @@ export const MyWallet = () => {
             ) : (
               <div className="flex items-baseline gap-1.5 justify-end max-[1150px]:justify-start">
                 <span className="text-base font-semibold max-[1150px]:text-sm">
-                  <BalanceCloak balance={fundingUsd} />
+                  <BalanceCloak balance={convertFromUsd(fundingUsd)} />
                 </span>
-                <span className="text-xs text-white/50 max-[1150px]:text-2xs">USD</span>
+                <span className="text-xs text-white/50 max-[1150px]:text-2xs">{currency}</span>
               </div>
             )}
             {isFundingLoading ? (
@@ -168,9 +170,9 @@ export const MyWallet = () => {
             ) : (
               <div className="flex items-baseline gap-1.5 justify-end max-[1150px]:justify-start">
                 <span className="text-base font-semibold max-[1150px]:text-sm">
-                  <BalanceCloak balance={tradingUsd} />
+                  <BalanceCloak balance={convertFromUsd(tradingUsd)} />
                 </span>
-                <span className="text-xs text-white/50 max-[1150px]:text-2xs">USD</span>
+                <span className="text-xs text-white/50 max-[1150px]:text-2xs">{currency}</span>
               </div>
             )}
             {isTradingLoading ? (
