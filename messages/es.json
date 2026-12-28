@@ -147,7 +147,8 @@
     "accountNavigation": "Navegaci?n de la cuenta",
     "verifyShort": "Verificar",
     "walletsShort": "Billeteras",
-    "paymentsShort": "Pagos"
+    "paymentsShort": "Pagos",
+    "botsTitle": "Bots de trading"
   },
   "Header": {
     "logIn": "Iniciar sesión",
@@ -1839,7 +1840,8 @@
     "walletsLoadError": "No se pudieron cargar las billeteras en lista blanca.",
     "withdrawalAddressesDescription": "Gestione las direcciones cripto aprobadas y las redes para retiros seguros.",
     "withdrawalAddressesTitle": "Direcciones de retiro",
-    "withdrawalSecurity": "Seguridad de retiros"
+    "withdrawalSecurity": "Seguridad de retiros",
+    "namePlaceholder": "p. ej. Mi Ledger"
   },
   "Support": {
     "title": "Soporte",

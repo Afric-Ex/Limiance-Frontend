@@ -147,7 +147,8 @@
     "accountNavigation": "Kontonavigation",
     "verifyShort": "Bekr?ft",
     "walletsShort": "Wallets",
-    "paymentsShort": "Betalinger"
+    "paymentsShort": "Betalinger",
+    "botsTitle": "Handelsrobotter"
   },
   "Header": {
     "logIn": "Log ind",
@@ -1839,7 +1840,8 @@
     "walletsLoadError": "Kunne ikke indlæse hvidlistede tegnebøger.",
     "withdrawalAddressesDescription": "Administrer godkendte krypto-adresser og netværk til sikre udbetalinger.",
     "withdrawalAddressesTitle": "Udbetalingsadresser",
-    "withdrawalSecurity": "Udbetalingssikkerhed"
+    "withdrawalSecurity": "Udbetalingssikkerhed",
+    "namePlaceholder": "f.eks. Min Ledger"
   },
   "Support": {
     "title": "Support",

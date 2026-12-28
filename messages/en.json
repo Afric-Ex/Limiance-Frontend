@@ -147,7 +147,8 @@
     "accountNavigation": "Account navigation",
     "verifyShort": "Verify",
     "walletsShort": "Wallets",
-    "paymentsShort": "Payments"
+    "paymentsShort": "Payments",
+    "botsTitle": "Trading Bots"
   },
   "Header": {
     "logIn": "Log in",
@@ -1839,7 +1840,8 @@
     "walletsLoadError": "Unable to load whitelisted wallets.",
     "withdrawalAddressesDescription": "Manage approved crypto addresses and networks for secure withdrawals.",
     "withdrawalAddressesTitle": "Withdrawal addresses",
-    "withdrawalSecurity": "Withdrawal security"
+    "withdrawalSecurity": "Withdrawal security",
+    "namePlaceholder": "e.g. My Ledger"
   },
   "Support": {
     "title": "Support",
