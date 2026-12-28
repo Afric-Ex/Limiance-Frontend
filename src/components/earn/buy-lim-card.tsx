@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useRouter } from "next/navigation";
-import { FaCreditCard, FaHandshake } from "react-icons/fa6";
+import { FaHandshake } from "react-icons/fa6";
 import { SiTether } from "react-icons/si";
 import {
   MethodOptionList,
@@ -22,7 +22,6 @@ const BUY_CTA_CLASS =
  * Method chooser for buying LIM. Each row routes into a flow that already
  * exists in the app — nothing here reinvents payments:
  *  - USDT → the in-app Buy LIM flow (server-quoted conversion)
- *  - Bank card → the Monabe NGN deposit flow, deep-linked with asset=LIM
  *  - P2P → USDT is traded there, then converted; LIM itself is not a P2P
  *    asset yet and the row says so instead of pretending otherwise.
  */
@@ -55,12 +54,6 @@ export function BuyLimCard() {
       badgeClass: BUY_BADGE_CLASS,
       description: `Balance: ${balanceText}|Instant conversion at the live platform rate.`,
       onSelect: () => router.push("/assets/earn/buy"),
-    },
-    {
-      icon: <FaCreditCard className="text-primary" size={20} />,
-      title: "Bank card",
-      description: `Fund with Naira (NGN) by card.|Receive ${LIM_SYMBOL} directly — pre-selected for you.`,
-      onSelect: () => router.push("/transactions/fiat-deposit?tab=card&asset=LIM"),
     },
     {
       icon: <FaHandshake className="text-primary" size={20} />,

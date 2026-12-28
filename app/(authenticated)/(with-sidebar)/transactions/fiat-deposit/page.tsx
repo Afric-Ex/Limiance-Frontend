@@ -24,7 +24,6 @@ import { MdOutlineHelp } from "react-icons/md";
 import { IoMdInformationCircleOutline } from "react-icons/io";
 import classes from "@/src/styles/assets-margin.module.css";
 import { FiatBankDeposit } from "@/src/components/fiat/fiat-bank-deposit";
-import { FiatCardDeposit } from "@/src/components/fiat/fiat-card-deposit";
 import { FiatCngnDeposit } from "@/src/components/fiat/fiat-cngn-deposit";
 import { PageSuspense } from "@/src/components/shared/page-suspense";
 import { DepositSkeleton } from "@/src/components/skeletons/orders";
@@ -32,7 +31,6 @@ import { useInfiniteList } from "@/src/hooks/use-infinite-list";
 import { InfiniteScrollTrigger } from "@/src/components/shared/infinite-scroll-trigger";
 import { fiatKeys, fiatService } from "@/src/services/fiat";
 import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
-import { useSearchParams } from "next/navigation";
 
 const faqs = [
   {
@@ -76,14 +74,6 @@ function FiatDepositInner() {
   const tt = useTranslations("Transactions");
   const [selectedTransaction, setSelectedTransaction] = useState<any | null>(null);
   const limit = 30;
-  const searchParams = useSearchParams();
-  const defaultTab = searchParams.get("tab") === "card" ? "card" : "bank";
-  // Deep link from other pages (e.g. Earn LIM → card with ?asset=LIM). Only a
-  // plain ticker is accepted so junk in the URL can never reach the quote call.
-  const rawAsset = searchParams.get("asset") ?? "";
-  const requestedAsset = /^[a-z0-9]{2,12}$/i.test(rawAsset.trim())
-    ? rawAsset.trim().toUpperCase()
-    : undefined;
 
   const {
     items: history,
@@ -118,17 +108,13 @@ function FiatDepositInner() {
       {/* Tabs + FAQ grid */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 max-[1150px]:gap-4 items-start max-[1150px]:flex max-[1150px]:flex-col">
         <div className="flex flex-col gap-4 w-full min-w-0">
-          <Tabs keepMounted={false} classNames={classes} defaultValue={defaultTab}>
+          <Tabs keepMounted={false} classNames={classes} defaultValue="bank">
             <TabsList>
               <TabsTab value="bank">{t("bankTransfer")}</TabsTab>
-              <TabsTab value="card">{t("card")}</TabsTab>
               <TabsTab value="cngn">cNGN</TabsTab>
             </TabsList>
             <TabsPanel value="bank" pt="lg">
               <FiatBankDeposit />
-            </TabsPanel>
-            <TabsPanel value="card" pt="lg">
-              <FiatCardDeposit defaultSymbol={requestedAsset} />
             </TabsPanel>
             <TabsPanel value="cngn" pt="lg">
               <FiatCngnDeposit />

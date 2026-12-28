@@ -5,7 +5,7 @@ import Link from "next/link";
 import { MdOutlineSwapHoriz, MdArrowForward } from "react-icons/md";
 import { IoSparklesOutline, IoShieldCheckmarkOutline } from "react-icons/io5";
 import { LuRepeat } from "react-icons/lu";
-import { FiCreditCard } from "react-icons/fi";
+import { MdAccountBalance } from "react-icons/md";
 import { PageSuspense } from "@/src/components/shared/page-suspense";
 import { KycRequiredGate } from "@/src/components/shared/kyc-required-gate";
 import { BuyCryptoSkeleton } from "@/src/components/skeletons/with-sidebar";
@@ -209,7 +209,7 @@ function BuyCryptoInner() {
               <div className="flex items-center bg-white/[0.03] border border-white/[0.08] rounded-xl h-[56px] px-4 gap-3 cursor-pointer hover:border-white/[0.18] transition-all justify-between">
                 <div className="flex items-center gap-3">
                   <span className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
-                    <FiCreditCard size={16} className="text-primary" />
+                    <MdAccountBalance size={16} className="text-primary" />
                   </span>
                   <span className="text-sm font-semibold text-white">{t("bankTransfer")}</span>
                 </div>
