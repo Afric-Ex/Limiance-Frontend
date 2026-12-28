@@ -582,7 +582,6 @@ export const EarnTab = ({
                             <div className="flex min-w-0 items-center gap-3">
                               <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/[0.08] bg-white/[0.03] text-xs font-bold text-primary">
                                 {project.logo_url ? (
-                                  // eslint-disable-next-line @next/next/no-img-element
                                   <img src={project.logo_url} alt="" className="h-full w-full object-cover" />
                                 ) : (
                                   project.symbol.slice(0, 3) || project.name.slice(0, 1)

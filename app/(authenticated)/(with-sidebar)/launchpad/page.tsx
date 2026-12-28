@@ -36,7 +36,6 @@ export function LaunchpadCard({ project }: { project: LaunchpadProject }) {
       <div className="flex items-start gap-3">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/[0.08] bg-black/25 text-primary">
           {project.logo_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img src={project.logo_url} alt={project.name} className="h-full w-full object-cover" />
           ) : (
             <RiRocketLine size={22} />

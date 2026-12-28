@@ -120,7 +120,7 @@ export default function LaunchpadDetailPage() {
     retry: false,
   });
 
-  const assets = project?.payment_assets ?? [];
+  const assets = useMemo(() => project?.payment_assets ?? [], [project?.payment_assets]);
   const selectedAsset = useMemo(
     () => assets.find((a) => a.symbol === asset) ?? assets[0],
     [assets, asset],
@@ -343,7 +343,6 @@ export default function LaunchpadDetailPage() {
           <div className="flex flex-wrap items-start gap-3">
             <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/[0.08] bg-black/30 text-primary">
               {project.logo_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
                 <img src={project.logo_url} alt={project.name} className="h-full w-full object-cover" />
               ) : (
                 <RiRocketLine size={26} />

@@ -25,10 +25,11 @@ export const EditProfile = () => {
   const [readingPhoto, setReadingPhoto] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const photoRequest = useRef(0);
+  const storedUsername = user?.username ?? "";
 
   useEffect(() => {
-    setUsername(user?.username ?? "");
-  }, [user?.username]);
+    setUsername(storedUsername);
+  }, [storedUsername]);
 
   const { mutate, isPending } = useMutation({
     mutationFn: userService.updateUser,
@@ -75,7 +76,7 @@ export const EditProfile = () => {
 
   return (
     <form
-      className="w-[480px] max-w-[calc(100vw-24px)] overflow-hidden rounded-2xl border border-white/[0.1] bg-[#1b1e25] text-white shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
+      className="w-[480px] max-w-[calc(100vw-24px)] overflow-hidden rounded-2xl border border-white/[0.1] bg-elevated text-white shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
       onSubmit={(event) => {
         event.preventDefault();
         if (!canSave || !user) return;
@@ -162,7 +163,7 @@ export const EditProfile = () => {
               disabled={isPending}
               aria-invalid={username.length > 0 && !validUsername}
               aria-describedby="nickname-hint"
-              className="h-12 w-full rounded-xl border border-white/[0.12] bg-[#15181e] px-3.5 pr-16 text-sm text-white outline-none transition-colors placeholder:text-white/35 hover:border-white/25 focus:border-primary focus:ring-2 focus:ring-primary/20"
+              className="h-12 w-full rounded-xl border border-white/[0.12] bg-surface px-3.5 pr-16 text-sm text-white outline-none transition-colors placeholder:text-white/35 hover:border-white/25 focus:border-primary focus:ring-2 focus:ring-primary/20"
             />
             <span aria-hidden="true" className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs tabular-nums text-white/45">
               {username.length}/40

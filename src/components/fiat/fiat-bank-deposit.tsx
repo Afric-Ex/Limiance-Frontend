@@ -5,7 +5,6 @@ import { Button, NumberInput, Select } from "@mantine/core";
 import { FiCreditCard } from "react-icons/fi";
 import { MdOutlineContentCopy, MdOutlineTimer } from "react-icons/md";
 import { IoMdInformationCircleOutline } from "react-icons/io";
-import { IoChevronDownOutline } from "react-icons/io5";
 import { Copy } from "../shared/copy";
 import { useFiatBankDeposit } from "@/src/hooks/use-fiat-deposit";
 import { FiatAssetSelector } from "./fiat-asset-selector";
