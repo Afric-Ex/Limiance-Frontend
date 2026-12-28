@@ -124,10 +124,15 @@ function WithdrawalInner() {
     withdrawableAmountAfterNetworkFee,
     networkFee,
     networkFeeUsd,
+    withdrawalFee,
+    withdrawalFeeUsd,
+    platformNetworkFee,
     networkFeeKnown,
     networkFeeLoading,
     minimumWithdrawal,
     minimumWithdrawalUsd,
+    maxWithdrawal,
+    maxWithdrawalUsd,
     withdrawalLimits,
     withdrawalLimitsLoading,
     walletType,
@@ -547,77 +552,144 @@ function WithdrawalInner() {
                       </span>
                     </div>
                     <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.04]">
-                      <span className="text-sm text-white/50">Network Fee</span>
-                      <span className="text-sm font-bold text-white/70">
-                        {networkFeeLoading
-                          ? "Calculating..."
-                          : networkFeeKnown
-                            ? networkFee.toFixed(6)
-                            : "—"}{" "}
+                      <span className="text-sm text-white/50">Maximum Withdrawal</span>
+                      <span className="text-sm font-bold text-white/80">
+                        {maxWithdrawal > 0
+                          ? maxWithdrawal.toFixed(6)
+                          : maxWithdrawalUsd > 0
+                            ? `$${maxWithdrawalUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+                            : "KYC Tier Cap"}{" "}
                         <span className="text-white/40 font-medium text-xs">
-                          {selectedCoin?.symbol}
-                          {networkFeeUsd > 0 ? ` ($${networkFeeUsd.toFixed(2)} USD)` : ""}
+                          {maxWithdrawal > 0 ? selectedCoin?.symbol : ""}
+                          {maxWithdrawal > 0 && maxWithdrawalUsd > 0
+                            ? ` ($${maxWithdrawalUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })} USD)`
+                            : maxWithdrawalUsd > 0 && maxWithdrawal === 0
+                              ? "USD"
+                              : ""}
                         </span>
                       </span>
                     </div>
+                    <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.04]">
+                      <span className="text-sm text-white/50">Withdrawal Fee</span>
+                      <span className="text-sm font-bold text-white/70">
+                        {networkFeeLoading
+                          ? "Calculating..."
+                          : withdrawalFee > 0
+                            ? withdrawalFee.toFixed(6)
+                            : networkFeeKnown
+                              ? networkFee.toFixed(6)
+                              : "—"}{" "}
+                        <span className="text-white/40 font-medium text-xs">
+                          {selectedCoin?.symbol}
+                          {withdrawalFeeUsd > 0 ? ` ($${withdrawalFeeUsd.toFixed(2)} USD)` : ""}
+                        </span>
+                      </span>
+                    </div>
+                    {platformNetworkFee > 0 && (
+                      <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.04]">
+                        <span className="text-sm text-white/50">Network Fee</span>
+                        <span className="text-sm font-bold text-white/70">
+                          {platformNetworkFee.toFixed(6)}{" "}
+                          <span className="text-white/40 font-medium text-xs">{selectedCoin?.symbol}</span>
+                        </span>
+                      </div>
+                    )}
                     {selectedCoin?.symbol && (
                       <>
-                        <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.04]">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm text-white/50">
-                              24h {selectedCoin.symbol} Limit
-                            </span>
-                            <InfoTooltip label={`24-hour rolling withdrawal cap for ${selectedCoin.symbol} in USD.`} />
-                          </div>
-                          <span className="text-xs font-medium text-white/70 text-right">
-                            {withdrawalLimitsLoading ? (
-                              "Loading..."
-                            ) : withdrawalLimits?.assetDailyLimitUsd > 0 ? (
-                              <>
-                                <span className="text-white/50">Used </span>
-                                <span className="font-bold text-white">
-                                  ${Number(withdrawalLimits.assetDailyUsedUsd ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                        {(() => {
+                          const assetLimit = Number(withdrawalLimits?.assetDailyLimitUsd ?? 0);
+                          const assetUsed = Number(withdrawalLimits?.assetDailyUsedUsd ?? 0);
+                          const assetPct = assetLimit > 0 ? Math.min(100, (assetUsed / assetLimit) * 100) : 0;
+                          const assetBarColor =
+                            assetPct >= 95 ? "bg-error-1" : assetPct >= 80 ? "bg-warning-1" : "bg-success-6";
+                          return (
+                            <div className="flex flex-col gap-2 px-4 py-3 border-b border-white/[0.04]">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-sm text-white/50">
+                                    24h {selectedCoin.symbol} Limit
+                                  </span>
+                                  <InfoTooltip label={`24-hour rolling withdrawal cap for ${selectedCoin.symbol} in USD.`} />
+                                </div>
+                                <span className="text-xs font-medium text-white/70 text-right">
+                                  {withdrawalLimitsLoading ? (
+                                    "Loading..."
+                                  ) : assetLimit > 0 ? (
+                                    <>
+                                      <span className="text-white/50">Used </span>
+                                      <span className="font-bold text-white">
+                                        ${assetUsed.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                                      </span>
+                                      <span className="text-white/40"> / ${assetLimit.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                                      <span className="block text-[11px] text-success-6 font-semibold">
+                                        Remaining: ${Number(withdrawalLimits?.assetDailyRemainingUsd ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <span className="text-white/50">
+                                      Used ${assetUsed.toLocaleString(undefined, { maximumFractionDigits: 2 })} · Capped by KYC tier
+                                    </span>
+                                  )}
                                 </span>
-                                <span className="text-white/40"> / ${Number(withdrawalLimits.assetDailyLimitUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
-                                <span className="block text-[11px] text-success-6 font-semibold">
-                                  Remaining: ${Number(withdrawalLimits.assetDailyRemainingUsd ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
+                              </div>
+                              {!withdrawalLimitsLoading && assetLimit > 0 && (
+                                <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full transition-all duration-300 ${assetBarColor}`}
+                                    style={{ width: `${assetPct}%` }}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+                        {(() => {
+                          const kycLimit = Number(withdrawalLimits?.kycDailyLimitUsd ?? 0);
+                          const kycUsed = Number(withdrawalLimits?.kycDailyUsedUsd ?? 0);
+                          const kycPct = kycLimit > 0 ? Math.min(100, (kycUsed / kycLimit) * 100) : 0;
+                          const kycBarColor =
+                            kycPct >= 95 ? "bg-error-1" : kycPct >= 80 ? "bg-warning-1" : "bg-primary";
+                          return (
+                            <div className="flex flex-col gap-2 px-4 py-3 border-b border-white/[0.04]">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-sm text-white/50">
+                                    Daily KYC Limit {withdrawalLimits?.kycTier ? `(Tier ${withdrawalLimits.kycTier})` : ""}
+                                  </span>
+                                  <InfoTooltip label="Your overall 24h withdrawal limit across all tokens is locked to your verified KYC tier." />
+                                </div>
+                                <span className="text-xs font-medium text-white/70 text-right">
+                                  {withdrawalLimitsLoading ? (
+                                    "Loading..."
+                                  ) : withdrawalLimits?.kycUnlimited ? (
+                                    <span className="text-success-6 font-semibold">Unlimited (KYC Tier {withdrawalLimits.kycTier})</span>
+                                  ) : kycLimit > 0 ? (
+                                    <>
+                                      <span className="text-white/50">Used </span>
+                                      <span className="font-bold text-white">
+                                        ${kycUsed.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                                      </span>
+                                      <span className="text-white/40"> / ${kycLimit.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
+                                      <span className="block text-[11px] text-primary font-semibold">
+                                        Remaining: ${Number(withdrawalLimits?.kycDailyRemainingUsd ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
+                                      </span>
+                                    </>
+                                  ) : (
+                                    <span className="text-warning-1 font-semibold">Complete KYC to unlock withdrawals</span>
+                                  )}
                                 </span>
-                              </>
-                            ) : (
-                              <span className="text-white/50">
-                                Used ${Number(withdrawalLimits?.assetDailyUsedUsd ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} · Capped by KYC tier
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.04]">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm text-white/50">
-                              Daily KYC Limit {withdrawalLimits?.kycTier ? `(Tier ${withdrawalLimits.kycTier})` : ""}
-                            </span>
-                            <InfoTooltip label="Your overall 24h withdrawal limit across all tokens is locked to your verified KYC tier." />
-                          </div>
-                          <span className="text-xs font-medium text-white/70 text-right">
-                            {withdrawalLimitsLoading ? (
-                              "Loading..."
-                            ) : withdrawalLimits?.kycUnlimited ? (
-                              <span className="text-success-6 font-semibold">Unlimited (KYC Tier {withdrawalLimits.kycTier})</span>
-                            ) : withdrawalLimits?.kycDailyLimitUsd > 0 ? (
-                              <>
-                                <span className="text-white/50">Used </span>
-                                <span className="font-bold text-white">
-                                  ${Number(withdrawalLimits.kycDailyUsedUsd ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}
-                                </span>
-                                <span className="text-white/40"> / ${Number(withdrawalLimits.kycDailyLimitUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
-                                <span className="block text-[11px] text-primary font-semibold">
-                                  Remaining: ${Number(withdrawalLimits.kycDailyRemainingUsd ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} USD
-                                </span>
-                              </>
-                            ) : (
-                              <span className="text-warning-1 font-semibold">Complete KYC to unlock withdrawals</span>
-                            )}
-                          </span>
-                        </div>
+                              </div>
+                              {!withdrawalLimitsLoading && !withdrawalLimits?.kycUnlimited && kycLimit > 0 && (
+                                <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full transition-all duration-300 ${kycBarColor}`}
+                                    style={{ width: `${kycPct}%` }}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </>
                     )}
                     <div className="flex items-center justify-between px-4 py-3">

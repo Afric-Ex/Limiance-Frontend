@@ -291,14 +291,20 @@ export const useWithdrawal = () => {
 
   const feeAssetFromLimits = readNumber(withdrawalLimitsData, "feeAssetAmount");
   const networkFeeUsd = readNumber(withdrawalLimitsData, "feeUsd") ?? 0;
+  const tokenPriceUsd = readNumber(withdrawalLimitsData, "tokenPriceUsd") ?? 0;
+  const maxSingleUsd = readNumber(withdrawalLimitsData, "maxSingleUsd") ?? 0;
+  const assetDailyLimitUsd = readNumber(withdrawalLimitsData, "assetDailyLimitUsd") ?? 0;
+  const effectiveMaxUsd = maxSingleUsd > 0 ? maxSingleUsd : assetDailyLimitUsd;
+  const maxWithdrawal =
+    tokenPriceUsd > 0 && effectiveMaxUsd > 0 ? effectiveMaxUsd / tokenPriceUsd : 0;
+  const maxWithdrawalUsd = effectiveMaxUsd;
+
   const amount = +(form.values.amount || 0);
   const feeRate = feeRateForSourceWallet;
-  const networkFee =
-    feeAssetFromLimits !== null && feeAssetFromLimits > 0
-      ? feeAssetFromLimits
-      : feeRate !== null
-        ? amount * feeRate
-        : 0;
+  const withdrawalFee = feeAssetFromLimits !== null && feeAssetFromLimits > 0 ? feeAssetFromLimits : 0;
+  const withdrawalFeeUsd = networkFeeUsd;
+  const platformNetworkFee = feeRate !== null && feeRate > 0 ? amount * feeRate : 0;
+  const networkFee = withdrawalFee > 0 ? withdrawalFee : platformNetworkFee;
   // null rate means the backend never told us, which is not the same as a zero fee.
   const networkFeeKnown = (feeAssetFromLimits !== null && feeAssetFromLimits >= 0) || feeRate !== null;
 
@@ -308,10 +314,15 @@ export const useWithdrawal = () => {
     withdrawableAmountAfterNetworkFee,
     networkFee,
     networkFeeUsd,
+    withdrawalFee,
+    withdrawalFeeUsd,
+    platformNetworkFee,
     networkFeeKnown,
     networkFeeLoading: networkFeeLoading || withdrawalLimitsLoading,
     minimumWithdrawal,
     minimumWithdrawalUsd,
+    maxWithdrawal,
+    maxWithdrawalUsd,
     minWithdrawLoading,
     withdrawalLimits: withdrawalLimitsData ?? null,
     withdrawalLimitsLoading,
