@@ -188,7 +188,24 @@ export const fiatService = {
     end_date?: string;
   }) => {
     const response = await api.get("wallet/fiat/history", { params });
-    return response.data;
+    const body = response.data;
+    const envelope = body?.data ?? body;
+    const list = Array.isArray(envelope) ? envelope :
+      envelope?.transactions ?? envelope?.history ?? envelope?.items ?? envelope?.results ?? envelope?.data;
+    if (!Array.isArray(list)) return body;
+    return {
+      ...body,
+      totalRecords: body?.totalRecords ?? envelope?.totalRecords,
+      data: list.map((item: any) => ({
+        ...item,
+        id: item.id ?? item._id ?? item.transactionReference ?? item.reference,
+        createdAt: item.createdAt ?? item.created_at ?? item.dateCreated,
+        fiatAmount: item.fiatAmount ?? item.fiat_amount,
+        assetAmount: item.assetAmount ?? item.asset_amount,
+        asset: item.asset ?? item.symbol,
+        currency: item.currency ?? item.fiatCurrency,
+      })),
+    };
   },
 
   /** Nigerian banks supported by the cNGN redemption rails. */

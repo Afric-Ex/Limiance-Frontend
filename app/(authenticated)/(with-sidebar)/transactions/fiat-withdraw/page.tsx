@@ -32,6 +32,8 @@ import { useInfiniteList } from "@/src/hooks/use-infinite-list";
 import { InfiniteScrollTrigger } from "@/src/components/shared/infinite-scroll-trigger";
 import { fiatKeys, fiatService } from "@/src/services/fiat";
 import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
+import { FiatCngnWithdrawal } from "@/src/components/fiat/fiat-cngn-withdrawal";
+import { unwrapObject } from "@/src/lib/api-response";
 
 const faqs = [
   {
@@ -77,6 +79,8 @@ const StatusBadge = ({ status }: { status: string }) => {
 };
 
 function FiatWithdrawInner() {
+  const [cngn, setCngn] = useState(false);
+  const [accountLookupError, setAccountLookupError] = useState(false);
   const t = useTranslations("Withdrawal");
   const tt = useTranslations("Transactions");
   const [selectedTransaction, setSelectedTransaction] = useState<any | null>(null);
@@ -95,6 +99,8 @@ function FiatWithdrawInner() {
   const { setFieldValue } = form;
 
   useEffect(() => {
+    setFieldValue("accountName", "");
+    setAccountLookupError(false);
     const cleanNum = (accountNumber || "").replace(/\D/g, "");
     if (cleanNum.length !== 10 || !bankCode) {
       setResolvingAccount(false);
@@ -107,13 +113,15 @@ function FiatWithdrawInner() {
       .resolveAccount({ accountNumber: cleanNum, bankCode })
       .then((res) => {
         if (cancelled) return;
-        const resolvedName = res?.data?.accountName;
+        const resolvedName = unwrapObject<{ accountName?: string }>(res)?.accountName;
         if (resolvedName) {
           setFieldValue("accountName", resolvedName);
+        } else {
+          setAccountLookupError(true);
         }
       })
       .catch(() => {
-        // Keep manual entry available if lookup fails
+        if (!cancelled) setAccountLookupError(true);
       })
       .finally(() => {
         if (!cancelled) setResolvingAccount(false);
@@ -178,6 +186,11 @@ function FiatWithdrawInner() {
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 max-[1150px]:gap-4 items-start max-[1150px]:flex max-[1150px]:flex-col">
         {/* Left: Form */}
         <div className="flex flex-col gap-4 w-full min-w-0">
+          <div className="flex gap-2" aria-label="Withdrawal rail">
+            <Button variant={cngn ? "subtle" : "filled"} onClick={() => setCngn(false)}>Bank withdrawal</Button>
+            <Button variant={cngn ? "filled" : "subtle"} onClick={() => setCngn(true)}>cNGN</Button>
+          </div>
+          {cngn ? <FiatCngnWithdrawal /> : (
           <div className="bg-[#181a20] border border-white/[0.06] rounded-2xl p-6 flex flex-col gap-6">
             <div className="flex flex-col gap-1">
               <h3 className="text-base font-bold text-white">{t("withdrawalDetails")}</h3>
@@ -273,6 +286,9 @@ function FiatWithdrawInner() {
               </label>
               <TextInput
                 placeholder={t("accountNamePlaceholder")}
+                readOnly
+                disabled={resolvingAccount}
+                error={accountLookupError ? "Unable to verify account. Check the bank and account number." : undefined}
                 classNames={{ input: inputClass }}
                 {...form.getInputProps("accountName")}
               />
@@ -318,6 +334,7 @@ function FiatWithdrawInner() {
               {t("requiresKycNote")}
             </p>
           </div>
+          )}
 
           <div className="flex items-start gap-2 rounded-xl border border-white/[0.04] bg-white/[0.02] p-4">
             <IoMdInformationCircleOutline size={16} className="text-primary shrink-0 mt-0.5" />

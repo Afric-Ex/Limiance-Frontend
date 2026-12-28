@@ -40,6 +40,7 @@ import { BalanceNotice } from "@/src/components/shared/balance-notice";
 import { WalletDropdown } from "@/src/components/assets/wallet-dropdown";
 import { assetKeys, asset } from "@/src/services/asset";
 import { usePortfolioWs } from "@/src/hooks/use-portfolio-ws";
+import { isAssetRestricted } from "@/src/lib/account-restrictions";
 import { useQuery } from "@tanstack/react-query";
 import { truncateCryptoAddress, isZeroAddress } from "@/src/utils/truncate-address";
 import { useInfiniteList } from "@/src/hooks/use-infinite-list";
@@ -147,6 +148,7 @@ function WithdrawalInner() {
     ? parseFloat(coinPortfolio?.spotBalance ?? "0")
     : parseFloat(coinPortfolio?.fundingBalance ?? "0");
   const assetBalanceLoading = portfolioLoading;
+  const assetRestricted = isAssetRestricted(coinPortfolio);
 
   const limit = 30;
   const transactionType = "withdrawal" as const;
@@ -389,6 +391,7 @@ function WithdrawalInner() {
               <StepBadge num={3} />
               <h2 className="text-base font-bold text-white">Withdrawal Details</h2>
             </div>
+            {assetRestricted && <p role="alert" className="text-sm text-warning-1">Withdrawals for this asset are suspended.</p>}
 
             {!selectedWhitelistChain ? (
               <p className="text-sm text-white/40">Select a chain above</p>
@@ -674,6 +677,7 @@ function WithdrawalInner() {
               className="!h-[56px] !rounded-xl !bg-primary hover:!bg-primary/90 hover:!shadow-[0_0_16px_rgba(77,119,240,0.3)] !text-white !font-bold !transition-all active:!scale-[0.98] disabled:!opacity-40"
               loading={emailVerificationLoading}
               disabled={
+                assetRestricted ||
                 withdrawalWalletLoading ||
                 !resolvedWalletId ||
                 !form.values.address.trim() ||

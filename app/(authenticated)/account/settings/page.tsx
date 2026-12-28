@@ -159,18 +159,6 @@ function SettingsPageInner() {
     [timezones, tzValue]
   );
 
-  // Restore local display currency preference on mount
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("limiance_display_currency") as DisplayCurrency | null;
-      if (saved && DISPLAY_CURRENCIES.includes(saved)) {
-        setCurrency(saved);
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-  }, [setCurrency]);
-
   // Seed from API
   useEffect(() => {
     if (!settings) return;
