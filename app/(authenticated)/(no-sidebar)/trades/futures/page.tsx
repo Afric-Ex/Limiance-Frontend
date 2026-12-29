@@ -495,7 +495,15 @@ function FuturesTradesInner() {
   // loaded successfully. While they are loading (slow/unresponsive server) or
   // the fetch failed, the page stays in its loading state instead of assuming
   // the user has no futures account and prompting them to create one.
-  const futuresAccountResolved = hydrated && !userLoading && !userError && user !== null;
+  // Once resolved, stay resolved: background user refreshes (e.g. the 30s
+  // account-restriction poll) flip `userLoading` and must not swap the trade
+  // screen for the skeleton and wipe in-progress form/chart state.
+  const [futuresAccountResolved, setFuturesAccountResolved] = useState(false);
+  useEffect(() => {
+    if (hydrated && !userLoading && !userError && user !== null) {
+      setFuturesAccountResolved(true);
+    }
+  }, [hydrated, userLoading, userError, user]);
 
   const { data: positionModeData, refetch: refetchPositionMode } = useQuery({
     queryKey: tradingKeys.futuresPositionMode,
