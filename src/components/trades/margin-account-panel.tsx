@@ -10,7 +10,6 @@ import { readList } from "@/src/lib/api-response";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { openUnifiedAccountModal } from "./fee-risk-banner";
-import { mergeLiveOpenOrders } from "@/src/lib/trades/order-event-sync";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
 import { MarginBorrowRepayModal } from "./margin-borrow-repay-modal";
 import { MarginTransferModal } from "./margin-transfer-modal";
@@ -94,15 +93,6 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
   const marginBalance = balances["margin"];
   const balLoading = portLoading;
 
-  const { data: openOrders } = useQuery({
-    queryKey: tradingKeys.openOrders(undefined, "margin"),
-    queryFn: () => tradingService.fetchMarginOpenOrders({}),
-    select: (res: any) =>
-      mergeLiveOpenOrders(res?.data ?? [], { market: "margin" }),
-    retry: false,
-    throwOnError: false,
-  });
-
   const { data: borrowHistory, isLoading: borrowLoading } = useQuery({
     queryKey: tradingKeys.marginBorrowHistory,
     queryFn: () => tradingService.marginBorrowHistory(),
@@ -155,6 +145,44 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
     enabled: panelTab === "conditional",
     retry: false,
     throwOnError: false,
+  });
+
+  const { data: positionRows = [], isLoading: positionsLoading } = useQuery({
+    queryKey: ["margin-positions"],
+    queryFn: () => tradingService.marginPositions(),
+    select: (res: any) => (Array.isArray(res) ? res : readList<Record<string, any>>(res)),
+    refetchInterval: 5000,
+    retry: false,
+    throwOnError: false,
+  });
+
+  const { mutate: closePosition, isPending: closingPosition } = useMutation({
+    mutationFn: (pos: any) => {
+      const rawPair = String(pos?.pair ?? pos?.symbol ?? "");
+      const pairBase = pos?.base || rawPair.split(/[/_-]/)[0] || "";
+      const pairQuote = pos?.quote || rawPair.split(/[/_-]/)[1] || "USDT";
+      return tradingService.closeMarginPosition({
+        base: pairBase,
+        quote: pairQuote,
+        side: String(pos?.side ?? ""),
+        quantity: Number(pos?.quantity ?? pos?.size ?? 0),
+      });
+    },
+    onSuccess: (res: any) => {
+      queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-account"] });
+      refreshBalances();
+      if (res?.flipped) {
+        errorMessageHandler(new Error("Close order created an opposing margin position — please review your open positions."));
+        return;
+      }
+      if (res?.closed === false) {
+        errorMessageHandler(new Error("Close order submitted, but the margin position is still open."));
+        return;
+      }
+      successNotification(t("positionClosed"));
+    },
+    onError: (err) => errorMessageHandler(err),
   });
 
   const { mutate: cancelConditional, isPending: cancellingConditional } = useMutation({
@@ -583,45 +611,75 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
                 <TableTr>
                   <TableTh>{t("pair")}</TableTh>
                   <TableTh>{t("side")}</TableTh>
-                  <TableTh>{t("type")}</TableTh>
-                  <TableTh>{t("price")}</TableTh>
-                  <TableTh>{t("quantity")}</TableTh>
+                  <TableTh>{t("size")}</TableTh>
+                  <TableTh>{t("entryPrice")}</TableTh>
+                  <TableTh>{t("markPrice")}</TableTh>
                   <TableTh>{t("leverage")}</TableTh>
-                  <TableTh>{t("status")}</TableTh>
+                  <TableTh>Margin Used</TableTh>
+                  <TableTh>Unrealized P&L</TableTh>
+                  <TableTh>{t("action")}</TableTh>
                 </TableTr>
               </thead>
               <tbody>
-                {!openOrders?.length ? (
+                {positionsLoading ? (
+                  <TableTr><TableTd colSpan={9}><div className="py-8 flex justify-center"><Skeleton variant="table-row" count={3} columns={9} className="w-full" /></div></TableTd></TableTr>
+                ) : !positionRows.length ? (
                   <TableTr>
-                    <TableTd colSpan={7}>
+                    <TableTd colSpan={9}>
                       <div className="py-10 flex items-center justify-center">
                         <p className="text-xs text-white/30">{t("noOpenMarginPositions")}</p>
                       </div>
                     </TableTd>
                   </TableTr>
                 ) : (
-                  openOrders.map((o: any, i: number) => (
-                    <TableTr key={o.id ?? i}>
-                      <TableTd><span className="font-semibold text-white">{o.pair ?? `${o.base}/${o.quote}`}</span></TableTd>
-                      <TableTd>
-                        <span className={clsx("text-xs font-bold uppercase", isBuy(o.side) ? "text-success-6" : "text-error-1")}>
-                          {o.side}
-                        </span>
-                      </TableTd>
-                      <TableTd><span className="text-white/70 capitalize">{o.type}</span></TableTd>
-                      <TableTd><span className="text-white/90 tabular-nums">{parseNum(o.price).toLocaleString("en-US", { minimumFractionDigits: 2 })}</span></TableTd>
-                      <TableTd><span className="text-white/90 tabular-nums">{o.amount ?? o.quantity}</span></TableTd>
-                      <TableTd><span className="text-white/70">{o.leverage ? `${o.leverage}x` : "—"}</span></TableTd>
-                      <TableTd>
-                        <span className={clsx(
-                          "text-2xs font-bold px-2 py-0.5 rounded-full",
-                          String(o.status).toLowerCase() === "filled"    ? "bg-success-6/15 text-success-6" :
-                          String(o.status).toLowerCase() === "cancelled" ? "bg-error-1/15 text-error-1" :
-                                                                            "bg-white/10 text-white/50"
-                        )}>{o.status ?? "open"}</span>
-                      </TableTd>
-                    </TableTr>
-                  ))
+                  positionRows.map((p: any, i: number) => {
+                    const sideLabel = String(p.side ?? "");
+                    const isLong = isBuy(sideLabel) || /long/i.test(sideLabel);
+                    const rawPair = String(p.pair ?? p.symbol ?? "");
+                    const pairText = rawPair || `${p.base ?? ""}/${p.quote ?? "USDT"}`;
+                    const sizeVal = parseNum(p.quantity ?? p.size);
+                    const entryPrice = parseNum(p.entryPrice ?? p.entry_price ?? p.price);
+                    const markPrice = parseNum(p.markPrice ?? p.mark_price);
+                    const leverageVal = parseNum(p.leverage) || 1;
+                    const marginUsed = parseNum(p.marginUsed ?? p.margin_used ?? p.initialMargin ?? p.initial_margin ?? p.margin);
+                    const pnlRaw = p.unrealizedPnl ?? p.unrealized_pnl ?? p.unrealized_pnl_quote ?? p.pnl;
+                    const pnl = pnlRaw !== undefined && pnlRaw !== null
+                      ? parseNum(pnlRaw)
+                      : markPrice > 0 && entryPrice > 0 && sizeVal > 0
+                        ? (isLong ? (markPrice - entryPrice) : (entryPrice - markPrice)) * sizeVal
+                        : 0;
+                    const id = p.id ?? p._id ?? p.position_id ?? `${pairText}-${sideLabel}-${i}`;
+                    return (
+                      <TableTr key={String(id)}>
+                        <TableTd><span className="font-semibold text-white">{pairText}</span></TableTd>
+                        <TableTd>
+                          <span className={clsx("text-xs font-bold uppercase", isLong ? "text-success-6" : "text-error-1")}>
+                            {sideLabel || (isLong ? "LONG" : "SHORT")}
+                          </span>
+                        </TableTd>
+                        <TableTd><span className="text-white/90 tabular-nums">{sizeVal.toLocaleString("en-US", { maximumFractionDigits: 8 })}</span></TableTd>
+                        <TableTd><span className="text-white/90 tabular-nums">{entryPrice.toLocaleString("en-US", { maximumFractionDigits: 8 })}</span></TableTd>
+                        <TableTd><span className="text-white/90 tabular-nums">{markPrice > 0 ? markPrice.toLocaleString("en-US", { maximumFractionDigits: 8 }) : "—"}</span></TableTd>
+                        <TableTd><span className="text-white/70">{leverageVal}x</span></TableTd>
+                        <TableTd><span className="text-white/90 tabular-nums">{marginUsed > 0 ? marginUsed.toLocaleString("en-US", { maximumFractionDigits: 6 }) : "—"}</span></TableTd>
+                        <TableTd>
+                          <span className={clsx("tabular-nums font-semibold", pnl >= 0 ? "text-success-6" : "text-error-1")}>
+                            {hideBalances ? "****" : `${pnl >= 0 ? "+" : "-"}${Math.abs(pnl).toLocaleString("en-US", { maximumFractionDigits: 4 })}`}
+                          </span>
+                        </TableTd>
+                        <TableTd>
+                          <button
+                            type="button"
+                            disabled={closingPosition}
+                            onClick={() => closePosition(p)}
+                            className="text-xs font-semibold text-error-1 hover:underline disabled:opacity-40"
+                          >
+                            {t("closePosition")}
+                          </button>
+                        </TableTd>
+                      </TableTr>
+                    );
+                  })
                 )}
               </tbody>
             </Table>

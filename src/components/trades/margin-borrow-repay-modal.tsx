@@ -115,6 +115,20 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
   const borrowInvalid = noCollateral || exceedsMax || !enteredAmount || enteredAmount <= 0;
   const repayInvalid  = !isBorrowTab && (!enteredAmount || enteredAmount <= 0 || enteredAmount > maxRepayable);
 
+  const invalidateMarginCaches = () => {
+    refreshBalances();
+    queryClient.invalidateQueries({ queryKey: ["portfolio"] });
+    queryClient.invalidateQueries({ queryKey: ["margin-balance"] });
+    queryClient.invalidateQueries({ queryKey: ["balance"] });
+    queryClient.invalidateQueries({ queryKey: ["margin-account"] });
+    queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
+    queryClient.invalidateQueries({ queryKey: tradingKeys.marginBorrowHistory });
+    queryClient.invalidateQueries({ queryKey: tradingKeys.marginCollateral });
+    queryClient.invalidateQueries({ queryKey: tradingKeys.marginSettings });
+    queryClient.invalidateQueries({ queryKey: ["margin-transactions"] });
+    queryClient.invalidateQueries({ queryKey: ["margin-capital-flow"] });
+  };
+
   const { mutate: handleBorrow, isPending: borrowLoading } = useMutation({
     mutationFn: async () => {
       const res = await tradingService.borrowMargin({
@@ -132,15 +146,10 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
     onSuccess: (_res) => {
       successNotification(t("borrowedSuccessfully", { amount, asset: selectedAsset }));
       // Immediate refresh
-      refreshBalances();
-      queryClient.invalidateQueries({ queryKey: ["portfolio"] });
-      queryClient.invalidateQueries({ queryKey: ["margin-balance"] });
-      queryClient.invalidateQueries({ queryKey: ["balance"] });
-      queryClient.invalidateQueries({ queryKey: tradingKeys.marginBorrowHistory });
+      invalidateMarginCaches();
       // Delayed refresh to catch async backend processing
       setTimeout(() => {
-        refreshBalances();
-        queryClient.invalidateQueries({ queryKey: ["portfolio"] });
+        invalidateMarginCaches();
       }, 2000);
       setAmount("");
       onClose();
@@ -163,14 +172,9 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
     },
     onSuccess: (_res) => {
       successNotification(t("repaidSuccessfully", { amount, asset: selectedAsset }));
-      refreshBalances();
-      queryClient.invalidateQueries({ queryKey: ["portfolio"] });
-      queryClient.invalidateQueries({ queryKey: ["margin-balance"] });
-      queryClient.invalidateQueries({ queryKey: ["balance"] });
-      queryClient.invalidateQueries({ queryKey: tradingKeys.marginBorrowHistory });
+      invalidateMarginCaches();
       setTimeout(() => {
-        refreshBalances();
-        queryClient.invalidateQueries({ queryKey: ["portfolio"] });
+        invalidateMarginCaches();
       }, 2000);
       setAmount("");
       onClose();

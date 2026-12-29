@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader, NumberInput } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { asset } from "@/src/services/asset";
+import { tradingService } from "@/src/services/trading";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import clsx from "clsx";
@@ -40,8 +41,7 @@ export const MarginTransferModal = ({
     initialMode === "spot" ? "spot" : "margin"
   );
   const [amount, setAmount] = useState<number | string>("");
-
-  useQueryClient();
+  const queryClient = useQueryClient();
 
   const { coins: portfolioResponse, refreshBalances } = usePortfolioWs({ coins: true });
 
@@ -101,16 +101,35 @@ export const MarginTransferModal = ({
     setAmount("");
   };
 
+  const isIsolatedTransfer =
+    initialMode === "isolated" && (fromWallet === "margin" || toWallet === "margin");
+
   const { mutate: handleTransfer, isPending: transferLoading } = useMutation({
     mutationFn: () =>
-      asset.internalTransfer({
-        symbol: selectedAsset,
-        fromBalance: fromWallet,
-        toBalance: toWallet,
-        amount: String(amount),
-      }),
+      isIsolatedTransfer
+        ? tradingService.marginIsolatedTransfer({
+            symbol: `${pairBase}/${pairQuote}`.toUpperCase(),
+            asset: selectedAsset,
+            amount: Number(amount),
+            direction: toWallet === "margin" ? "in" : "out",
+          })
+        : asset.internalTransfer({
+            symbol: selectedAsset,
+            fromBalance: fromWallet,
+            toBalance: toWallet,
+            amount: String(amount),
+          }),
     onSuccess: () => {
       successNotification(t("transferredSuccessfully", { amount, asset: selectedAsset }));
+      queryClient.invalidateQueries({ queryKey: ["portfolio"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-account"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-balance"] });
+      queryClient.invalidateQueries({ queryKey: ["balance"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-collateral"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-borrow-history"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-capital-flow"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-transactions"] });
       refreshBalances();
       onClose();
     },

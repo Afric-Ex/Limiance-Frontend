@@ -90,6 +90,7 @@ export const MarginOpenOrders = () => {
     onSuccess: () => {
       successNotification(t("orderCancelled"));
       queryClient.invalidateQueries({ queryKey: tradingKeys.marginOpenOrders });
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginOrderHistory });
       queryClient.invalidateQueries({ queryKey: ["order-history"] });
     },
     onError: (e: any) => errorMessageHandler(e),
