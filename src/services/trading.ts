@@ -1156,6 +1156,19 @@ export const tradingService = {
     return response.data;
   },
 
+  placeSpotTrailingStop: async (data: {
+    symbol: string;
+    side: "BUY" | "SELL";
+    quantity: number;
+    callbackRate: number;
+    triggerPrice?: number;
+    price?: number;
+    timeInForce?: string;
+  }) => {
+    const response = await api.post("trading/spot/trailing_stop", data);
+    return response.data;
+  },
+
   fetchSpotOCOs: async (params?: { page?: number; limit?: number; status?: string }) => {
     const response = await api.get("trading/spot/ocos", { params });
     return response.data;

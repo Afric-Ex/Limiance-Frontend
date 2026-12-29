@@ -240,6 +240,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   const [sellOcoTpLimit, setSellOcoTpLimit] = useState<number | string>("");
   const [buyStopPrice, setBuyStopPrice] = useState<number | string>("");
   const [sellStopPrice, setSellStopPrice] = useState<number | string>("");
+  const [buyCallbackRate, setBuyCallbackRate] = useState<number | string>("");
+  const [sellCallbackRate, setSellCallbackRate] = useState<number | string>("");
+  const [buyActivationPrice, setBuyActivationPrice] = useState<number | string>("");
+  const [sellActivationPrice, setSellActivationPrice] = useState<number | string>("");
   const [postOnly, setPostOnly] = useState(false);
   const [timeInForce, setTimeInForce] = useState<"GTC" | "IOC" | "FOK">("GTC");
   const [conditionalLoading, setConditionalLoading] = useState(false);
@@ -260,6 +264,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     { value: "conditional", label: t("conditional") },
     { value: "stop" as AdvancedTab, label: t("stopLimit") },
     { value: "oco" as AdvancedTab, label: t("oco") },
+    ...(mode === "spot" ? [{ value: "trailing" as AdvancedTab, label: t("trailingStop") }] : []),
     ...(mode === "spot" ? [{ value: "batch" as AdvancedTab, label: t("batchOrder") }] : []),
   ];
 
@@ -271,9 +276,11 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         ? t("tpSl")
         : selectedOrderType === "oco"
           ? t("oco")
-          : selectedOrderType === "batch"
-            ? t("batchOrder")
-            : t(selectedOrderType as "limit" | "market" | "conditional" | "trailing");
+          : selectedOrderType === "trailing"
+            ? t("trailingStop")
+            : selectedOrderType === "batch"
+              ? t("batchOrder")
+              : t(selectedOrderType as "limit" | "market" | "conditional");
 
   const queryClient = useQueryClient();
   const { isEnabled: isConfirmationEnabled } = useTradeConfirmations();
@@ -382,6 +389,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   // back to a stale limit price; OCO uses its entry price.
   const effectivePriceFor = (side: "buy" | "sell"): number => {
     if (effectiveTab === "oco") return parseNum(side === "buy" ? buyOcoPrice : sellOcoPrice);
+    if (effectiveTab === "trailing") {
+      const act = parseNum(side === "buy" ? buyActivationPrice : sellActivationPrice);
+      return act > 0 ? act : parseNum(marketPrice);
+    }
     if (effectiveTab === "market") return parseNum(marketPrice);
     return parseNum(side === "buy" ? buyPrice : sellPrice);
   };
@@ -682,6 +693,23 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             throw new Error("Spot OCO was not recorded by the server");
           }
         }
+        return res;
+      }
+      if (activeTab === "trailing") {
+        const callbackRate = parseNum(side === "buy" ? buyCallbackRate : sellCallbackRate);
+        if (!(callbackRate > 0)) {
+          throw new Error("Callback rate (%) must be greater than 0");
+        }
+        const activationPrice = parseNum(side === "buy" ? buyActivationPrice : sellActivationPrice);
+        const res = await tradingService.placeSpotTrailingStop({
+          symbol: `${base}/${quote}`.toUpperCase(),
+          side: side.toUpperCase() as "BUY" | "SELL",
+          quantity: Number(payload.quantity),
+          callbackRate,
+          ...(activationPrice > 0 ? { triggerPrice: activationPrice } : {}),
+          timeInForce,
+        });
+        assertOrderResponseOk(res, "Spot trailing stop placement failed");
         return res;
       }
       return placeSpotOrderWs({
@@ -1784,6 +1812,11 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
                 <FieldRow maxDecimals={rules.pricePrecision} label={t("stopLimit")} value={buyOcoLimit} onChange={setBuyOcoLimit} unit={quote} color="buy" />
               </>
             )
+          ) : effectiveTab === "trailing" ? (
+            <>
+              <FieldRow maxDecimals={2} label="Callback Rate" value={buyCallbackRate} onChange={setBuyCallbackRate} unit="%" color="buy" />
+              <FieldRow maxDecimals={rules.pricePrecision} label="Activation (opt.)" value={buyActivationPrice} onChange={setBuyActivationPrice} unit={quote} color="buy" />
+            </>
           ) : effectiveTab === "stop" ? (
             <>
               <FieldRow maxDecimals={rules.pricePrecision} label={t("stop")} value={buyStopPrice} onChange={setBuyStopPrice} unit={quote} color="buy" />
@@ -1841,7 +1874,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               buyLoading ||
               !(Number(buyAmount) > 0) ||
               rawQuote === 0 ||
-              (effectiveTab !== "market" && !(effectivePriceFor("buy") > 0)) ||
+              (effectiveTab === "trailing" && !(Number(buyCallbackRate) > 0)) ||
+              (effectiveTab !== "market" && effectiveTab !== "trailing" && !(effectivePriceFor("buy") > 0)) ||
               (rawQuote > 0 && round2(buyTotal) > round2(rawQuote))
             }
             className={clsx(
@@ -1896,6 +1930,11 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
                 <FieldRow maxDecimals={rules.pricePrecision} label={t("stopLimit")} value={sellOcoLimit} onChange={setSellOcoLimit} unit={quote} color="sell" />
               </>
             )
+          ) : effectiveTab === "trailing" ? (
+            <>
+              <FieldRow maxDecimals={2} label="Callback Rate" value={sellCallbackRate} onChange={setSellCallbackRate} unit="%" color="sell" />
+              <FieldRow maxDecimals={rules.pricePrecision} label="Activation (opt.)" value={sellActivationPrice} onChange={setSellActivationPrice} unit={quote} color="sell" />
+            </>
           ) : effectiveTab === "stop" ? (
             <>
               <FieldRow maxDecimals={rules.pricePrecision} label={t("stop")} value={sellStopPrice} onChange={setSellStopPrice} unit={quote} color="sell" />
@@ -1951,6 +1990,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               sellLoading ||
               !(Number(sellAmount) > 0) ||
               rawBase === 0 ||
+              (effectiveTab === "trailing" && !(Number(sellCallbackRate) > 0)) ||
               (rawBase > 0 && round2(parseNum(sellAmount)) > round2(rawBase))
             }
             className={clsx(

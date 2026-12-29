@@ -151,8 +151,8 @@ export function SpotOcoPanel({ pair, mobile = false }: { pair?: string; mobile?:
   const t = useTranslations("Trading");
 
   const { data: ocos = [], isLoading } = useQuery({
-    queryKey: tradingKeys.spotOcos("all"),
-    queryFn: () => tradingService.fetchSpotOCOs({ page: 1, limit: 50 }),
+    queryKey: tradingKeys.spotOcos("open"),
+    queryFn: () => tradingService.fetchSpotOCOs({ page: 1, limit: 50, status: "open" }),
     select: (res) => readList<OcoRecord>(res).map(normalize),
     refetchInterval: 5000,
     retry: false,
