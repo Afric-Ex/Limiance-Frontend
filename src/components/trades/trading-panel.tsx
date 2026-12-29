@@ -1769,7 +1769,7 @@ function TradeHistoryTable({
         : filledQty > 0 && (hasExecId || Number(trade?.price) > 0)
           ? Number(trade?.price ?? 0)
           : 0;
-    const rawFilledVal = Number(first(trade, ["filledValue", "filled_value", "cumExecValue", "executedValue", "total"]));
+    const rawFilledVal = Number(first(trade, ["filledValue", "filled_value", "cumExecValue", "executedValue", "quoteAmount", "quote_amount", "total"]));
     const filledValue =
       Number.isFinite(rawFilledVal) && rawFilledVal > 0
         ? rawFilledVal
