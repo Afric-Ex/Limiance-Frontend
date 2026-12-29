@@ -142,7 +142,13 @@ export const getFilledValue = (order: any) => {
 };
 
 export const getFee = (order: any) => {
-  const val = order?.cumExecFee ?? order?.cumulative_fee ?? order?.cumulativeFee ?? order?.fee;
+  const val =
+    order?.cumExecFee ??
+    order?.cumulative_fee ??
+    order?.cumulativeFee ??
+    order?.feeTotal ??
+    order?.fee_total ??
+    order?.fee;
   if (val === "0" || val === 0 || !val) return null;
   return val;
 };

@@ -172,7 +172,7 @@ function OrderDetailContent({
     ["Order Value", orderTotal != null ? formatOrderNumber(orderTotal) : "—"],
     ["Filled Value", formatOrderNumber(filledValue ?? 0)],
     ["Remaining Qty", String(data.leavesQty ?? data.leaves_quantity ?? data.remainingQuantity ?? "—")],
-    ["Fee", feeVal ? `${formatOrderNumber(feeVal)} ${data.feeCurrency ?? data.fee_currency ?? ""}`.trim() : "—"],
+    ["Fee", feeVal ? `${formatOrderNumber(feeVal)} ${data.feeCurrency ?? data.fee_currency ?? data.feeAsset ?? data.fee_asset ?? ""}`.trim() : "—"],
     ["Time in Force", String(data.timeInForce ?? data.time_in_force ?? "GTC")],
     ["Take Profit", data.takeProfit ? String(data.takeProfit) : "—"],
     ["Stop Loss", data.stopLoss ? String(data.stopLoss) : "—"],
