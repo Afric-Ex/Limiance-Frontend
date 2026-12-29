@@ -5,6 +5,7 @@ import { FilterBar } from "@/src/components/p2p/filter-bar";
 import { AdvertiserProfilePanel } from "@/src/components/p2p/advertiser-profile-panel";
 import { useP2PStore } from "@/src/stores/p2p-store";
 import { P2PLayout } from "@/src/components/p2p/p2p-layout";
+import { NonAdvertiserModal } from "@/src/components/p2p/non-advertiser-modal";
 import { Button, Skeleton } from "@mantine/core";
 import { useOrderListings, useAdvertiserInfo } from "@/src/hooks/p2p/use-p2p";
 import { useRouter } from "next/navigation";
@@ -60,9 +61,15 @@ function P2PMarketplacePageInner() {
     router.push(`/trades/p2p/order/create?adId=${encodeURIComponent(best.id)}&fiatAmount=${encodeURIComponent(amount)}`);
   };
 
-  // The create page routes non-advertisers to registration.
+  const [showAdvertiserModal, setShowAdvertiserModal] = useState(false);
+  const isAdvertiser = Boolean(advertiserData?.data?.data?.id);
+
   const handlePostAd = () => {
     if (isAdvertiserLoading) return;
+    if (!isAdvertiser) {
+      setShowAdvertiserModal(true);
+      return;
+    }
     router.push("/trades/p2p/ads/create");
   };
 
@@ -306,6 +313,11 @@ function P2PMarketplacePageInner() {
         advertiser={selectedAdvertiser}
         onClose={() => setSelectedAdvertiser(null)}
         onRelationshipChange={() => setRelationshipRefreshKey((value) => value + 1)}
+      />
+      <NonAdvertiserModal
+        isOpen={showAdvertiserModal}
+        onClose={() => setShowAdvertiserModal(false)}
+        onBack={() => setShowAdvertiserModal(false)}
       />
     </P2PLayout>
   );

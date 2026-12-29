@@ -18,6 +18,7 @@ import {
 import { useP2PMatchRoom } from "@/src/hooks/p2p/use-p2p-realtime";
 import { useQuery } from "@tanstack/react-query";
 import { p2p, p2pKey } from "@/src/services/p2p";
+import { asset as assetService } from "@/src/services/asset";
 import toast from "react-hot-toast";
 import { useUserStore } from "@/src/stores/user-store";
 import { hasReviewForOrder, saveP2PReview } from "@/src/lib/p2p-user-actions";
@@ -525,6 +526,30 @@ function OrderRoomPageInner() {
   );
   const canReview = Boolean(counterpartyId) && !isSelfReview;
 
+  const { data: platformFeesData } = useQuery({
+    queryKey: ["trading", "platform_fees"],
+    queryFn: () => assetService.platformFees(),
+    staleTime: 5 * 60 * 1000,
+    enabled: Boolean(order),
+  });
+
+  const p2pTradeFee = (() => {
+    const explicitFee = Number(order?.fee);
+    if (Number.isFinite(explicitFee) && explicitFee > 0) return explicitFee;
+    const rows: any[] = Array.isArray((platformFeesData as any)?.data)
+      ? (platformFeesData as any).data
+      : Array.isArray((platformFeesData as any)?.data?.data)
+        ? (platformFeesData as any).data.data
+        : [];
+    const p2pRow = rows.find((r) => String(r?.name ?? "").toUpperCase() === "P2P");
+    if (!p2pRow || !Number.isFinite(quantity) || quantity <= 0) return 0;
+    const buyerPct = Math.max(0, Number(p2pRow.buyerPercentage ?? p2pRow.buyer_percentage ?? 0) || 0);
+    const sellerPct = Math.max(0, Number(p2pRow.sellerPercentage ?? p2pRow.seller_percentage ?? 0) || 0);
+    const buyerFee = Math.trunc(quantity * (buyerPct / 100) * 1e8) / 1e8;
+    const sellerFee = Math.trunc(quantity * (sellerPct / 100) * 1e8) / 1e8;
+    return Math.round((buyerFee + sellerFee) * 1e8) / 1e8;
+  })();
+
   const p2pShareData = toP2PShareData(order, {
     counterparty: counterpartyName,
     orderNumber: String(order?.orderId ?? orderId),
@@ -547,7 +572,7 @@ function OrderRoomPageInner() {
             fiatAmount={fiatAmount}
             fiat={fiat}
             counterparty={counterpartyName}
-            fee={0}
+            fee={p2pTradeFee}
             onGoToWallet={() => router.push("/assets/funding")}
             onSkipFeedback={() => setFeedbackSkipped(true)}
             onSubmitFeedback={handleSubmitFeedback}

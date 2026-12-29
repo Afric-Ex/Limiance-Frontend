@@ -147,7 +147,8 @@
     "accountNavigation": "Navigation du compte",
     "verifyShort": "V?rifier",
     "walletsShort": "Portefeuilles",
-    "paymentsShort": "Paiements"
+    "paymentsShort": "Paiements",
+    "botsTitle": "Robots de trading"
   },
   "Header": {
     "logIn": "Se connecter",
@@ -1839,7 +1840,8 @@
     "walletsLoadError": "Impossible de charger les portefeuilles en liste blanche.",
     "withdrawalAddressesDescription": "Gérez les adresses crypto approuvées et les réseaux pour des retraits sécurisés.",
     "withdrawalAddressesTitle": "Adresses de retrait",
-    "withdrawalSecurity": "Sécurité des retraits"
+    "withdrawalSecurity": "Sécurité des retraits",
+    "namePlaceholder": "ex. Mon Ledger"
   },
   "Support": {
     "title": "Assistance",

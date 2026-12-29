@@ -38,9 +38,9 @@ export const NonAdvertiserModal = ({
       title="Become a P2P Advertiser"
       centered
       size="md"
-      closeOnClickOutside={false}
-      closeOnEscape={false}
-      withCloseButton={false}
+      closeOnClickOutside={true}
+      closeOnEscape={true}
+      withCloseButton={true}
       classNames={{
         content: "!bg-[#181a20] !border !border-white/[0.08] !text-white !rounded-xl",
         header: "!bg-[#181a20] !border-b !border-white/[0.06] !text-white",
@@ -50,8 +50,8 @@ export const NonAdvertiserModal = ({
     >
       <div className="flex flex-col py-3 gap-5">
         <p className="text-white/70 text-xs leading-relaxed">
-          A P2P Advertiser account is required to use Limiance P2P. Apply to become a P2P Advertiser to buy, sell,
-          and post your own advertisements in the marketplace.
+          A P2P Advertiser account is required to post advertisements on Limiance P2P. You can still buy and sell
+          on existing listings, or apply below to post your own ads.
         </p>
 
         <div className="flex flex-col gap-3.5">

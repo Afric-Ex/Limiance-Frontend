@@ -147,7 +147,8 @@
     "accountNavigation": "Kontonavigation",
     "verifyShort": "Pr?fen",
     "walletsShort": "Wallets",
-    "paymentsShort": "Zahlungen"
+    "paymentsShort": "Zahlungen",
+    "botsTitle": "Trading-Bots"
   },
   "Header": {
     "logIn": "Anmelden",
@@ -1839,7 +1840,8 @@
     "walletsLoadError": "Whitelist-Wallets konnten nicht geladen werden.",
     "withdrawalAddressesDescription": "Verwalten Sie genehmigte Krypto-Adressen und Netzwerke für sichere Auszahlungen.",
     "withdrawalAddressesTitle": "Auszahlungsadressen",
-    "withdrawalSecurity": "Auszahlungssicherheit"
+    "withdrawalSecurity": "Auszahlungssicherheit",
+    "namePlaceholder": "z. B. Mein Ledger"
   },
   "Support": {
     "title": "Support",
