@@ -384,6 +384,27 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
 
   const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
   const clampPct = (v: number) => Math.max(0, Math.min(100, Number.isFinite(v) ? v : 0));
+  const isMarginMode = mode !== "spot";
+  const leverageFactor = Math.max(1, Number(leverage) || 1);
+
+  // In margin mode an order is sized against the required margin
+  // (notional / leverage), not the full notional. Short sells also borrow
+  // the base asset, so they are allowed as long as margin covers them.
+  const buyMarginInsufficient = (total: number) => {
+    if (!isMarginMode) {
+      return rawQuote <= 0 || (rawQuote > 0 && round2(total) > round2(rawQuote));
+    }
+    return rawQuote <= 0 || round2(total / leverageFactor) > round2(rawQuote);
+  };
+
+  const sellMarginInsufficient = (amountNum: number, price: number) => {
+    if (!isMarginMode) return amountNum > rawBase;
+    if (rawBase > 0 && amountNum <= rawBase) return false;
+    const excess = rawBase > 0 ? amountNum - rawBase : amountNum;
+    if (rawQuote <= 0) return true;
+    if (!(price > 0)) return true;
+    return round2((excess * price) / leverageFactor) > round2(rawQuote);
+  };
 
   // Price each order type actually uses for sizing/total. Market never falls
   // back to a stale limit price; OCO uses its entry price.
@@ -411,11 +432,21 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   const handleBuyMax = () => {
     const price = effectivePriceFor("buy");
     if (!price) return;
-    setBuyAmount(fmtQty(rawQuote / price));
+    const spendable = isMarginMode ? rawQuote * leverageFactor : rawQuote;
+    setBuyAmount(fmtQty(spendable / price));
     setBuyPct(100);
   };
 
   const handleSellMax = () => {
+    if (isMarginMode) {
+      const price = effectivePriceFor("sell") || parseNum(marketPrice);
+      const extra = price > 0 ? (rawQuote * leverageFactor) / price : 0;
+      const maxQty = Math.max(rawBase, rawBase + extra);
+      if (!maxQty) return;
+      setSellAmount(fmtQty(maxQty));
+      setSellPct(100);
+      return;
+    }
     if (!rawBase) return;
     setSellAmount(fmtQty(rawBase));
     setSellPct(100);
@@ -436,15 +467,17 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
       if (lotSize > 0 && !isMultipleOfStep(amountStr, lotSize)) return t("orderLotSizeError", { value: lotSize });
       if (side === "buy") {
         const total = totalFor("buy");
-        if (rawQuote <= 0 || (rawQuote > 0 && round2(total) > round2(rawQuote))) {
+        if (buyMarginInsufficient(total)) {
           return t("orderInsufficientBalance", { asset: quote });
         }
         if (minNotional > 0 && total > 0 && total < minNotional) {
           return t("orderBelowMinNotional", { value: minNotional, quote });
         }
       } else {
-        if (amountNum > rawBase) return t("orderInsufficientBalance", { asset: base });
         const price = effectivePriceFor("sell");
+        if (sellMarginInsufficient(amountNum, price)) {
+          return t("orderInsufficientBalance", { asset: isMarginMode ? quote : base });
+        }
         if (minNotional > 0 && price > 0 && amountNum * price < minNotional) {
           return t("orderBelowMinNotional", { value: minNotional, quote });
         }
@@ -596,7 +629,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     }
     if (isBuy) {
       const totalPayable = activeTab === "market" ? qtyNum * parseNum(marketPrice) : qtyNum * Number(payload.price);
-      if (rawQuote <= 0 || (rawQuote > 0 && round2(totalPayable) > round2(rawQuote))) {
+      if (buyMarginInsufficient(totalPayable)) {
         errorMessageHandler(new Error(t("orderInsufficientBalance", { asset: quote })));
         return false;
       }
@@ -605,11 +638,11 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         return false;
       }
     } else {
-      if (qtyNum > rawBase) {
-        errorMessageHandler(new Error(t("orderInsufficientBalance", { asset: base })));
+      const sellPriceForNotional = activeTab === "market" ? parseNum(marketPrice) : Number(payload.price);
+      if (sellMarginInsufficient(qtyNum, sellPriceForNotional)) {
+        errorMessageHandler(new Error(t("orderInsufficientBalance", { asset: isMarginMode ? quote : base })));
         return false;
       }
-      const sellPriceForNotional = activeTab === "market" ? parseNum(marketPrice) : Number(payload.price);
       if (minNotional > 0 && sellPriceForNotional > 0 && qtyNum * sellPriceForNotional < minNotional) {
         errorMessageHandler(new Error(t("orderBelowMinNotional", { value: minNotional, quote })));
         return false;
@@ -1107,7 +1140,12 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     const loading = isBuy ? buyLoading : sellLoading;
     const rawAvail = isBuy ? rawQuote : rawBase;
     const refPrice = effectivePriceFor(side);
-    const maxAmount = isBuy ? (refPrice ? rawQuote / refPrice : 0) : rawBase;
+    const spendableQuote = isMarginMode ? rawQuote * leverageFactor : rawQuote;
+    const maxBuyAmount = refPrice ? spendableQuote / refPrice : 0;
+    const maxSellAmount = isMarginMode
+      ? rawBase + (refPrice ? spendableQuote / refPrice : 0)
+      : rawBase;
+    const maxAmount = isBuy ? maxBuyAmount : maxSellAmount;
     const sliderStyle = STACKED_SLIDER[tone];
 
     return (
@@ -1201,10 +1239,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               if (isBuy) {
                 setBuyPct(v);
                 const p = effectivePriceFor("buy");
-                if (p) setBuyAmount(fmtQty((rawQuote * v / 100) / p));
+                if (p) setBuyAmount(fmtQty((spendableQuote * v / 100) / p));
               } else {
                 setSellPct(v);
-                setSellAmount(fmtQty((rawBase || 0) * v / 100));
+                setSellAmount(fmtQty((maxSellAmount || 0) * v / 100));
               }
             }}
             classNames={{
@@ -1275,11 +1313,14 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           disabled={
             loading ||
             parseNum(amount) <= 0 ||
-            rawAvail === 0 ||
+            (!isMarginMode && rawAvail === 0) ||
+            (isMarginMode && rawQuote <= 0) ||
             (effectiveTab !== "market" && !(effectivePriceFor(side) > 0)) ||
             (isBuy
-              ? rawQuote > 0 && round2(total) > round2(rawQuote)
-              : rawBase > 0 && round2(parseNum(amount)) > round2(rawBase))
+              ? isMarginMode
+                ? round2(total / leverageFactor) > round2(rawQuote)
+                : rawQuote > 0 && round2(total) > round2(rawQuote)
+              : sellMarginInsufficient(parseNum(amount), effectivePriceFor(side) || parseNum(marketPrice)))
           }
           className={clsx(
             "flex w-full items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-bold text-white transition-all active:scale-95 disabled:opacity-50 min-[1150px]:py-3 min-[1150px]:text-sm",
@@ -1846,7 +1887,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               onChange={(v) => {
                 setBuyPct(v);
                 const p = effectivePriceFor("buy");
-                if (p) setBuyAmount(fmtQty((rawQuote * v / 100) / p));
+                const spendable = isMarginMode ? rawQuote * leverageFactor : rawQuote;
+                if (p) setBuyAmount(fmtQty((spendable * v / 100) / p));
               }}
               classNames={{
                 track: "!h-1 before:!h-1 before:!bg-white/10",
@@ -1876,7 +1918,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               rawQuote === 0 ||
               (effectiveTab === "trailing" && !(Number(buyCallbackRate) > 0)) ||
               (effectiveTab !== "market" && effectiveTab !== "trailing" && !(effectivePriceFor("buy") > 0)) ||
-              (rawQuote > 0 && round2(buyTotal) > round2(rawQuote))
+              (rawQuote > 0 && buyMarginInsufficient(buyTotal))
             }
             className={clsx(
               "mt-0.5 bg-buy hover:bg-buy/90 disabled:opacity-50 transition-all text-white font-bold rounded-lg flex items-center justify-center gap-2 hover:shadow-[0_0_12px_rgba(37,171,66,0.3)] active:scale-95",
@@ -1963,7 +2005,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               value={sellPct}
               onChange={(v) => {
                 setSellPct(v);
-                setSellAmount(fmtQty((rawBase || 0) * v / 100));
+                const sellCap = isMarginMode && mode
+                  ? rawBase + (effectivePriceFor("sell") > 0 ? (rawQuote * leverageFactor) / effectivePriceFor("sell") : 0)
+                  : rawBase;
+                setSellAmount(fmtQty((sellCap || 0) * v / 100));
               }}
               classNames={{
                 track: "!h-1 before:!h-1 before:!bg-white/10",
@@ -1989,9 +2034,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             disabled={
               sellLoading ||
               !(Number(sellAmount) > 0) ||
-              rawBase === 0 ||
+              (!isMarginMode && rawBase === 0) ||
+              (isMarginMode && rawQuote <= 0 && rawBase <= 0) ||
               (effectiveTab === "trailing" && !(Number(sellCallbackRate) > 0)) ||
-              (rawBase > 0 && round2(parseNum(sellAmount)) > round2(rawBase))
+              sellMarginInsufficient(parseNum(sellAmount), effectivePriceFor("sell") || parseNum(marketPrice))
             }
             className={clsx(
               "mt-0.5 bg-sell hover:bg-sell/90 disabled:opacity-50 transition-all text-white font-bold rounded-lg flex items-center justify-center gap-2 hover:shadow-[0_0_12px_rgba(246,70,93,0.3)] active:scale-95",

@@ -2,8 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { modals } from "@mantine/modals";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { tradingService } from "@/src/services/trading";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { tradingKeys, tradingService } from "@/src/services/trading";
+import { KycRequiredGate } from "@/src/components/shared/kyc-required-gate";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { successNotification } from "@/src/lib/notification-handler";
 import { useRouter } from "next/navigation";
@@ -17,6 +18,7 @@ import { MdOutlineAccountBalanceWallet } from "react-icons/md";
 
 function MarginInner() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [tradeMode, setTradeMode] = useState<"cross" | "isolated">("cross");
 
   const { data: marginAccount, isLoading: marginAccountLoading, isError: marginAccountError } = useQuery({
@@ -26,10 +28,34 @@ function MarginInner() {
     throwOnError: false,
   });
 
+  const { data: marginSettings } = useQuery({
+    queryKey: tradingKeys.marginSettings,
+    queryFn: () => tradingService.fetchMarginSettings(),
+    select: (res: any) => res?.data ?? res,
+    retry: false,
+    throwOnError: false,
+  });
+
+  useEffect(() => {
+    if (!marginSettings) return;
+    const serverMode = String(
+      marginSettings.mode ??
+        marginSettings.margin_mode ??
+        marginSettings.trade_mode ??
+        marginSettings.marginMode ??
+        ""
+    ).toLowerCase();
+    if (serverMode === "cross" || serverMode === "isolated") {
+      setTradeMode(serverMode);
+    }
+  }, [marginSettings]);
+
   const { mutate: handleSetMarginMode } = useMutation({
     mutationFn: (mode: "cross" | "isolated") => tradingService.setMarginMode(mode),
     onSuccess: (data, mode) => {
       setTradeMode(mode);
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginSettings });
+      queryClient.invalidateQueries({ queryKey: ["margin-account"] });
       successNotification(`Margin mode set to ${mode === 'cross' ? 'Cross' : 'Isolated'}`);
     },
     onError: (e) => errorMessageHandler(e),
@@ -99,8 +125,10 @@ function MarginInner() {
 
 export default function Margin() {
   return (
-    <PageSuspense fallback={<AssetsMarginSkeleton />}>
-      <MarginInner />
-    </PageSuspense>
+    <KycRequiredGate featureName="Margin Trading" minimumTier={2}>
+      <PageSuspense fallback={<AssetsMarginSkeleton />}>
+        <MarginInner />
+      </PageSuspense>
+    </KycRequiredGate>
   );
 }

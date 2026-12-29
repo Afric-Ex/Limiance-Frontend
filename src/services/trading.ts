@@ -19,7 +19,6 @@ export type FuturesOrderType =
   | "stop_buy"
   | "stop_sell";
 
-const compactSymbol = (base: string, quote: string) => `${base}${quote}`.toUpperCase();
 const slashSymbol = (base: string, quote: string) => `${base}/${quote}`.toUpperCase();
 // Favorites endpoints expect a `BASE-QUOTE` identifier (e.g. BTC-USDT), not a
 // slash-separated pair. Normalise whatever pair format the UI hands us.
@@ -419,7 +418,7 @@ export const tradingService = {
   }) => {
     const endpoint = data.side === "buy" ? "trading/margin/buy_limit" : "trading/margin/sell_limit";
     const response = await api.post(endpoint, {
-      symbol: compactSymbol(data.base, data.quote),
+      symbol: slashSymbol(data.base, data.quote),
       side: data.side.toUpperCase(),
       type: "LIMIT",
       quantity: Number(data.quantity),
@@ -517,6 +516,24 @@ export const tradingService = {
   setMarginMode: async (mode: "cross" | "isolated") => {
     const response = await api.put("trading/margin/mode", { mode });
     return response.data;
+  },
+
+  /** POST trading/margin/isolated/transfer — move collateral in/out of an isolated pair. */
+  marginIsolatedTransfer: async (data: {
+    symbol: string;
+    asset: string;
+    amount: number;
+    direction: "in" | "out";
+  }) => {
+    const body = {
+      symbol: data.symbol,
+      asset: data.asset,
+      amount: data.amount,
+      direction: data.direction,
+      type: data.direction,
+    };
+    const res = await api.post("trading/margin/isolated/transfer", body);
+    return res.data;
   },
 
   borrowMargin: async (data: { asset: string; amount: number; symbol: string }) => {
@@ -661,14 +678,20 @@ export const tradingService = {
 
   marginOrderHistory: async (params?: {
     status?: OrderHistoryStatus;
+    symbol?: string;
     page?: number;
     limit?: number;
+    startTime?: number;
+    endTime?: number;
   }) => {
-    const response = await api.get("trading/order_history", {
+    const response = await api.get("trading/margin/order_history", {
       params: {
-        ...params,
-        market_type: "margin"
-      }
+        ...(params?.symbol ? { symbol: params.symbol } : {}),
+        ...(params?.page ? { page: params.page } : {}),
+        ...(params?.limit ? { limit: params.limit } : {}),
+        ...(params?.startTime ? { startTime: params.startTime } : {}),
+        ...(params?.endTime ? { endTime: params.endTime } : {}),
+      },
     });
     return response.data;
   },

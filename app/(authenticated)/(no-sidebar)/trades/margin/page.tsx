@@ -31,7 +31,7 @@ import {
   Modal,
   Button
 } from "@mantine/core";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import { MdKeyboardArrowDown } from "react-icons/md";
 import clsx from "clsx";
@@ -40,6 +40,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { matchesPairSearch, normalizePair } from "@/src/utils/pair";
 
 import { MobileTopBar } from "@/src/components/shared/mobile-top-bar";
+import { KycRequiredGate } from "@/src/components/shared/kyc-required-gate";
 import { IoChevronDown, IoChevronUp, IoSwapHorizontal, IoBarChartOutline, IoListOutline } from "react-icons/io5";
 import { MobileBottomSheet } from "@/src/components/shared/mobile-bottom-sheet";
 import { MobileBottomNav } from "@/src/components/shared/mobile-bottom-nav";
@@ -53,6 +54,7 @@ type TradeMode = "cross" | "isolated";
 const MOBILE_MARGIN_LEVERAGE_PRESETS = [1, 2, 3, 5, 10, 15, 20, 25, 50];
 
 function MarginTrades() {
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pairParam = searchParams.get("pair");
@@ -88,6 +90,38 @@ function MarginTrades() {
       return 3;
     }
   });
+  const { data: marginSettings } = useQuery({
+    queryKey: tradingKeys.marginSettings,
+    queryFn: () => tradingService.fetchMarginSettings(),
+    select: (res: any) => res?.data ?? res,
+    retry: false,
+    throwOnError: false,
+  });
+
+  // Hydrate mode and leverage from the server so they survive reloads and
+  // match the backend account settings.
+  useEffect(() => {
+    if (!marginSettings) return;
+    const serverMode = String(
+      marginSettings.mode ??
+        marginSettings.margin_mode ??
+        marginSettings.trade_mode ??
+        marginSettings.marginMode ??
+        ""
+    ).toLowerCase();
+    if (serverMode === "cross" || serverMode === "isolated") {
+      setTradeMode(serverMode);
+    }
+    const serverLeverage = Number(
+      marginSettings.max_leverage ??
+        marginSettings.maxLeverage ??
+        marginSettings.leverage
+    );
+    if (Number.isFinite(serverLeverage) && serverLeverage >= 1) {
+      setLeverage(serverLeverage);
+    }
+  }, [marginSettings]);
+
   const [clickedPrice, setClickedPrice] = useState<{ price: number; seq: number } | null>(null);
   const [chartLastPrice, setChartLastPrice] = useState<number | null>(null);
   
@@ -190,6 +224,8 @@ function MarginTrades() {
       try {
         localStorage.setItem(MARGIN_PREFS_KEY, JSON.stringify({ mode: tradeMode, leverage: newLeverage }));
       } catch { /* ignore storage failure */ }
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginSettings });
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginLeverages });
       successNotification(`Margin leverage set to ${newLeverage}x`, MARGIN_MODE_TOAST_ID);
     },
     onError: (e) => errorMessageHandler(e),
@@ -207,6 +243,8 @@ function MarginTrades() {
       try {
         localStorage.setItem(MARGIN_PREFS_KEY, JSON.stringify({ mode, leverage: nextLev }));
       } catch { /* ignore storage failure */ }
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginSettings });
+      queryClient.invalidateQueries({ queryKey: ["margin-account"] });
       successNotification(`Margin mode set to ${mode === "cross" ? "Cross" : "Isolated"}`, MARGIN_MODE_TOAST_ID);
       if (leverage > cap) {
         setLeverage(cap);
@@ -913,8 +951,10 @@ function MarginTrades() {
 
 export default function MarginTradePage() {
   return (
-    <Suspense fallback={<MarginTradePageSkeleton />}>
-      <MarginTrades />
-    </Suspense>
+    <KycRequiredGate featureName="Margin Trading" minimumTier={2}>
+      <Suspense fallback={<MarginTradePageSkeleton />}>
+        <MarginTrades />
+      </Suspense>
+    </KycRequiredGate>
   );
 }
