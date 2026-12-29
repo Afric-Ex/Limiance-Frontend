@@ -522,13 +522,13 @@ export const tradingService = {
   marginIsolatedTransfer: async (data: {
     symbol: string;
     asset: string;
-    amount: number;
+    amount: number | string;
     direction: "in" | "out";
   }) => {
     const body = {
       symbol: data.symbol,
       asset: data.asset,
-      amount: data.amount,
+      amount: String(data.amount),
       direction: data.direction,
       type: data.direction,
     };
