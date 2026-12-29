@@ -456,6 +456,13 @@ function OrderRoomPageInner() {
     );
   };
 
+  const { data: platformFeesData } = useQuery({
+    queryKey: ["trading", "platform_fees"],
+    queryFn: () => assetService.platformFees(),
+    staleTime: 5 * 60 * 1000,
+    enabled: Boolean(order),
+  });
+
   if (isLoading || !userHydrated) {
     return (
       <P2PLayout>
@@ -525,13 +532,6 @@ function OrderRoomPageInner() {
     currentUserId && counterpartyId && String(counterpartyId) === currentUserId
   );
   const canReview = Boolean(counterpartyId) && !isSelfReview;
-
-  const { data: platformFeesData } = useQuery({
-    queryKey: ["trading", "platform_fees"],
-    queryFn: () => assetService.platformFees(),
-    staleTime: 5 * 60 * 1000,
-    enabled: Boolean(order),
-  });
 
   const p2pTradeFee = (() => {
     const explicitFee = Number(order?.fee);
