@@ -82,11 +82,21 @@ export const errorMessageHandler = (obj: ErrorType) => {
     return errStr;
   };
 
+  // KYC review/pending refusals are already surfaced by the persistent
+  // KycReminderBanner. Polling endpoints repeat them, which stacks duplicate
+  // toasts over the trade screen, so they are not shown as notifications.
+  const isPendingVerificationError = (msg: string): boolean =>
+    /(identity|kyc).{0,80}(still being reviewed|under review|pending|awaiting approval)|wait for approval before performing this action/i.test(
+      msg
+    );
+
   const notifyError = (msg: any) => {
+    const text = typeof msg === "string" ? msg : String(msg);
+    if (isPendingVerificationError(text)) return;
     if (typeof msg === "string") {
       errorNotification(localizeApiError(formatErrorString(msg)));
     } else {
-      errorNotification(String(msg));
+      errorNotification(text);
     }
   };
   // These requests were deliberately aborted after navigation or a session

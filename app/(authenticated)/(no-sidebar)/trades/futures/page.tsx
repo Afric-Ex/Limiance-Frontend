@@ -209,6 +209,7 @@ function FuturesTradesInner() {
   const openFuturesModalIdRef = useRef<string | null>(null);
   const router = useRouter();
   const priceUserEditedRef = useRef(false); // true when user has manually typed a custom price
+  const pendingOrderBookPriceRef = useRef<string | null>(null);
   const [chartExpanded, setChartExpanded] = useState(false);
   const [mobileMode, setMobileMode] = useState<"trade" | "chart">("trade");
   const [futuresPriceView, setFuturesPriceView] = useState<"last" | "mark">("last");
@@ -495,7 +496,15 @@ function FuturesTradesInner() {
   // loaded successfully. While they are loading (slow/unresponsive server) or
   // the fetch failed, the page stays in its loading state instead of assuming
   // the user has no futures account and prompting them to create one.
-  const futuresAccountResolved = hydrated && !userLoading && !userError && user !== null;
+  // Once resolved, stay resolved: background user refreshes (e.g. the 30s
+  // account-restriction poll) flip `userLoading` and must not swap the trade
+  // screen for the skeleton and wipe in-progress form/chart state.
+  const [futuresAccountResolved, setFuturesAccountResolved] = useState(false);
+  useEffect(() => {
+    if (hydrated && !userLoading && !userError && user !== null) {
+      setFuturesAccountResolved(true);
+    }
+  }, [hydrated, userLoading, userError, user]);
 
   const { data: positionModeData, refetch: refetchPositionMode } = useQuery({
     queryKey: tradingKeys.futuresPositionMode,
@@ -623,13 +632,18 @@ function FuturesTradesInner() {
 
     if (!pairChanged && !typeChanged) return; // ignore feed.price ticks
 
-    setFuturesPrice(orderType === 'market' ? '' : toPriceInput(feed.price ?? ''));
+    const pendingOrderBookPrice = typeChanged ? pendingOrderBookPriceRef.current : null;
+    if (typeChanged) pendingOrderBookPriceRef.current = null;
+
+    setFuturesPrice(
+      pendingOrderBookPrice ?? (orderType === 'market' ? '' : toPriceInput(feed.price ?? ''))
+    );
     setFuturesAmount('');
     setSliderValue(0);
     setTakeProfit('');
     setStopLoss('');
     setStopLimitPrice('');
-    priceUserEditedRef.current = false; // reset when pair or order type changes
+    priceUserEditedRef.current = pendingOrderBookPrice !== null; // reset when pair or order type changes
     // Intentionally depend only on pair/type so live price ticks do not reset
     // the user's entered amounts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -771,6 +785,21 @@ function FuturesTradesInner() {
       detail: `${placedFill.side.toUpperCase()} · placed`,
     });
   }
+
+  // Order book row click: fill the limit price input (switching from Market to
+  // Limit so the input is visible) and keep it when the pair/type reset runs.
+  const handleOrderBookPriceSelect = (price: number) => {
+    const nextPrice = toPriceInput(price);
+    if (!nextPrice) return;
+    const isStopLimit = orderType === 'stop' || (orderType === 'conditional' && conditionalExecType === 'limit');
+    if (orderType === 'market') {
+      pendingOrderBookPriceRef.current = nextPrice;
+      setOrderType('limit');
+    }
+    if (isStopLimit) setStopLimitPrice(nextPrice);
+    setFuturesPrice(nextPrice);
+    priceUserEditedRef.current = true;
+  };
 
   const filteredMarkets = (feed.markets || []).filter((market: any) => {
     if (!pairSearch.trim()) return true;
@@ -1669,10 +1698,7 @@ function FuturesTradesInner() {
           pricePrecision={feed.precision.pricePrecision}
           tickSize={feed.precision.tickSize}
           quantityPrecision={feed.precision.quantityPrecision}
-          onSelectPrice={(price) => {
-            setFuturesPrice(toPriceInput(price));
-            priceUserEditedRef.current = true;
-          }}
+          onSelectPrice={handleOrderBookPriceSelect}
         />
 
         {/* Desktop trading panel: Positions / Open Orders / Order History / ... (spans under chart + order book) */}
@@ -1920,10 +1946,7 @@ function FuturesTradesInner() {
               pricePrecision={feed.precision.pricePrecision}
               tickSize={feed.precision.tickSize}
               quantityPrecision={feed.precision.quantityPrecision}
-              onSelectPrice={(price) => {
-                setFuturesPrice(toPriceInput(price));
-                priceUserEditedRef.current = true;
-              }}
+              onSelectPrice={handleOrderBookPriceSelect}
             />
           </div>
         ) : (
@@ -1965,10 +1988,7 @@ function FuturesTradesInner() {
               pricePrecision={feed.precision.pricePrecision}
               tickSize={feed.precision.tickSize}
               quantityPrecision={feed.precision.quantityPrecision}
-              onSelectPrice={(price) => {
-                setFuturesPrice(toPriceInput(price));
-                priceUserEditedRef.current = true;
-              }}
+              onSelectPrice={handleOrderBookPriceSelect}
             />
               </div>
             </div>
@@ -2020,10 +2040,7 @@ function FuturesTradesInner() {
             sellPercentage={orderBook.sellPercentage}
             isConnected={orderBook.isConnected}
             lastUpdated={orderBook.lastUpdated}
-            onSelectPrice={(price) => {
-              setFuturesPrice(toPriceInput(price));
-              priceUserEditedRef.current = true;
-            }}
+              onSelectPrice={handleOrderBookPriceSelect}
             pricePrecision={feed.precision.pricePrecision}
             tickSize={feed.precision.tickSize}
             quantityPrecision={feed.precision.quantityPrecision}

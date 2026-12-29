@@ -71,7 +71,7 @@ function SpotTrades() {
   const [pairMenuDesktopOpen, setPairMenuDesktopOpen] = useState(false);
   const [tradeMode, setTradeMode] = useState<TradeMode>("spot");
   const [leverage, setLeverage] = useState(1);
-  const [clickedPrice, setClickedPrice] = useState<number | null>(null);
+  const [clickedPrice, setClickedPrice] = useState<{ price: number; seq: number } | null>(null);
   const [chartLastPrice, setChartLastPrice] = useState<number | null>(null);
   // Mobile chart toggle
   const [chartExpanded, setChartExpanded] = useState(false);
@@ -452,7 +452,7 @@ function SpotTrades() {
           sellPercentage={orderBook.sellPercentage}
           isConnected={orderBook.isConnected}
           lastUpdated={orderBook.lastUpdated}
-          onSelectPrice={setClickedPrice}
+          onSelectPrice={(price) => setClickedPrice((prev) => ({ price, seq: (prev?.seq ?? 0) + 1 }))}
           pricePrecision={feed.precision.pricePrecision}
           tickSize={feed.precision.tickSize}
           quantityPrecision={feed.precision.quantityPrecision}
@@ -612,7 +612,7 @@ function SpotTrades() {
               sellPercentage={orderBook.sellPercentage}
               isConnected={orderBook.isConnected}
               lastUpdated={orderBook.lastUpdated}
-              onSelectPrice={setClickedPrice}
+              onSelectPrice={(price) => setClickedPrice((prev) => ({ price, seq: (prev?.seq ?? 0) + 1 }))}
               pricePrecision={feed.precision.pricePrecision}
               tickSize={feed.precision.tickSize}
               quantityPrecision={feed.precision.quantityPrecision}
@@ -639,7 +639,7 @@ function SpotTrades() {
                       {orderBook.buyOrders.map((order, i) => {
                         const w = Math.min((order.quantity / maxBidVol) * 100, 100);
                         return (
-                          <div key={`bid-${i}`} onClick={() => setClickedPrice(order.price)} className="flex justify-between relative py-0.5 px-1 cursor-pointer">
+                          <div key={`bid-${i}`} onClick={() => setClickedPrice((prev) => ({ price: order.price, seq: (prev?.seq ?? 0) + 1 }))} className="flex justify-between relative py-0.5 px-1 cursor-pointer">
                             <div className="absolute top-0 right-0 bottom-0 bg-success-6/[0.08]" style={{ width: `${w}%` }} />
                             <span className="text-micro font-mono text-white/80 z-10">{order.quantity.toFixed(4)}</span>
                             <span className="text-micro font-mono text-success-6 z-10">{order.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}</span>
@@ -655,7 +655,7 @@ function SpotTrades() {
                       {[...orderBook.sellOrders].reverse().map((order, i) => {
                         const w = Math.min((order.quantity / maxAskVol) * 100, 100);
                         return (
-                          <div key={`ask-${i}`} onClick={() => setClickedPrice(order.price)} className="flex justify-between relative py-0.5 px-1 cursor-pointer">
+                          <div key={`ask-${i}`} onClick={() => setClickedPrice((prev) => ({ price: order.price, seq: (prev?.seq ?? 0) + 1 }))} className="flex justify-between relative py-0.5 px-1 cursor-pointer">
                             <div className="absolute top-0 left-0 bottom-0 bg-error-1/[0.08]" style={{ width: `${w}%` }} />
                             <span className="text-micro font-mono text-error-1 z-10">{order.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}</span>
                             <span className="text-micro font-mono text-white/80 z-10">{order.quantity.toFixed(4)}</span>
@@ -725,7 +725,7 @@ function SpotTrades() {
                   sellPercentage={orderBook.sellPercentage}
                   isConnected={orderBook.isConnected}
                   lastUpdated={orderBook.lastUpdated}
-                  onSelectPrice={setClickedPrice}
+                  onSelectPrice={(price) => setClickedPrice((prev) => ({ price, seq: (prev?.seq ?? 0) + 1 }))}
                   pricePrecision={feed.precision.pricePrecision}
                   tickSize={feed.precision.tickSize}
                   quantityPrecision={feed.precision.quantityPrecision}
@@ -786,7 +786,7 @@ function SpotTrades() {
             sellPercentage={orderBook.sellPercentage}
             isConnected={orderBook.isConnected}
             lastUpdated={orderBook.lastUpdated}
-            onSelectPrice={setClickedPrice}
+            onSelectPrice={(price) => setClickedPrice((prev) => ({ price, seq: (prev?.seq ?? 0) + 1 }))}
             pricePrecision={feed.precision.pricePrecision}
             tickSize={feed.precision.tickSize}
             quantityPrecision={feed.precision.quantityPrecision}

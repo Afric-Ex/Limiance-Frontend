@@ -22,7 +22,7 @@ import {
 import { MdExpandMore, MdRefresh, MdMoreHoriz } from "react-icons/md";
 import { icons } from "../assets/icons";
 import Image from "next/image";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { tradingKeys, tradingService } from "@/src/services/trading";
 import { readList } from "@/src/lib/api-response";
@@ -47,7 +47,7 @@ interface Props {
   leverage?: number;
   onLeverageChange?: (v: number) => void;
   marketPrice?: number | null;
-  clickedPrice?: number | null;
+  clickedPrice?: number | { price: number; seq: number } | null;
   marketPrecision?: MarketPrecisionRules;
   compactSide?: "buy" | "sell";
   // Bybit-style desktop form: one Buy/Sell toggle and a single stacked form.
@@ -223,6 +223,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   const [sellPct, setSellPct] = useState(0);
   const [buyPriceEdited, setBuyPriceEdited] = useState(false);
   const [sellPriceEdited, setSellPriceEdited] = useState(false);
+  const pendingOrderBookClickRef = useRef(false);
   const [tpslEnabled, setTpslEnabled] = useState(false);
   const [buyTp, setBuyTp] = useState<number | string>("");
   const [buySl, setBuySl] = useState<number | string>("");
@@ -285,8 +286,15 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
         ? "stopOrder"
         : "limitOrder";
 
+  const effectiveTabRef = useRef(effectiveTab);
+  effectiveTabRef.current = effectiveTab;
+
   // reset edited flags when tab switches to limit or pair changes
   useEffect(() => {
+    if (pendingOrderBookClickRef.current) {
+      pendingOrderBookClickRef.current = false;
+      return;
+    }
     setBuyPriceEdited(false);
     setSellPriceEdited(false);
   }, [activeTab, pair]);
@@ -302,13 +310,21 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     if (!sellPriceEdited) setSellPrice(formatted);
   }, [activeTab, marketPrice, pair, buyPriceEdited, sellPriceEdited, rules.tickSize, rules.pricePrecision]);
 
-  // order book row click — always overrides both price fields and marks as user-set
+  // order book row click — always overrides both price fields and marks as user-set.
+  // If the form is not showing a limit price field (e.g. Market tab), switch to Limit.
   useEffect(() => {
     if (!clickedPrice) return;
-    const n = Number(clickedPrice);
+    const raw = typeof clickedPrice === "number" ? clickedPrice : clickedPrice.price;
+    const n = Number(raw);
     if (!Number.isFinite(n) || n <= 0) return;
     const snapped = snapToStep(n, rules.tickSize, rules.pricePrecision, "round");
     const price = snapped === "0" ? "" : snapped;
+    const tab = effectiveTabRef.current;
+    if (tab !== "limit" && tab !== "stop") {
+      pendingOrderBookClickRef.current = true;
+      setAdvancedTab(null);
+      setActiveTab("limit");
+    }
     setBuyPrice(price);
     setSellPrice(price);
     setBuyPriceEdited(true);
