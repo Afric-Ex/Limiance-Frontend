@@ -88,7 +88,7 @@ function MarginTrades() {
       return 3;
     }
   });
-  const [clickedPrice, setClickedPrice] = useState<number | null>(null);
+  const [clickedPrice, setClickedPrice] = useState<{ price: number; seq: number } | null>(null);
   const [chartLastPrice, setChartLastPrice] = useState<number | null>(null);
   
   // Mobile chart toggle
@@ -579,7 +579,7 @@ function MarginTrades() {
           sellPercentage={orderBook.sellPercentage}
           isConnected={orderBook.isConnected}
           lastUpdated={orderBook.lastUpdated}
-          onSelectPrice={setClickedPrice}
+          onSelectPrice={(price) => setClickedPrice((prev) => ({ price, seq: (prev?.seq ?? 0) + 1 }))}
           pricePrecision={feed.precision.pricePrecision}
           tickSize={feed.precision.tickSize}
           quantityPrecision={feed.precision.quantityPrecision}
@@ -734,7 +734,7 @@ function MarginTrades() {
               sellPercentage={orderBook.sellPercentage}
               isConnected={orderBook.isConnected}
               lastUpdated={orderBook.lastUpdated}
-              onSelectPrice={setClickedPrice}
+              onSelectPrice={(price) => setClickedPrice((prev) => ({ price, seq: (prev?.seq ?? 0) + 1 }))}
               pricePrecision={feed.precision.pricePrecision}
               tickSize={feed.precision.tickSize}
               quantityPrecision={feed.precision.quantityPrecision}
@@ -791,7 +791,7 @@ function MarginTrades() {
               sellPercentage={orderBook.sellPercentage}
               isConnected={orderBook.isConnected}
               lastUpdated={orderBook.lastUpdated}
-              onSelectPrice={setClickedPrice}
+              onSelectPrice={(price) => setClickedPrice((prev) => ({ price, seq: (prev?.seq ?? 0) + 1 }))}
               pricePrecision={feed.precision.pricePrecision}
               tickSize={feed.precision.tickSize}
               quantityPrecision={feed.precision.quantityPrecision}
@@ -859,7 +859,7 @@ function MarginTrades() {
             sellPercentage={orderBook.sellPercentage}
             isConnected={orderBook.isConnected}
             lastUpdated={orderBook.lastUpdated}
-            onSelectPrice={setClickedPrice}
+            onSelectPrice={(price) => setClickedPrice((prev) => ({ price, seq: (prev?.seq ?? 0) + 1 }))}
             pricePrecision={feed.precision.pricePrecision}
             tickSize={feed.precision.tickSize}
             quantityPrecision={feed.precision.quantityPrecision}
