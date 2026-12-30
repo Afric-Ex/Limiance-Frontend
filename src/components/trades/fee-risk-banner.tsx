@@ -14,7 +14,7 @@ import {
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
-import { mergeLiveOrderDetail } from "@/src/lib/trades/order-event-sync";
+import { isPendingOrderId, mergeLiveOrderDetail } from "@/src/lib/trades/order-event-sync";
 import {
   formatOrderNumber,
   getAvgPrice,
@@ -221,7 +221,7 @@ export function openOrderDetailModal(
   orderId: string,
   market: "spot" | "margin" | "futures"
 ) {
-  if (!orderId) return;
+  if (!orderId || isPendingOrderId(orderId)) return;
   modals.open({
     ...DEFAULT_MODAL_SETTINGS,
     size: "md",

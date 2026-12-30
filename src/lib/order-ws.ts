@@ -228,7 +228,7 @@ function sendOrderFrameOnce(
           settle(() => (failure ? reject(new Error(failure)) : resolve(enrich(data ?? raw))));
         });
 
-        if (!wsClient.send({ ...frame, requestId })) {
+        if (!wsClient.send({ ...frame, requestId, request_id: requestId })) {
           settle(() => reject(new Error("WebSocket send failed — order was not sent")));
         }
       })
