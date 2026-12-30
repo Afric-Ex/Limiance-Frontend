@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@mantine/core";
 import { useTranslations } from "next-intl";
@@ -8,6 +8,7 @@ import { MarginOrderDetails } from "@/src/components/orders/margin-order-details
 import { CapitalFlow } from "@/src/components/orders/capital-flow";
 import { DebtHistory } from "@/src/components/orders/debt-history";
 import { Liquidation } from "@/src/components/orders/liquidation";
+import { MarginRecords } from "@/src/components/orders/margin-records";
 import { PageSuspense } from "@/src/components/shared/page-suspense";
 import { MarginOrdersSkeleton } from "@/src/components/skeletons/orders";
 import { OrdersEmptyState, OrdersPageFrame, ordersTabsClassNames } from "@/src/components/orders/orders-shared";
@@ -28,6 +29,7 @@ function MarginOrdersInner() {
           <TabsTab value="history">{t("orderHistory")}</TabsTab>
           <TabsTab value="details">{t("details")}</TabsTab>
           <TabsTab value="capital">{t("capitalFlow")}</TabsTab>
+          <TabsTab value="transactions">{t("marginTransactions")}</TabsTab>
           <TabsTab value="debt">{t("debtHistory")}</TabsTab>
           <TabsTab value="liquidation">{t("liquidation")}</TabsTab>
           <TabsTab value="others">{t("others")}</TabsTab>
@@ -45,6 +47,11 @@ function MarginOrdersInner() {
         <TabsPanel value="capital">
           <ScreenShare titleKey="capitalFlow" filenameParts={["capital-flow"]}>
             <CapitalFlow />
+          </ScreenShare>
+        </TabsPanel>
+        <TabsPanel value="transactions">
+          <ScreenShare titleKey="marginTransactions" filenameParts={["margin-transactions"]}>
+            <MarginRecords />
           </ScreenShare>
         </TabsPanel>
         <TabsPanel value="debt">

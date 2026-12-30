@@ -11,7 +11,7 @@ import type { OrderBookEntry } from "@/src/hooks/use-order-book";
 import type { RecentTrade } from "@/src/hooks/use-recent-trades";
 import { getLatestTradePrice } from "@/src/lib/recent-trades";
 import { parseDate } from "@/src/lib/parse-date";
-import { buildOrderBookSteps } from "@/src/utils/market-precision";
+import { buildOrderBookSteps, type MarketPrecisionRules } from "@/src/utils/market-precision";
 import type { LimDiscountMarket } from "@/src/types/settings";
 import { MobileTradingMenu } from "@/src/components/trades/mobile-trading-menu";
 
@@ -45,6 +45,12 @@ interface OrderBookTabsProps {
   pricePrecision?: number;
   tickSize?: number;
   quantityPrecision?: number;
+  marginContext?: {
+    marketPrice?: number | null;
+    leverage?: number;
+    tradeMode?: "cross" | "isolated";
+    precision?: MarketPrecisionRules;
+  };
 }
 
 type ViewMode = "both" | "bids" | "asks";
@@ -238,6 +244,7 @@ export function OrderBookTabs({
   pricePrecision,
   tickSize,
   quantityPrecision,
+  marginContext,
 }: OrderBookTabsProps) {
   const t = useTranslations("Trading");
   const [viewMode, setViewMode] = useState<ViewMode>("both");
@@ -548,6 +555,7 @@ export function OrderBookTabs({
           onClose={() => setMenuOpen(false)}
           market={menuMarket}
           pair={menuPair}
+          marginContext={marginContext}
         />
       )}
       <TabsPanel value="orderbook">

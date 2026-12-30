@@ -460,6 +460,12 @@ function MarginTrades() {
   }
 
   const [base, quote] = selectedPair.split("/");
+  const marginMenuContext = {
+    marketPrice: effectiveMarketPrice,
+    leverage,
+    tradeMode,
+    precision: feed.precision,
+  };
 
   // Only treat the account as genuinely missing once the server has responded
   // successfully. While the request is in flight (possible slow/unresponsive
@@ -604,6 +610,8 @@ function MarginTrades() {
           className="hidden min-[1150px]:flex min-h-0 min-[1150px]:col-start-2 min-[1150px]:row-start-2"
           menuMarket="margin"
           menuPair={selectedPair}
+
+          marginContext={marginMenuContext}
           buyOrders={orderBook.buyOrders}
           sellOrders={orderBook.sellOrders}
           recentTrades={recentTrades}
@@ -759,6 +767,8 @@ function MarginTrades() {
               fixedHeight={320}
               menuMarket="margin"
               menuPair={selectedPair}
+
+              marginContext={marginMenuContext}
               buyOrders={orderBook.buyOrders}
               sellOrders={orderBook.sellOrders}
               recentTrades={recentTrades}
@@ -815,6 +825,8 @@ function MarginTrades() {
               hideRecentTrades
               menuMarket="margin"
               menuPair={selectedPair}
+
+              marginContext={marginMenuContext}
               onExpandOrderBook={() => setOrderBookOpen(true)}
               buyOrders={orderBook.buyOrders}
               sellOrders={orderBook.sellOrders}
@@ -885,6 +897,8 @@ function MarginTrades() {
             expandedMobile
             menuMarket="margin"
             menuPair={selectedPair}
+
+            marginContext={marginMenuContext}
             buyOrders={orderBook.buyOrders}
             sellOrders={orderBook.sellOrders}
             recentTrades={recentTrades}
