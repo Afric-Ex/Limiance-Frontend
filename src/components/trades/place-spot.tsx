@@ -1726,6 +1726,24 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           </span>
         </div>
       )}
+      {isCompactSide && mode !== "spot" && (
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={openBorrowModal}
+            className="rounded-lg border border-[#f3ba2f]/30 bg-[#f3ba2f]/10 py-1.5 text-2xs font-bold text-[#f3ba2f] transition-colors hover:bg-[#f3ba2f]/20"
+          >
+            {t("borrow")}
+          </button>
+          <button
+            type="button"
+            onClick={openTransferModal}
+            className="rounded-lg border border-primary/30 bg-primary/10 py-1.5 text-2xs font-bold text-primary transition-colors hover:bg-primary/20"
+          >
+            {t("transfer")}
+          </button>
+        </div>
+      )}
 
       <div className={clsx("flex flex-wrap items-center gap-x-2 gap-y-1.5 pb-1", isCompactSide ? "justify-start" : "justify-between")}>
         <div className="flex min-w-0 flex-1 items-center gap-2">
