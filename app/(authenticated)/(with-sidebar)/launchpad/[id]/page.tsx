@@ -21,6 +21,7 @@ import { launchpadService, launchpadKeys } from "@/src/services/launchpad";
 import { LaunchpadStatusBadge } from "@/src/components/launchpad/status-badge";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler, type ErrorType } from "@/src/lib/error-handler";
+import { parseDate } from "@/src/lib/parse-date";
 import { ERC20_ABI, TOKEN_CLAIM_ABI, TOKEN_SALE_ABI, wagmiConfig } from "@/src/lib/web3";
 
 function safeJson(value: string): Record<string, unknown> | unknown[] | null {
@@ -33,32 +34,121 @@ function safeJson(value: string): Record<string, unknown> | unknown[] | null {
   }
 }
 
-function JsonSection({ title, raw }: { title: string; raw: string }) {
+function formatLaunchpadDate(value: unknown): string {
+  if (value === undefined || value === null || value === "") return "TBA";
+  const d = parseDate(value as string | number);
+  if (!d) return String(value);
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function TokenomicsSection({ raw }: { raw: string }) {
   const parsed = safeJson(raw);
+  const items: Array<{ label: string; percent?: number; amount?: string }> = Array.isArray(parsed)
+    ? parsed
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object"))
+        .map((x) => {
+          const pctRaw = x.percent ?? x.percentage ?? x.share;
+          const pct = pctRaw !== undefined && pctRaw !== null ? Number(pctRaw) : undefined;
+          const amtRaw = x.amount ?? x.tokens;
+          return {
+            label: String(x.label ?? x.name ?? x.category ?? "Allocation"),
+            percent: Number.isFinite(pct) ? pct : undefined,
+            amount: amtRaw !== undefined && amtRaw !== null ? String(amtRaw) : undefined,
+          };
+        })
+    : parsed && typeof parsed === "object"
+      ? Object.entries(parsed).map(([k, v]) => ({
+          label: k.replace(/_/g, " "),
+          amount: typeof v === "object" && v !== null ? JSON.stringify(v) : String(v),
+        }))
+      : [];
+
   return (
     <section className="flex flex-col gap-3 rounded-2xl border border-white/[0.07] bg-surface p-5">
-      <h2 className="text-sm font-semibold text-white">{title}</h2>
-      {parsed == null ? (
+      <h2 className="text-sm font-semibold text-white">Tokenomics</h2>
+      {items.length === 0 ? (
         <p className="text-xs text-white/40">Not provided.</p>
-      ) : Array.isArray(parsed) ? (
-        <ul className="flex flex-col gap-2">
-          {parsed.map((item, i) => (
-            <li key={i} className="rounded-xl border border-white/[0.06] bg-black/15 p-3 text-xs text-white/60">
-              {typeof item === "string" ? item : JSON.stringify(item)}
-            </li>
-          ))}
-        </ul>
       ) : (
-        <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-xs sm:grid-cols-2">
-          {Object.entries(parsed).map(([k, v]) => (
-            <div key={k} className="flex items-start justify-between gap-3 border-b border-white/[0.05] pb-2">
-              <dt className="capitalize text-white/45">{k.replace(/_/g, " ")}</dt>
-              <dd className="text-right font-medium text-white/75">
-                {typeof v === "object" && v !== null ? JSON.stringify(v) : String(v)}
-              </dd>
-            </div>
-          ))}
-        </dl>
+        <ul className="flex flex-col gap-3">
+          {items.map((item, i) => {
+            const pct = item.percent !== undefined ? Math.max(0, Math.min(100, item.percent)) : null;
+            const formattedAmt =
+              item.amount !== undefined && !Number.isNaN(Number(item.amount))
+                ? Number(item.amount).toLocaleString()
+                : item.amount;
+            return (
+              <li key={i} className="flex flex-col gap-1.5 rounded-xl border border-white/[0.06] bg-black/15 p-3">
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span className="font-medium capitalize text-white/85">{item.label}</span>
+                  <div className="flex items-center gap-2.5 tabular-nums">
+                    {formattedAmt && <span className="text-white/55">{formattedAmt}</span>}
+                    {pct !== null && (
+                      <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
+                        {pct}%
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {pct !== null && (
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function TeamSection({ raw }: { raw: string }) {
+  const parsed = safeJson(raw);
+  const members: Array<{ name: string; role?: string; bio?: string }> = Array.isArray(parsed)
+    ? parsed
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object"))
+        .map((x) => ({
+          name: String(x.name ?? "Team Member"),
+          role: x.role || x.title ? String(x.role ?? x.title) : undefined,
+          bio: x.bio || x.description ? String(x.bio ?? x.description) : undefined,
+        }))
+    : [];
+
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-white/[0.07] bg-surface p-5">
+      <h2 className="text-sm font-semibold text-white">Team</h2>
+      {members.length === 0 ? (
+        <p className="text-xs text-white/40">Not provided.</p>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {members.map((m, i) => {
+            const initials = m.name
+              .split(/\s+/)
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((w) => w[0]?.toUpperCase() ?? "")
+              .join("");
+            return (
+              <div key={i} className="flex items-start gap-3 rounded-xl border border-white/[0.06] bg-black/15 p-3.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-primary/25 bg-primary/15 text-xs font-bold text-primary">
+                  {initials || "TM"}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-semibold text-white">{m.name}</p>
+                  {m.role && <p className="mt-0.5 text-[11px] font-medium text-primary/90">{m.role}</p>}
+                  {m.bio && <p className="mt-1.5 text-[11px] leading-4 text-white/50">{m.bio}</p>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
     </section>
   );
@@ -320,7 +410,8 @@ export default function LaunchpadDetailPage() {
     );
   }
 
-  const isLive = project.status === "ACTIVE";
+  const normalizedStatus = String(project.status ?? "").toUpperCase();
+  const isLive = normalizedStatus === "ACTIVE" || normalizedStatus === "LIVE";
 
   return (
     <main className="mx-auto flex w-full max-w-[1200px] flex-col gap-5 pb-8 page-enter">
@@ -376,8 +467,8 @@ export default function LaunchpadDetailPage() {
           </div>
 
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-[11px] text-white/40">
-            <span>Starts: {project.start_time || "TBA"}</span>
-            <span>Ends: {project.end_time || "TBA"}</span>
+            <span>Starts: {formatLaunchpadDate(project.start_time)}</span>
+            <span>Ends: {formatLaunchpadDate(project.end_time)}</span>
             <span>
               Vesting: {project.tge_bps / 100}% TGE, {project.vesting_cliff_days}d cliff, {project.vesting_duration_days}d linear
             </span>
@@ -399,8 +490,8 @@ export default function LaunchpadDetailPage() {
             )}
           </section>
 
-          <JsonSection title="Tokenomics" raw={project.tokenomics_json} />
-          <JsonSection title="Team" raw={project.team_json} />
+          <TokenomicsSection raw={project.tokenomics_json} />
+          <TeamSection raw={project.team_json} />
 
           <section className="flex flex-col gap-3 rounded-2xl border border-white/[0.07] bg-surface p-5">
             <h2 className="text-sm font-semibold text-white">My contributions</h2>
