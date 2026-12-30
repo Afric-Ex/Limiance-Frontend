@@ -969,6 +969,7 @@
     "marginTools": "Margin tools",
     "autoBorrow": "Auto-borrow",
     "autoRepay": "Auto-repay",
+    "autoBorrowOrderHint": "L'emprunt automatique empruntera ≈ {amount} {asset} pour cet ordre.",
     "totalCollateral": "Collatéral total",
     "netBalance": "Solde net",
     "haircutWeight": "Décote / pondération",

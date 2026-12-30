@@ -1,13 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import Link from "next/link";
 import { Loader } from "@mantine/core";
 import { modals } from "@mantine/modals";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
 import {
   MdLocalFireDepartment,
-  MdCheck,
-  MdOutlineSavings,
+  MdCardGiftcard,
+  MdCalculate,
+  MdStar,
+  MdStarBorder,
 } from "react-icons/md";
 import { userKeys, userService } from "@/src/services/user";
 import { tradingKeys, tradingService } from "@/src/services/trading";
@@ -16,453 +20,407 @@ import { useLimWallet } from "@/src/hooks/use-lim-wallet";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
+import {
+  FAVORITES_QUERY_KEY,
+  getFavoriteSymbols,
+  isFavoriteSymbol,
+} from "@/src/lib/trading-favorites";
 import type {
   LimDiscountMarket,
-  LimDiscountPairSelection,
+  LimDiscountPairsSettings,
+  TradeFeeDeductions,
 } from "@/src/types/settings";
+import { openTradingCalculator } from "./trading-panel";
+import { MarginCollateralView } from "@/src/components/trades/margin-collateral-view";
+import { MarginToolsPanel } from "@/src/components/trades/margin-tools-panel";
+import {
+  DEFAULT_MARKET_PRECISION,
+  type MarketPrecisionRules,
+} from "@/src/utils/market-precision";
 
-const MARKETS: { key: LimDiscountMarket; label: string }[] = [
-  { key: "spot", label: "Spot" },
-  { key: "margin", label: "Margin" },
-  { key: "futures", label: "Futures" },
-];
-
-const MASTER_KEY: Record<LimDiscountMarket, string> = {
+const MASTER_SETTING: Record<
+  LimDiscountMarket,
+  keyof Omit<TradeFeeDeductions, "limDiscountPairs">
+> = {
   spot: "useLIMToPayFees",
   margin: "useLIMToPayMarginFees",
   futures: "useLIMToPayFuturesFees",
 };
 
-const EMPTY_SELECTION: LimDiscountPairSelection = {
-  spot: [],
-  margin: [],
-  futures: [],
+const normalizeSymbol = (symbol: string) =>
+  symbol.replace(/[\/_-]/g, "").trim().toUpperCase();
+
+const formatRate = (raw: unknown) => {
+  const rate = Number(raw);
+  return Number.isFinite(rate) ? `${(rate * 100).toFixed(4).replace(/\.?0+$/, "")}%` : "—";
 };
 
-const toList = (value: unknown): string[] =>
-  Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
+const formatBalance = (value: number) =>
+  value.toLocaleString("en-US", { maximumFractionDigits: 4 });
 
-const normalizeSelection = (raw: unknown): LimDiscountPairSelection => {
-  const source = (raw ?? {}) as Record<string, unknown>;
-  return {
-    spot: toList(source.spot),
-    margin: toList(source.margin),
-    futures: toList(source.futures),
-  };
-};
-
-// lim_discount_pct arrives as a fraction ("0.1" = 10%). Values above 1 are
-// already treated as a percentage so both shapes render sensibly.
-const formatDiscount = (raw: unknown): string | null => {
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) return null;
-  const pct = n <= 1 ? n * 100 : n;
-  return `${Number(pct.toFixed(2))}%`;
-};
-
-const formatBalance = (n: number) =>
-  n.toLocaleString("en-US", { maximumFractionDigits: 4 });
-
-function Toggle({
-  checked,
-  disabled,
-  onChange,
-  ariaLabel,
-}: {
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (next: boolean) => void;
-  ariaLabel: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={ariaLabel}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-        checked ? "bg-primary-strong" : "bg-white/[0.12]"
-      } ${disabled ? "cursor-not-allowed opacity-40" : ""}`}
-    >
-      <span
-        className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-          checked ? "translate-x-5" : "translate-x-0"
-        }`}
-      />
-    </button>
-  );
+export interface LimDiscountMarginContext {
+  marketPrice?: number | null;
+  leverage?: number;
+  tradeMode?: "cross" | "isolated";
+  precision?: MarketPrecisionRules;
 }
 
-function StatCard({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-white/[0.08] bg-black/20 px-3 py-2">
-      <div className="text-[10px] uppercase tracking-wide text-white/40">{label}</div>
-      <div className="mt-0.5 font-mono text-sm font-bold text-white">{value}</div>
-    </div>
-  );
+export interface LimDiscountPanelProps {
+  market: LimDiscountMarket;
+  pair: string;
+  marginContext?: LimDiscountMarginContext;
 }
 
 export function LimDiscountPanel({
-  defaultMarket = "spot",
-}: {
-  defaultMarket?: LimDiscountMarket;
-}) {
+  market,
+  pair,
+  marginContext,
+}: LimDiscountPanelProps) {
+  const t = useTranslations("Trading");
+  const marketsT = useTranslations("Markets");
   const queryClient = useQueryClient();
-  const [activeMarket, setActiveMarket] = useState<LimDiscountMarket>(defaultMarket);
-  const [masters, setMasters] =
-    useState<Record<LimDiscountMarket, boolean>>({ spot: false, margin: false, futures: false });
-  const [selection, setSelection] = useState<LimDiscountPairSelection>(EMPTY_SELECTION);
-  const [pending, setPending] = useState(false);
+  const lim = useLimWallet();
+  const normalizedPair = normalizeSymbol(pair);
+  const [marginTab, setMarginTab] = useState<"collateral" | "tools">("collateral");
+  const isMargin = market === "margin";
+  const needsMarginSettings =
+    isMargin &&
+    (marginContext?.leverage === undefined ||
+      marginContext?.tradeMode === undefined);
 
-  const { data: pairSettings, isLoading: pairsLoading } = useQuery({
+  const {
+    data: pairSettings,
+    isLoading: pairsLoading,
+    isError: pairsError,
+    refetch: refetchPairs,
+  } = useQuery({
     queryKey: userKeys.limDiscountPairs,
     queryFn: () => userService.getLimDiscountPairs(),
-    select: (res: any) => res.data ?? res,
+    select: (response: any) => response.data ?? response,
     retry: false,
   });
 
-  const { data: settingsData, isLoading: settingsLoading } = useQuery({
+  const {
+    data: settingsData,
+    isLoading: settingsLoading,
+    isError: settingsError,
+    refetch: refetchSettings,
+  } = useQuery({
     queryKey: userKeys.settings,
     queryFn: () => userService.getSettings(),
-    select: (res: any) => res.data ?? res,
+    select: (response: any) => response.data ?? response,
     retry: false,
   });
 
-  const { data: feeTier } = useQuery({
+  const {
+    data: feeTier,
+    isError: feeTierError,
+    refetch: refetchFeeTier,
+  } = useQuery({
     queryKey: tradingKeys.userFeeTier,
     queryFn: () => tradingService.userFeeTier(),
-    select: (res: any) => res?.data ?? res,
+    select: (response: any) => response?.data ?? response,
     staleTime: 60_000,
     retry: false,
     throwOnError: false,
   });
 
-  const lim = useLimWallet();
+  const {
+    data: favoriteData,
+    isLoading: favoritesLoading,
+    isError: favoritesError,
+    refetch: refetchFavorites,
+  } = useQuery({
+    queryKey: FAVORITES_QUERY_KEY,
+    queryFn: () => tradingService.getFavorites(),
+    staleTime: 30_000,
+    retry: false,
+  });
 
-  useEffect(() => {
-    if (!pairSettings) return;
-    setMasters({
-      spot: Boolean(pairSettings.useLIMToPayFees),
-      margin: Boolean(pairSettings.useLIMToPayMarginFees),
-      futures: Boolean(pairSettings.useLIMToPayFuturesFees),
-    });
-    setSelection(normalizeSelection(pairSettings.limDiscountPairs));
-  }, [pairSettings]);
+  const { data: marginSettings } = useQuery({
+    queryKey: tradingKeys.marginSettings,
+    queryFn: () => tradingService.fetchMarginSettings(),
+    select: (res: any) => res?.data ?? res,
+    retry: false,
+    throwOnError: false,
+    enabled: needsMarginSettings,
+  });
 
-  const availableByMarket = useMemo<Record<LimDiscountMarket, any[]>>(() => {
-    const src = pairSettings?.availablePairs ?? {};
-    return {
-      spot: Array.isArray(src.spot) ? src.spot : [],
-      margin: Array.isArray(src.margin) ? src.margin : [],
-      futures: Array.isArray(src.futures) ? src.futures : [],
-    };
-  }, [pairSettings]);
+  const fallbackMode = String(
+    marginSettings?.mode ??
+      marginSettings?.margin_mode ??
+      marginSettings?.trade_mode ??
+      marginSettings?.marginMode ??
+      "cross"
+  ).toLowerCase();
+  const effectiveMarginMode: "cross" | "isolated" =
+    marginContext?.tradeMode ?? (fallbackMode === "isolated" ? "isolated" : "cross");
+  const serverLeverage = Number(
+    marginSettings?.max_leverage ??
+      marginSettings?.maxLeverage ??
+      marginSettings?.leverage
+  );
+  const effectiveMarginLeverage =
+    marginContext?.leverage ??
+    (Number.isFinite(serverLeverage) && serverLeverage > 0 ? serverLeverage : 1);
+  const effectiveMarginRules = marginContext?.precision ?? DEFAULT_MARKET_PRECISION;
 
-  const eligibleSymbols = (m: LimDiscountMarket): string[] =>
-    availableByMarket[m]
-      .filter((p) => p.lim_discount_enabled !== false)
-      .map((p) => String(p.symbol));
+  const favorites = useMemo(() => getFavoriteSymbols(favoriteData), [favoriteData]);
+  const isFavorite = isFavoriteSymbol(favorites, pair);
 
-  const totalSelected =
-    selection.spot.length + selection.margin.length + selection.futures.length;
+  const pairConfig = (pairSettings as LimDiscountPairsSettings | undefined)?.availablePairs?.[market]
+    ?.find((candidate) => normalizeSymbol(candidate.symbol) === normalizedPair);
+  const pairSelected = (pairSettings as LimDiscountPairsSettings | undefined)?.limDiscountPairs?.[market]
+    ?.some((selected) => normalizeSymbol(selected) === normalizedPair) ?? false;
+  const marketEnabled = Boolean(
+    (pairSettings as LimDiscountPairsSettings | undefined)?.[MASTER_SETTING[market]]
+  );
+  const discountEnabled = pairSelected && marketEnabled;
+  const discount = Number(pairConfig?.lim_discount_pct);
+  const discountLabel = Number.isFinite(discount) && discount > 0
+    ? `${(discount <= 1 ? discount * 100 : discount).toFixed(2).replace(/\.?0+$/, "")}%`
+    : null;
 
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: userKeys.limDiscountPairs });
-    queryClient.invalidateQueries({ queryKey: userKeys.settings });
-    queryClient.invalidateQueries({ queryKey: tradingKeys.userFeeTier });
-  };
+  const { mutate: togglePairDiscount, isPending: discountPending } = useMutation({
+    mutationFn: async (next: boolean) => {
+      const currentSettings = pairSettings as LimDiscountPairsSettings | undefined;
+      if (!settingsData || !currentSettings || !pairConfig || pairConfig.lim_discount_enabled === false) {
+        throw new Error("Pair-specific LIM discount settings are unavailable.");
+      }
 
-  const run = async (fn: () => Promise<unknown>) => {
-    setPending(true);
-    try {
-      await fn();
-    } catch (e) {
-      errorMessageHandler(e);
-    } finally {
-      invalidate();
-      setPending(false);
-    }
-  };
+      const selectedPairs = currentSettings.limDiscountPairs[market] ?? [];
+      const nextPairs = next
+        ? [...new Set([...selectedPairs, pairConfig.symbol])]
+        : selectedPairs.filter((selected) => normalizeSymbol(selected) !== normalizedPair);
+      const shouldEnableMarket = next
+        ? true
+        : nextPairs.length > 0 && marketEnabled;
+      const deductionsPatch: Partial<TradeFeeDeductions> = {
+        [MASTER_SETTING[market]]: shouldEnableMarket,
+      };
 
-  const saveMasterFlags = (patch: Partial<Record<LimDiscountMarket, boolean>>) => {
-    const tradePatch: Record<string, boolean> = {};
-    (Object.keys(patch) as LimDiscountMarket[]).forEach((m) => {
-      tradePatch[MASTER_KEY[m]] = Boolean(patch[m]);
-    });
-    return userService.updateSettings(
-      buildSettingsPayload(settingsData, { tradeFeeDeductions: tradePatch as any })
-    );
-  };
-
-  const handleToggleMaster = (m: LimDiscountMarket, next: boolean) => {
-    if (!settingsData) return;
-    setMasters((prev) => ({ ...prev, [m]: next }));
-    // Enabling a market with nothing chosen yet should also pick all its
-    // eligible pairs, so the switch visibly does something.
-    const all = eligibleSymbols(m);
-    if (next && selection[m].length === 0 && all.length > 0) {
-      setSelection((prev) => ({ ...prev, [m]: all }));
-      void run(async () => {
-        await Promise.all([
-          saveMasterFlags({ [m]: true }),
-          userService.updateLimDiscountPairs({ marketType: m, pairs: all }),
-        ]);
-        successNotification(`LIM discount enabled for ${m} pairs`);
-      });
-      return;
-    }
-    void run(() => saveMasterFlags({ [m]: next }));
-  };
-
-  const handleTogglePair = (m: LimDiscountMarket, symbol: string, next: boolean) => {
-    setSelection((prev) => {
-      const current = prev[m];
-      const exists = current.includes(symbol);
-      if (next && !exists) return { ...prev, [m]: [...current, symbol] };
-      if (!next && exists) return { ...prev, [m]: current.filter((s) => s !== symbol) };
-      return prev;
-    });
-    void run(() =>
-      userService.updateLimDiscountPairs({ marketType: m, pair: symbol, enabled: next })
-    );
-  };
-
-  const handleSelectAll = (m: LimDiscountMarket) => {
-    const pairs = eligibleSymbols(m);
-    setSelection((prev) => ({ ...prev, [m]: pairs }));
-    void run(() => userService.updateLimDiscountPairs({ marketType: m, pairs }));
-  };
-
-  const handleClear = (m: LimDiscountMarket) => {
-    setSelection((prev) => ({ ...prev, [m]: [] }));
-    void run(() => userService.updateLimDiscountPairs({ marketType: m, pairs: [] }));
-  };
-
-  const handleEnableAll = () => {
-    if (!settingsData) return;
-    const all = {
-      spot: eligibleSymbols("spot"),
-      margin: eligibleSymbols("margin"),
-      futures: eligibleSymbols("futures"),
-    };
-    setMasters({ spot: true, margin: true, futures: true });
-    setSelection(all);
-    void run(async () => {
       await Promise.all([
-        saveMasterFlags({ spot: true, margin: true, futures: true }),
-        userService.updateLimDiscountPairs(all),
+        userService.updateLimDiscountPairs({
+          marketType: market,
+          pair: pairConfig.symbol,
+          enabled: next,
+        }),
+        userService.updateSettings(
+          buildSettingsPayload(settingsData, { tradeFeeDeductions: deductionsPatch })
+        ),
       ]);
-      successNotification("LIM fee discount enabled across all markets");
-    });
-  };
+      return next;
+    },
+    onSuccess: (enabled) => {
+      successNotification(
+        enabled ? `LIM discount enabled for ${pair}` : `LIM discount disabled for ${pair}`
+      );
+    },
+    onError: (error) => errorMessageHandler(error),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: userKeys.limDiscountPairs });
+      void queryClient.invalidateQueries({ queryKey: userKeys.settings });
+      void queryClient.invalidateQueries({ queryKey: tradingKeys.userFeeTier });
+    },
+  });
 
-  const handleDisableAll = () => {
-    if (!settingsData) return;
-    setMasters({ spot: false, margin: false, futures: false });
-    setSelection(EMPTY_SELECTION);
-    void run(async () => {
-      await Promise.all([
-        saveMasterFlags({ spot: false, margin: false, futures: false }),
-        userService.updateLimDiscountPairs({ spot: [], margin: [], futures: [] }),
-      ]);
-      successNotification("LIM fee discount disabled");
-    });
-  };
+  const { mutate: toggleFavorite, isPending: favoritePending } = useMutation({
+    mutationFn: (next: boolean) =>
+      next ? tradingService.addFavorite(pair) : tradingService.removeFavorite(pair),
+    onSuccess: (_data, added) => {
+      successNotification(added ? marketsT("favoriteAdded") : marketsT("favoriteRemoved"));
+      void queryClient.invalidateQueries({ queryKey: FAVORITES_QUERY_KEY });
+    },
+    onError: (error) => errorMessageHandler(error),
+  });
 
-  if (pairsLoading || settingsLoading) {
-    return (
-      <div className="flex min-h-[320px] items-center justify-center">
-        <Loader color="blue" />
-      </div>
-    );
-  }
-
-  const activePairs = availableByMarket[activeMarket];
-  const activeSelection = selection[activeMarket];
-  const tier = feeTier?.tier ?? 0;
+  const marketLabel = market[0].toUpperCase() + market.slice(1);
+  const maker = formatRate(feeTier?.maker_rate_effective ?? feeTier?.makerRateEffective);
+  const taker = formatRate(feeTier?.taker_rate_effective ?? feeTier?.takerRateEffective);
+  const discountUnavailable =
+    pairsError || settingsError || !pairConfig || pairConfig.lim_discount_enabled === false;
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Hero */}
-      <div className="relative overflow-hidden rounded-2xl border border-primary/25 bg-gradient-to-br from-primary/25 via-primary/[0.08] to-transparent p-4">
-        <div className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-primary/25 blur-2xl" />
-        <div className="relative flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/20 text-primary">
-            <MdLocalFireDepartment size={22} />
-          </div>
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-2 rounded-xl border border-white/[0.08] bg-black/20 p-3">
+        <div>
+          <div className="text-[10px] uppercase tracking-wide text-white/40">Maker</div>
+          <div className="mt-1 font-mono text-sm font-bold text-white">{maker}</div>
+        </div>
+        <div className="border-l border-white/[0.08] pl-3">
+          <div className="text-[10px] uppercase tracking-wide text-white/40">Taker</div>
+          <div className="mt-1 font-mono text-sm font-bold text-white">{taker}</div>
+        </div>
+      </div>
+      {feeTierError && (
+        <p className="text-[11px] text-error-1">
+          Couldn’t load maker/taker rates.
+          <button type="button" onClick={() => void refetchFeeTier()} className="ml-1 underline">
+            Retry
+          </button>
+        </p>
+      )}
+
+      <div className="flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h4 className="text-base font-bold text-white">Save on fees with LIM</h4>
-            <p className="mt-0.5 text-xs leading-snug text-white/60">
-              Pay trading fees in LIM and get a discount on every eligible pair you
-              choose. Manage it right here or for the whole market in one tap.
-            </p>
-          </div>
-        </div>
-
-        <div className="relative mt-3 flex flex-col gap-2 sm:grid sm:grid-cols-3">
-          <StatCard label="LIM Balance" value={formatBalance(lim.available)} />
-          <StatCard label="Active Pairs" value={String(totalSelected)} />
-          <StatCard label="VIP Tier" value={`VIP ${tier}`} />
-        </div>
-
-        <div className="relative mt-3 flex gap-2">
-          <button
-            type="button"
-            onClick={handleEnableAll}
-            disabled={pending || !settingsData}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary-strong px-3 py-2 text-xs font-bold text-white transition-all hover:bg-primary active:scale-[0.98] disabled:opacity-50"
-          >
-            Enable All Markets
-          </button>
-          <button
-            type="button"
-            onClick={handleDisableAll}
-            disabled={pending || !settingsData}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/[0.10] bg-white/[0.04] px-3 py-2 text-xs font-semibold text-white/80 transition-all hover:bg-white/[0.08] active:scale-[0.98] disabled:opacity-50"
-          >
-            Disable All
-          </button>
-        </div>
-      </div>
-
-      {/* Market tabs */}
-      <div className="flex items-center gap-1.5 rounded-xl border border-white/[0.06] bg-white/[0.02] p-1">
-        {MARKETS.map(({ key, label }) => {
-          const isActive = activeMarket === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setActiveMarket(key)}
-              className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
-                isActive
-                  ? "bg-primary-strong text-white"
-                  : "text-white/55 hover:bg-white/[0.05] hover:text-white"
-              }`}
-            >
-              {label}
-              <span
-                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                  isActive ? "bg-white/20 text-white" : "bg-white/[0.08] text-white/60"
-                }`}
-              >
-                {selection[key].length}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Active market card */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/[0.05] text-white/70">
-              <MdOutlineSavings size={18} />
-            </div>
-            <div>
-              <div className="text-sm font-bold text-white">
-                Pay {MARKETS.find((m) => m.key === activeMarket)?.label} fees in LIM
-              </div>
-              <div className="text-[11px] text-white/45">
-                {masters[activeMarket]
-                  ? "LIM payment is on for this market"
-                  : "Turn on to start earning the discount"}
-              </div>
+            <div className="text-xs font-bold text-white">LIM fee discount</div>
+            <div className="mt-1 truncate text-[11px] text-white/45">
+              {marketLabel} · {pair}
             </div>
           </div>
-          <Toggle
-            checked={masters[activeMarket]}
-            disabled={pending || !settingsData}
-            onChange={(next) => handleToggleMaster(activeMarket, next)}
-            ariaLabel={`Use LIM to pay ${activeMarket} fees`}
-          />
-        </div>
-
-        <div className="h-px bg-white/[0.06]" />
-
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-white/40">
-            Eligible Pairs
+          <span className="shrink-0 rounded-full bg-primary/10 px-2 py-1 text-[10px] font-semibold text-primary">
+            {discountLabel ? `${discountLabel} off` : "Pair settings"}
           </span>
-          <div className="flex items-center gap-3 text-[11px] font-semibold">
-            <button
-              type="button"
-              onClick={() => handleSelectAll(activeMarket)}
-              disabled={pending || activePairs.length === 0}
-              className="text-primary transition-colors hover:text-primary/80 disabled:opacity-40"
-            >
-              Select all
-            </button>
-            <span className="text-white/15">|</span>
-            <button
-              type="button"
-              onClick={() => handleClear(activeMarket)}
-              disabled={pending || activeSelection.length === 0}
-              className="text-white/50 transition-colors hover:text-white disabled:opacity-40"
-            >
-              Clear
-            </button>
-          </div>
         </div>
 
-        {activePairs.length === 0 ? (
-          <div className="rounded-xl border border-white/[0.06] bg-black/20 px-4 py-6 text-center text-xs text-white/45">
-            No {activeMarket} pairs are eligible for the LIM discount yet.
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-white/85">Pay this pair’s fees in LIM</div>
+            <div className="mt-1 text-[10px] text-white/40">
+              LIM balance: {formatBalance(lim.available)}
+            </div>
           </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={discountEnabled}
+            aria-label={`Use LIM to pay ${marketLabel} fees for ${pair}`}
+            disabled={discountPending || pairsLoading || settingsLoading || discountUnavailable}
+            onClick={() => togglePairDiscount(!discountEnabled)}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
+              discountEnabled ? "bg-primary-strong" : "bg-white/[0.12]"
+            } disabled:cursor-not-allowed disabled:opacity-40`}
+          >
+            {discountPending ? (
+              <Loader size={12} color="white" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2" />
+            ) : (
+              <span
+                className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                  discountEnabled ? "translate-x-5" : "translate-x-0"
+                }`}
+              />
+            )}
+          </button>
+        </div>
+
+        {pairsLoading || settingsLoading ? (
+          <div className="flex items-center gap-2 text-[11px] text-white/45">
+            <Loader size={13} color="gray" />
+            Loading pair settings…
+          </div>
+        ) : pairsError || settingsError ? (
+          <p className="text-[11px] text-error-1">
+            Couldn’t load LIM discount settings. Try again.
+            <button
+              type="button"
+              onClick={() => void Promise.all([refetchPairs(), refetchSettings()])}
+              className="ml-1 underline"
+            >
+              Retry
+            </button>
+          </p>
+        ) : !pairConfig || pairConfig.lim_discount_enabled === false ? (
+          <p className="text-[11px] text-white/45">
+            Pair-specific LIM discount isn’t available for {pair} in {marketLabel}.
+          </p>
         ) : (
-          <div className="flex max-h-[240px] flex-col gap-1.5 overflow-y-auto pr-1">
-            {activePairs.map((pair: any) => {
-              const symbol = String(pair.symbol);
-              const eligible = pair.lim_discount_enabled !== false;
-              const isSelected = activeSelection.includes(symbol);
-              const discount = formatDiscount(pair.lim_discount_pct);
-              return (
-                <div
-                  key={symbol}
-                  className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-all ${
-                    !eligible
-                      ? "border-white/[0.04] bg-white/[0.01] opacity-50"
-                      : isSelected
-                        ? "border-primary/40 bg-primary/[0.08]"
-                        : "border-white/[0.06] bg-white/[0.02] hover:border-white/[0.14]"
-                  }`}
-                >
-                  <span
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                      isSelected
-                        ? "border-primary-strong bg-primary-strong text-white"
-                        : "border-white/[0.18] text-transparent"
-                    }`}
-                  >
-                    <MdCheck size={13} />
-                  </span>
-                  <span className="flex-1 truncate text-sm font-semibold text-white/90">
-                    {symbol}
-                  </span>
-                  {discount ? (
-                    <span className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
-                      {discount} off
-                    </span>
-                  ) : !eligible ? (
-                    <span className="shrink-0 text-[10px] text-white/35">Not eligible</span>
-                  ) : null}
-                  <Toggle
-                    checked={isSelected}
-                    disabled={!eligible || pending}
-                    onChange={(next) => handleTogglePair(activeMarket, symbol, next)}
-                    ariaLabel={`Apply LIM discount to ${symbol}`}
-                  />
-                </div>
-              );
-            })}
-          </div>
+          <p className="text-[11px] text-white/45">
+            Only {pair} in {marketLabel} is affected by this setting.
+          </p>
         )}
       </div>
+
+      <div className="h-px bg-white/[0.12]" />
+
+      <div className="grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            modals.closeAll();
+            openTradingCalculator(pair, t("tradingCalculator"));
+          }}
+          className="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-2 text-[11px] font-semibold text-white/75 transition-colors hover:bg-white/[0.08]"
+        >
+          <MdCalculate size={20} className="text-white/70" />
+          {t("calculator")}
+        </button>
+        <button
+          type="button"
+          disabled={favoritesLoading || favoritesError || favoritePending}
+          aria-pressed={isFavorite}
+          onClick={() => toggleFavorite(!isFavorite)}
+          className="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-2 text-[11px] font-semibold text-white/75 transition-colors hover:bg-white/[0.08] disabled:opacity-40"
+        >
+          {favoritePending ? (
+            <Loader size={20} color="gray" />
+          ) : isFavorite ? (
+            <MdStar size={20} className="text-primary" />
+          ) : (
+            <MdStarBorder size={20} className="text-white/70" />
+          )}
+          {t(isFavorite ? "removeFavorite" : "addFavorite", { pair })}
+        </button>
+        <Link
+          href="/assets/earn"
+          onClick={() => modals.closeAll()}
+          className="flex min-h-[72px] flex-col items-center justify-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-2 text-center text-[11px] font-semibold text-white/75 transition-colors hover:bg-white/[0.08]"
+        >
+          <MdCardGiftcard size={20} className="text-white/70" />
+          Rewards Hub
+        </Link>
+      </div>
+
+      {favoritesError && (
+        <p className="text-center text-[11px] text-error-1">
+          Couldn’t load favorite status.
+          <button type="button" onClick={() => void refetchFavorites()} className="ml-1 underline">
+            Retry
+          </button>
+        </p>
+      )}
+
+      {isMargin && (
+        <>
+          <div className="h-px bg-white/[0.12]" />
+          <div className="flex flex-col gap-3">
+            <div
+              role="tablist"
+              aria-label={t("marginTools")}
+              className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-black/20 p-1"
+            >
+              {(["collateral", "tools"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={marginTab === tab}
+                  onClick={() => setMarginTab(tab)}
+                  className={`flex-1 rounded-md py-1.5 text-2xs font-bold transition-colors ${
+                    marginTab === tab
+                      ? "bg-primary/15 text-primary"
+                      : "text-white/40 hover:text-white/70"
+                  }`}
+                >
+                  {tab === "collateral" ? t("collateral") : t("marginTools")}
+                </button>
+              ))}
+            </div>
+            {marginTab === "collateral" ? (
+              <MarginCollateralView compact pair={pair} />
+            ) : (
+              <MarginToolsPanel
+                pair={pair}
+                marketPrice={marginContext?.marketPrice ?? null}
+                rules={effectiveMarginRules}
+                leverage={effectiveMarginLeverage}
+                tradeMode={effectiveMarginMode}
+                compact
+              />
+            )}
+          </div>
+        </>
+      )}
 
       <div className="flex justify-end">
         <button
@@ -488,10 +446,19 @@ const MODAL_STYLES = {
     borderBottom: "1px solid rgba(255,255,255,0.06)",
     padding: "14px 20px",
   },
-  body: { backgroundColor: "#181a20", padding: "16px 20px 20px" },
+  body: {
+    backgroundColor: "#181a20",
+    padding: "16px 20px 20px",
+    maxHeight: "min(85vh, 720px)",
+    overflowY: "auto" as const,
+  },
 };
 
-export function openLimDiscountPanel(defaultMarket?: LimDiscountMarket) {
+export function openLimDiscountPanel({
+  market = "spot",
+  pair = "BTC/USDT",
+  marginContext,
+}: Partial<LimDiscountPanelProps> = {}) {
   modals.open({
     ...DEFAULT_MODAL_SETTINGS,
     size: "md",
@@ -505,6 +472,8 @@ export function openLimDiscountPanel(defaultMarket?: LimDiscountMarket) {
         <span className="text-sm font-bold text-white">LIM Fee Discount</span>
       </div>
     ),
-    children: <LimDiscountPanel defaultMarket={defaultMarket} />,
+    children: (
+      <LimDiscountPanel market={market} pair={pair} marginContext={marginContext} />
+    ),
   });
 }

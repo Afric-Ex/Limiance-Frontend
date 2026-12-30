@@ -10,8 +10,7 @@ import { usePortfolioWs } from "@/src/hooks/use-portfolio-ws";
 import { useBalanceCloakStore } from "@/src/stores/balance-cloak-store";
 import { useUserStore } from "@/src/stores/user-store";
 import { Skeleton } from "@/src/components/shared/skeleton";
-
-const MIN_MARGIN_LEVEL = 1.3;
+import { computeMaxBorrowUsd } from "@/src/lib/margin-capacity";
 
 const num = (value: unknown): number => {
   if (value === null || value === undefined || value === "") return 0;
@@ -83,15 +82,12 @@ export function MarginCollateralView({
   const maxLeverage =
     num(marginAccount?.max_leverage ?? marginAccount?.maxLeverage) || 3;
 
-  const maxBorrowUsdFloor = Math.max(
-    0,
-    (totalAssetsUsd - MIN_MARGIN_LEVEL * totalLiabilitiesUsd) / (MIN_MARGIN_LEVEL - 1)
-  );
-  const maxBorrowUsdLeverage = Math.max(
-    0,
-    equityUsd * (maxLeverage - 1) - totalLiabilitiesUsd
-  );
-  const maxBorrowUsd = Math.min(maxBorrowUsdFloor, maxBorrowUsdLeverage);
+  const maxBorrowUsd = computeMaxBorrowUsd({
+    totalAssetsUsd,
+    totalLiabilitiesUsd,
+    equityUsd,
+    maxLeverage,
+  });
 
   const rows = useMemo<CollateralRow[]>(() => {
     const collateralByAsset = new Map<string, Record<string, any>>();
