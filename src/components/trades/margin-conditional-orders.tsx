@@ -61,6 +61,25 @@ const fmtDate = (value: unknown) => {
   return date ? date.toLocaleString() : "—";
 };
 
+const TERMINAL_CONDITIONAL_STATUSES = new Set([
+  "cancelled",
+  "canceled",
+  "triggered",
+  "filled",
+  "rejected",
+  "expired",
+  "completed",
+  "executed",
+]);
+
+const isOpenConditionalStatus = (status: string) =>
+  !TERMINAL_CONDITIONAL_STATUSES.has(status.trim().toLowerCase());
+
+const formatConditionalStatus = (status: string) => {
+  const normalized = status.trim().toLowerCase().replace(/_/g, " ");
+  return normalized || "—";
+};
+
 export function MarginConditionalOrdersPanel({
   pair,
   mobile = false,
@@ -152,17 +171,19 @@ export function MarginConditionalOrdersPanel({
               </span>
               <span className="flex flex-col">
                 <span className="text-white/35">{t("status")}</span>
-                <span className="text-white/70">{row.status || "—"}</span>
+                <span className="text-white/70">{formatConditionalStatus(row.status)}</span>
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => cancel(row.id)}
-              disabled={!row.id || cancellingId === row.id}
-              className="self-start text-2xs font-semibold text-error-1 transition-colors hover:text-error-1/80 disabled:opacity-40"
-            >
-              {cancellingId === row.id ? t("loading") : t("cancel")}
-            </button>
+            {isOpenConditionalStatus(row.status) && (
+              <button
+                type="button"
+                onClick={() => cancel(row.id)}
+                disabled={!row.id || cancellingId === row.id}
+                className="self-start text-2xs font-semibold text-error-1 transition-colors hover:text-error-1/80 disabled:opacity-40"
+              >
+                {cancellingId === row.id ? t("loading") : t("cancel")}
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -204,17 +225,21 @@ export function MarginConditionalOrdersPanel({
               <td className="px-3 py-2.5 uppercase text-white/60">{row.type || "—"}</td>
               <td className="px-3 py-2.5 font-mono text-white/80">{fmt(row.trigger)}</td>
               <td className="px-3 py-2.5 font-mono text-white/80">{fmt(row.quantity)}</td>
-              <td className="px-3 py-2.5 capitalize text-white/60">{row.status || "—"}</td>
+              <td className="px-3 py-2.5 capitalize text-white/60">{formatConditionalStatus(row.status)}</td>
               <td className="px-3 py-2.5 font-mono text-white/50">{fmtDate(row.createdAt)}</td>
               <td className="px-3 py-2.5 text-right">
-                <button
-                  type="button"
-                  onClick={() => cancel(row.id)}
-                  disabled={!row.id || cancellingId === row.id}
-                  className="text-2xs font-semibold text-error-1 transition-colors hover:text-error-1/80 disabled:opacity-40"
-                >
-                  {cancellingId === row.id ? t("loading") : t("cancel")}
-                </button>
+                {isOpenConditionalStatus(row.status) ? (
+                  <button
+                    type="button"
+                    onClick={() => cancel(row.id)}
+                    disabled={!row.id || cancellingId === row.id}
+                    className="text-2xs font-semibold text-error-1 transition-colors hover:text-error-1/80 disabled:opacity-40"
+                  >
+                    {cancellingId === row.id ? t("loading") : t("cancel")}
+                  </button>
+                ) : (
+                  <span className="text-2xs text-white/30">—</span>
+                )}
               </td>
             </tr>
           ))}

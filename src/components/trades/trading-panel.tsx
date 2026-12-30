@@ -623,6 +623,11 @@ export function TradingPanel({
       refreshBalances();
       queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
       if (row.market === "margin") {
+        queryClient.invalidateQueries({ queryKey: ["margin-account"] });
+        queryClient.invalidateQueries({ queryKey: ["margin-pnl-history"] });
+        queryClient.invalidateQueries({ queryKey: ["margin-order-history"] });
+        queryClient.invalidateQueries({ queryKey: ["margin-open-orders"] });
+        queryClient.invalidateQueries({ queryKey: ["margin-conditional"] });
         if (res?.flipped) {
           errorMessageHandler(
             new Error("Close order created an opposing margin position — please review your open positions.")

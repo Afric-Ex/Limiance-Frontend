@@ -44,25 +44,24 @@ function extractMarginPositions(payload: unknown): Record<string, unknown>[] {
 
   for (let depth = 0; depth < 3; depth += 1) {
     if (Array.isArray(current)) {
-      if (current.every((position) => position !== null && typeof position === "object" && !Array.isArray(position))) {
-        return current as Record<string, unknown>[];
-      }
-      throw new Error("Margin account response contains invalid positions");
+      return current.filter(
+        (position) => position !== null && typeof position === "object" && !Array.isArray(position)
+      ) as Record<string, unknown>[];
     }
 
     if (!current || typeof current !== "object") break;
     const record = current as Record<string, unknown>;
-    const positions = record.positions ?? record.margin_positions;
-    if (positions !== undefined) {
-      if (Array.isArray(positions) && positions.every((position) => position !== null && typeof position === "object" && !Array.isArray(position))) {
-        return positions as Record<string, unknown>[];
-      }
-      throw new Error("Margin account response contains invalid positions");
+    const positions = record.positions ?? record.margin_positions ?? record.open_positions;
+    if (positions === null) return [];
+    if (Array.isArray(positions)) {
+      return positions.filter(
+        (position) => position !== null && typeof position === "object" && !Array.isArray(position)
+      ) as Record<string, unknown>[];
     }
     current = record.data;
   }
 
-  throw new Error("Margin account response is missing positions");
+  return [];
 }
 
 export const tradingKeys = {
@@ -686,6 +685,7 @@ export const tradingService = {
   }) => {
     const response = await api.get("trading/margin/order_history", {
       params: {
+        ...(params?.status ? { status: params.status } : {}),
         ...(params?.symbol ? { symbol: params.symbol } : {}),
         ...(params?.page ? { page: params.page } : {}),
         ...(params?.limit ? { limit: params.limit } : {}),

@@ -156,6 +156,27 @@ function OrderDetailContent({
   const orderTotal = getOrderTotal(data);
   const feeVal = getFee(data);
   const triggerPrice = getTriggerPrice(data);
+  const pickValue = (...values: unknown[]) =>
+    values.find((value) => value !== undefined && value !== null && value !== "");
+  const borrowedRaw = pickValue(
+    data.borrowedAmount,
+    data.borrowed_amount,
+    data.borrowAmount,
+    data.borrow_amount,
+    data.borrowAmt,
+    data.borrow_amt,
+    data.marginBorrowed,
+    data.margin_borrowed
+  );
+  const pnlRaw = pickValue(
+    data.realizedPnl,
+    data.realized_pnl,
+    data.closedPnl,
+    data.closed_pnl,
+    data.pnl,
+    data.profitLoss,
+    data.profit_loss
+  );
   const rows: Array<[string, string]> = [
     ["Order ID", String(data.id ?? data.orderId ?? orderId)],
     ["Client Order ID", String(data.clientOrderId ?? data.client_order_id ?? "—")],
@@ -173,6 +194,12 @@ function OrderDetailContent({
     ["Filled Value", formatOrderNumber(filledValue ?? 0)],
     ["Remaining Qty", String(data.leavesQty ?? data.leaves_quantity ?? data.remainingQuantity ?? "—")],
     ["Fee", feeVal ? `${formatOrderNumber(feeVal)} ${data.feeCurrency ?? data.fee_currency ?? data.feeAsset ?? data.fee_asset ?? ""}`.trim() : "—"],
+    ...(market === "margin" && borrowedRaw !== undefined
+      ? [["Borrowed", formatOrderNumber(borrowedRaw)] as [string, string]]
+      : []),
+    ...(market === "margin" && pnlRaw !== undefined
+      ? [["Realized PnL", formatOrderNumber(pnlRaw)] as [string, string]]
+      : []),
     ["Time in Force", String(data.timeInForce ?? data.time_in_force ?? "GTC")],
     ["Take Profit", data.takeProfit ? String(data.takeProfit) : "—"],
     ["Stop Loss", data.stopLoss ? String(data.stopLoss) : "—"],
