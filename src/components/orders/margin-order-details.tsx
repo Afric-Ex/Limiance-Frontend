@@ -40,9 +40,23 @@ export const MarginOrderDetails = () => {
     : allRecords;
 
   const fee = (r: any) =>
-    [r.cumExecFee, r.fillFee, r.fee, r.commission, r.feeAmount].find(
-      (value) => value !== null && value !== undefined && value !== ""
-    );
+    [
+      r.cumExecFee,
+      r.cumulative_fee,
+      r.cumulativeFee,
+      r.feeTotal,
+      r.fee_total,
+      r.feeAmount,
+      r.fee_amount,
+      r.fillFee,
+      r.fill_fee,
+      r.execFee,
+      r.exec_fee,
+      r.tradingFee,
+      r.trading_fee,
+      r.fee,
+      r.commission,
+    ].find((value) => value !== null && value !== undefined && value !== "" && Number(value) > 0);
   const filled = (r: any) =>
     [r.cumExecQty, r.filled, r.filledQuantity].find(
       (value) => value !== null && value !== undefined && value !== ""

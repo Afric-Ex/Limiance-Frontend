@@ -43,6 +43,8 @@ export interface OrderHistoryRow {
   filledQuantity: number | null;
   orderValue: number | null;
   filledValue: number | null;
+  fee: number | null;
+  feeCurrency: string;
   hasTpsl: boolean;
   timeMs: number | null;
   timeRaw: string;
@@ -89,7 +91,19 @@ function toRow(raw: any, market: HistoryMarket, index: number): OrderHistoryRow 
 
   const price = num(firstDefined(raw?.price, raw?.orderPrice, raw?.order_price, raw?.limit_price));
   const triggerPrice = num(
-    firstDefined(raw?.triggerPrice, raw?.trigger_price, raw?.stopPrice, raw?.stop_price, raw?.stopLimitPrice)
+    firstDefined(
+      raw?.triggerPrice,
+      raw?.trigger_price,
+      raw?.stopPrice,
+      raw?.stop_price,
+      raw?.stopLimitPrice,
+      raw?.stop_limit_price,
+      raw?.tp_trigger_price,
+      raw?.sl_trigger_price,
+      raw?.activationPrice,
+      raw?.activation_price,
+      raw?.trigger?.price
+    )
   );
   const quantity = num(firstDefined(raw?.quantity, raw?.amount, raw?.size, raw?.origQty));
   const rawAvgPrice = num(
@@ -112,6 +126,28 @@ function toRow(raw: any, market: HistoryMarket, index: number): OrderHistoryRow 
       : avgPrice !== null && filledQuantity !== null
         ? avgPrice * filledQuantity
         : null;
+
+  const rawFee = num(
+    firstDefined(
+      raw?.cumExecFee,
+      raw?.cumulative_fee,
+      raw?.cumulativeFee,
+      raw?.feeTotal,
+      raw?.fee_total,
+      raw?.feeAmount,
+      raw?.fee_amount,
+      raw?.fillFee,
+      raw?.fill_fee,
+      raw?.tradingFee,
+      raw?.trading_fee,
+      raw?.commission,
+      raw?.fee
+    )
+  );
+  const fee = rawFee !== null && rawFee > 0 ? rawFee : null;
+  const feeCurrency = text(
+    firstDefined(raw?.feeCurrency, raw?.fee_currency, raw?.feeAsset, raw?.fee_asset, quote)
+  );
 
   const timeRaw = text(firstDefined(raw?.createdAt, raw?.created_at, raw?.timestamp, raw?.time));
   const parsed = parseDate(timeRaw)?.getTime() ?? NaN;
@@ -137,6 +173,8 @@ function toRow(raw: any, market: HistoryMarket, index: number): OrderHistoryRow 
     filledQuantity,
     orderValue,
     filledValue,
+    fee,
+    feeCurrency,
     hasTpsl:
       [raw?.takeProfit, raw?.stopLoss, raw?.tp_trigger_price, raw?.sl_trigger_price, raw?.takeProfitPrice, raw?.stopLossPrice].some(hasValue) ||
       // TP/SL-tab orders are recorded as buy_stop/sell_stop/stop_limit
@@ -318,6 +356,7 @@ export function OrderHistoryTable({ rows, loading, emptyState, page, totalPages,
                   <div className="flex justify-between"><span className="text-white/40">{t("filled")}</span><span className="text-white/90 font-mono">{fmt(row.filledQuantity)} {row.base}</span></div>
                   <div className="flex justify-between"><span className="text-white/40">{t("total")}</span><span className="text-white/90 font-mono">{fmt(row.quantity)} {row.base}</span></div>
                   <div className="flex justify-between"><span className="text-white/40">{t("value")}</span><span className="text-white/90 font-mono">{fmtMoney(row.filledValue)} {row.quote}</span></div>
+                  <div className="flex justify-between"><span className="text-white/40">{t("fee")}</span><span className="text-white/90 font-mono">{row.fee !== null ? `${fmt(row.fee, 8)} ${row.feeCurrency}`.trim() : "—"}</span></div>
                   <div className="flex justify-between"><span className="text-white/40">{t("time")}</span><span className="text-white/70 font-mono">{row.timeMs !== null ? new Date(row.timeMs).toLocaleString() : "—"}</span></div>
                 </div>
                 {row.id && (
@@ -359,6 +398,7 @@ export function OrderHistoryTable({ rows, loading, emptyState, page, totalPages,
                 <Th>{t("orderTime")}</Th>
                 <Th>{t("orderId")}</Th>
                 <Th>{t("filledOrderValue")}</Th>
+                <Th>{t("fee")}</Th>
                 <Th>{t("status")}</Th>
               </tr>
             </thead>
@@ -412,6 +452,9 @@ export function OrderHistoryTable({ rows, loading, emptyState, page, totalPages,
                   <td className="px-3 py-2.5 font-mono text-white/90">
                     {fmtMoney(row.filledValue)} <span className="text-white/30">/</span> {fmtMoney(row.orderValue)}{" "}
                     <span className="text-white/40">{row.quote}</span>
+                  </td>
+                  <td className="px-3 py-2.5 font-mono text-white/90">
+                    {row.fee !== null ? `${fmt(row.fee, 8)} ${row.feeCurrency}`.trim() : "—"}
                   </td>
                   <td className="px-3 py-2.5">
                     <span className={clsx("rounded px-2 py-0.5 text-micro font-semibold", STATUS_STYLE[row.status] ?? "bg-white/10 text-white/60")}>
