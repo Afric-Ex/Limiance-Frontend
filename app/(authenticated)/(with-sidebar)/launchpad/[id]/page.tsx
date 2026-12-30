@@ -410,8 +410,7 @@ export default function LaunchpadDetailPage() {
     );
   }
 
-  const normalizedStatus = String(project.status ?? "").toUpperCase();
-  const isLive = normalizedStatus === "ACTIVE" || normalizedStatus === "LIVE";
+  const isLive = project.status === "ACTIVE";
 
   return (
     <main className="mx-auto flex w-full max-w-[1200px] flex-col gap-5 pb-8 page-enter">
