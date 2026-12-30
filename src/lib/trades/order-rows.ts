@@ -114,7 +114,16 @@ export const getTriggerPrice = (order: any) => {
     order?.trigger_price ??
     order?.stopPrice ??
     order?.stop_price ??
-    order?.trigger?.price;
+    order?.stopLimitPrice ??
+    order?.stop_limit_price ??
+    order?.tp_trigger_price ??
+    order?.sl_trigger_price ??
+    order?.takeProfitPrice ??
+    order?.stopLossPrice ??
+    order?.activationPrice ??
+    order?.activation_price ??
+    order?.trigger?.price ??
+    order?.trigger?.trigger_price;
   const parsed = Number(val);
   if (!Number.isFinite(parsed) || parsed <= 0) return null;
   return val;
@@ -142,15 +151,29 @@ export const getFilledValue = (order: any) => {
 };
 
 export const getFee = (order: any) => {
-  const val =
-    order?.cumExecFee ??
-    order?.cumulative_fee ??
-    order?.cumulativeFee ??
-    order?.feeTotal ??
-    order?.fee_total ??
-    order?.fee;
-  if (val === "0" || val === 0 || !val) return null;
-  return val;
+  const candidates = [
+    order?.cumExecFee,
+    order?.cumulative_fee,
+    order?.cumulativeFee,
+    order?.feeTotal,
+    order?.fee_total,
+    order?.feeAmount,
+    order?.fee_amount,
+    order?.fillFee,
+    order?.fill_fee,
+    order?.execFee,
+    order?.exec_fee,
+    order?.tradingFee,
+    order?.trading_fee,
+    order?.commission,
+    order?.fee,
+  ];
+  const val = candidates.find((candidate) => {
+    if (candidate === undefined || candidate === null || candidate === "") return false;
+    const n = Number(candidate);
+    return Number.isFinite(n) && n > 0;
+  });
+  return val ?? null;
 };
 
 export const getOrderStatus = (order: any) => order?.orderStatus ?? order?.order_status ?? order?.status ?? order?.state;

@@ -165,7 +165,7 @@ function OrderDetailContent({
     ["Type", getOrderTypeLabel(data) || "—"],
     ["Status", String(getOrderStatus(data) ?? "—")],
     ["Price", data.price != null ? String(data.price) : "Market"],
-    ["Trigger Price", triggerPrice !== null ? formatOrderNumber(triggerPrice) : "—"],
+    ...(triggerPrice !== null ? [["Trigger Price", formatOrderNumber(triggerPrice)] as [string, string]] : []),
     ["Avg Fill Price", avgPrice ? formatOrderNumber(avgPrice) : "—"],
     ["Quantity", orderQty != null ? formatOrderNumber(orderQty) : "—"],
     ["Filled", formatOrderNumber(filledQty)],
