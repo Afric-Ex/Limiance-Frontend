@@ -229,8 +229,15 @@ export default function LaunchpadDetailPage() {
     if (!selectedAsset || !amount) return "";
     const n = Number(amount);
     const rate = Number(selectedAsset.rate);
-    if (!Number.isFinite(n) || !Number.isFinite(rate) || rate <= 0) return "";
-    return String((n * rate) / 1e18);
+    if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(rate) || rate <= 0) return "";
+    if (rate >= 1e9) {
+      return String((n * rate) / 1e18);
+    }
+    const tokenPrice = Number(project?.token_price);
+    if (Number.isFinite(tokenPrice) && tokenPrice > 0) {
+      return String((n * rate) / tokenPrice);
+    }
+    return String(n * rate);
   };
 
   const ensureWalletChain = async () => {
