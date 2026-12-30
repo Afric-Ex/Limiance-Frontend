@@ -19,7 +19,8 @@ import {
 } from "react-icons/ri";
 import { launchpadService, launchpadKeys } from "@/src/services/launchpad";
 import { LaunchpadStatusBadge } from "@/src/components/launchpad/status-badge";
-import { successNotification, errorNotification } from "@/src/lib/notification-handler";
+import { successNotification } from "@/src/lib/notification-handler";
+import { errorMessageHandler, type ErrorType } from "@/src/lib/error-handler";
 import { ERC20_ABI, TOKEN_CLAIM_ABI, TOKEN_SALE_ABI, wagmiConfig } from "@/src/lib/web3";
 
 function safeJson(value: string): Record<string, unknown> | unknown[] | null {
@@ -220,8 +221,7 @@ export default function LaunchpadDetailPage() {
       invalidateUserData();
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : "Could not commit contribution";
-      errorNotification(msg);
+      errorMessageHandler(err as ErrorType);
     },
   });
 
@@ -252,8 +252,7 @@ export default function LaunchpadDetailPage() {
       invalidateUserData();
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : "Could not claim tokens";
-      errorNotification(msg);
+      errorMessageHandler(err as ErrorType);
     },
   });
 
@@ -294,8 +293,7 @@ export default function LaunchpadDetailPage() {
       invalidateUserData();
     },
     onError: (err: unknown) => {
-      const msg = err instanceof Error ? err.message : "Could not process refund";
-      errorNotification(msg);
+      errorMessageHandler(err as ErrorType);
     },
   });
 
