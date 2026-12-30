@@ -717,6 +717,7 @@ export function TradingPanel({
   });
 
   const handleModifyOrder = (order: any) => {
+    if (isPendingOrderId(order?.id)) return;
     const orderMarket = getOrderMarket(order);
     const currentPrice = getOrderPrice(order);
     const currentQuantity = getOrderQuantity(order);
@@ -743,6 +744,7 @@ export function TradingPanel({
   };
 
   const handleEditOrderTpsl = (order: any) => {
+    if (isPendingOrderId(order?.id)) return;
     const currentTp = order.takeProfit ?? order.take_profit ?? "";
     const currentSl = order.stopLoss ?? order.stop_loss ?? "";
     const orderMarket = getOrderMarket(order);
@@ -1547,7 +1549,7 @@ function OpenOrdersTable({
               </div>
               <div className="flex items-center gap-3">
                 {onModifyOrder && order.id && getOrderPrice(order) != null && (
-                  <button type="button" onClick={() => onModifyOrder(order)} className="text-xs font-semibold text-white/40 active:text-primary transition-colors">{tp("modifyOrder")}</button>
+                  <button type="button" onClick={() => onModifyOrder(order)} disabled={isPendingOrderId(order.id)} className="text-xs font-semibold text-white/40 active:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors">{tp("modifyOrder")}</button>
                 )}
                 <button onClick={() => onCancel({ id: order.id, market: getOrderMarket(order), source: order._source })} disabled={cancelling || isPendingOrderId(order.id)} className="text-xs font-semibold text-white/40 active:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors">{tp("cancel")}</button>
               </div>
@@ -1569,7 +1571,7 @@ function OpenOrdersTable({
               <MobileRow label={tp("tpSl")} value={
                 <div className="flex items-center gap-1.5 justify-end">
                   <span>{order.takeProfit ? <span className="text-success-6">{formatOrderNumber(order.takeProfit)}</span> : "—"} / {order.stopLoss ? <span className="text-error-1">{formatOrderNumber(order.stopLoss)}</span> : "—"}</span>
-                  {onEditOrderTpsl && (
+                  {onEditOrderTpsl && !isPendingOrderId(order.id) && (
                     <button
                       type="button"
                       onClick={() => onEditOrderTpsl(order)}
@@ -1674,7 +1676,7 @@ function OpenOrdersTable({
                     {" / "}
                     {order.stopLoss ? <span className="text-error-1">{formatOrderNumber(order.stopLoss)}</span> : "—"}
                   </span>
-                  {onEditOrderTpsl && (
+                  {onEditOrderTpsl && !isPendingOrderId(order.id) && (
                     <button
                       type="button"
                       onClick={() => onEditOrderTpsl(order)}
@@ -1693,14 +1695,20 @@ function OpenOrdersTable({
               <td className="px-3 py-2.5 text-white/70 font-mono">{formatOrderDate(order.createdAt)}</td>
               <td className="px-3 py-2.5 text-white/50 font-mono text-2xs">
                 {order.id ? (
-                  <button
-                    type="button"
-                    onClick={() => onViewDetail?.(String(order.id), getOrderMarket(order))}
-                    className="hover:text-primary underline decoration-white/20 underline-offset-2 transition-colors"
-                    title="Inspect full order details"
-                  >
-                    {String(order.id).slice(0, 8)}...
-                  </button>
+                  isPendingOrderId(order.id) ? (
+                    <span className="text-white/40" title="Waiting for server order id">
+                      Pending...
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onViewDetail?.(String(order.id), getOrderMarket(order))}
+                      className="hover:text-primary underline decoration-white/20 underline-offset-2 transition-colors"
+                      title="Inspect full order details"
+                    >
+                      {String(order.id).slice(0, 8)}...
+                    </button>
+                  )
                 ) : (
                   "—"
                 )}
@@ -1710,7 +1718,8 @@ function OpenOrdersTable({
                   {onModifyOrder && order.id && getOrderPrice(order) != null && (
                     <button
                       onClick={() => onModifyOrder(order)}
-                      className="text-xs font-semibold text-white/40 hover:text-primary transition-colors"
+                      disabled={isPendingOrderId(order.id)}
+                      className="text-xs font-semibold text-white/40 hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                     >
                       {tp("modifyOrder")}
                     </button>

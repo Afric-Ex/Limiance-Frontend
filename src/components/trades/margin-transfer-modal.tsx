@@ -111,7 +111,7 @@ export const MarginTransferModal = ({
             symbol: `${pairBase}/${pairQuote}`.toUpperCase(),
             asset: selectedAsset,
             amount: Number(amount),
-            direction: toWallet === "margin" ? "in" : "out",
+            direction: toWallet === "margin" ? "to_isolated" : "to_cross",
           })
         : asset.internalTransfer({
             symbol: selectedAsset,

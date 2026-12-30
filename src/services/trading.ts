@@ -522,14 +522,13 @@ export const tradingService = {
     symbol: string;
     asset: string;
     amount: number | string;
-    direction: "in" | "out";
+    direction: "to_isolated" | "to_cross";
   }) => {
     const body = {
       symbol: data.symbol,
       asset: data.asset,
       amount: String(data.amount),
       direction: data.direction,
-      type: data.direction,
     };
     const res = await api.post("trading/margin/isolated/transfer", body);
     return res.data;

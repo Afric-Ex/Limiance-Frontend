@@ -365,6 +365,14 @@ function removeSingleSyntheticMatch(queryClient: QueryClient, fill: Record<strin
   });
 }
 
+function serverIdFromRow(row: Record<string, any>): string | undefined {
+  for (const value of [row?.id, row?.orderId, row?.order_id]) {
+    const id = str(value);
+    if (id && !isPendingOrderId(id)) return id;
+  }
+  return undefined;
+}
+
 function rowIds(row: any): string[] {
   return [row?.id, row?.orderId, row?.order_id, row?.clientOrderId]
     .filter((value) => value !== undefined && value !== null && value !== "")
@@ -510,7 +518,10 @@ export function mergeLiveOpenOrders(
   const used = new Set<PendingOrder>();
   const merged: Record<string, any>[] = [];
 
+  // Snapshot rows first: a server order id always wins over the synthetic
+  // `pending:` id so the row reconciles as soon as REST returns it.
   for (const row of rows) {
+    if (isPendingOrderId(row?.id)) continue;
     const rowIdsLower = overrideIds(row);
     const exact = pendingOrders.find(
       (pending) =>
@@ -522,6 +533,8 @@ export function mergeLiveOpenOrders(
 
     if (pending) {
       used.add(pending);
+      const serverId = serverIdFromRow(row);
+      if (serverId && !pending.orderId) pending.orderId = serverId;
       merged.push({ ...row, ...definedOnly(buildRow(pending)) });
       continue;
     }
@@ -529,6 +542,18 @@ export function mergeLiveOpenOrders(
     const override = overrideForRow(row);
     if (override?.removed) continue;
     merged.push(override?.row ? { ...row, ...override.row } : row);
+  }
+
+  // Synthetic rows for orders that are still absent from the snapshot.
+  for (const row of rows) {
+    if (!isPendingOrderId(row?.id)) continue;
+    const clientOrderId = String(row.id).slice(PENDING_PREFIX.length);
+    const pending = pendingOrders.find((p) => p.clientOrderId === clientOrderId);
+    if (!pending || used.has(pending)) continue;
+    const override = overrideForRow(row);
+    if (override?.removed) continue;
+    used.add(pending);
+    merged.push({ ...row, ...definedOnly(buildRow(pending)), ...(override?.row ?? {}) });
   }
 
   for (const pending of pendingOrders) {
