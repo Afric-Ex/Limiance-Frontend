@@ -300,7 +300,10 @@ export function TradingPanel({
     enabled:
       activeMainTab === "open_orders" &&
       (selectedMarket === "spot" || selectedMarket === "all") &&
-      (activeOrderTypeTab === "oco" || activeOrderTypeTab === "conditional" || activeOrderTypeTab === "tpsl"),
+      (activeOrderTypeTab === "limit_market" ||
+        activeOrderTypeTab === "oco" ||
+        activeOrderTypeTab === "conditional" ||
+        activeOrderTypeTab === "tpsl"),
     refetchInterval: 5000,
     retry: false,
     throwOnError: false,
