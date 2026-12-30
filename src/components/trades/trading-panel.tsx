@@ -872,7 +872,13 @@ export function TradingPanel({
     openTradingCalculator(selectedPair, t("tradingCalculator"));
   };
 
-  const openBorrowRepay = (initialTab: "borrow" | "repay", initialAsset?: string) => {
+  const openBorrowRepay = (
+    initialTab: "borrow" | "repay",
+    initialAsset?: string,
+    overrides?: { pair?: string; tradeMode?: "cross" | "isolated" }
+  ) => {
+    const modalPair = overrides?.pair ?? selectedPair;
+    const modalTradeMode = overrides?.tradeMode ?? marginMode ?? "cross";
     modals.open({
       ...DEFAULT_MODAL_SETTINGS,
       size: "md",
@@ -880,7 +886,7 @@ export function TradingPanel({
       withCloseButton: true,
       styles: MARGIN_TOOL_MODAL_STYLES,
       title: t("borrowRepayMargin"),
-      children: <MarginBorrowRepayModal pair={selectedPair} tradeMode="cross" initialTab={initialTab} initialAsset={initialAsset} onClose={() => modals.closeAll()} />,
+      children: <MarginBorrowRepayModal pair={modalPair} tradeMode={modalTradeMode} initialTab={initialTab} initialAsset={initialAsset} onClose={() => modals.closeAll()} />,
     });
   };
 
@@ -892,7 +898,7 @@ export function TradingPanel({
       withCloseButton: true,
       styles: MARGIN_TOOL_MODAL_STYLES,
       title: t("transferAssets"),
-      children: <MarginTransferModal pair={selectedPair} initialMode="cross" onClose={() => modals.closeAll()} />,
+      children: <MarginTransferModal pair={selectedPair} initialMode={marginMode ?? "cross"} onClose={() => modals.closeAll()} />,
     });
   };
 
@@ -1236,7 +1242,14 @@ export function TradingPanel({
           <BorrowingsTable
             borrowings={borrowings}
             loading={borrowingsLoading}
-            onRepay={(borrow: BorrowingRecord) => openBorrowRepay("repay", getBorrowingAsset(borrow))}
+            onRepay={(borrow: BorrowingRecord) => {
+              const recordMode = String(borrow.mode ?? "").toLowerCase();
+              openBorrowRepay("repay", getBorrowingAsset(borrow), {
+                pair: typeof borrow.pair === "string" ? borrow.pair : undefined,
+                tradeMode:
+                  recordMode === "isolated" ? "isolated" : recordMode === "cross" ? "cross" : undefined,
+              });
+            }}
             mobile={mobile}
           />
         )}

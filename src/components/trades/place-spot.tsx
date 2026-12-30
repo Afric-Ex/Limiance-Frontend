@@ -23,11 +23,12 @@ import { MdExpandMore, MdRefresh, MdMoreHoriz } from "react-icons/md";
 import { icons } from "../assets/icons";
 import Image from "next/image";
 import { useState, useEffect, useRef } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { tradingKeys, tradingService } from "@/src/services/trading";
 import { readList } from "@/src/lib/api-response";
 import { placeSpotOrderWs, placeMarginOrderWs, placeMarginOcoOrderWs } from "@/src/lib/order-ws";
 import { usePortfolioWs } from "@/src/hooks/use-portfolio-ws";
+import { computeMarginOrderCapacity } from "@/src/lib/margin-capacity";
 import { refreshActivePortfolioTopics } from "@/src/lib/portfolio-store";
 import { applyOrderPlaced } from "@/src/lib/trades/order-event-sync";
 import { successNotification } from "@/src/lib/notification-handler";
@@ -358,10 +359,27 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
 
   const [base, quote] = splitPair(pair);
 
-  const { coins: portfolioResponse, marginAccount, refreshBalances, isRefreshing } = usePortfolioWs({
+  const { coins: portfolioResponse, marginAccount, balances, refreshBalances, isRefreshing } = usePortfolioWs({
     coins: true,
     margin: mode !== "spot",
   });
+
+  const { data: marginSettings } = useQuery({
+    queryKey: tradingKeys.marginSettings,
+    queryFn: () => tradingService.fetchMarginSettings(),
+    select: (res: any) => res?.data ?? res,
+    enabled: mode !== "spot",
+    retry: false,
+    throwOnError: false,
+  });
+
+  const autoBorrowEnabled = Boolean(
+    marginSettings?.auto_borrow_enabled ??
+      marginSettings?.autoBorrowEnabled ??
+      marginSettings?.auto_borrow ??
+      marginSettings?.autoBorrow
+  );
+
 
   const quoteAsset = portfolioResponse?.find((a: any) => a.symbol === quote);
   const baseAsset = portfolioResponse?.find((a: any) => a.symbol === base);
@@ -406,6 +424,36 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   const clampPct = (v: number) => Math.max(0, Math.min(100, Number.isFinite(v) ? v : 0));
   const isMarginMode = mode !== "spot";
   const leverageFactor = Math.max(1, Number(leverage) || 1);
+  const marginAutoBorrow = isMarginMode && autoBorrowEnabled;
+
+  const marginTotalAssetsUsd =
+    parseNum(marginAccount?.total_assets_usd ?? marginAccount?.totalAssetsUsd) ||
+    parseNum(balances?.margin?.inUsd ?? "0");
+  const marginTotalLiabilitiesUsd = parseNum(
+    marginAccount?.total_liability_usd ??
+      marginAccount?.totalLiabilitiesUsd ??
+      marginAccount?.totalLiabilityUsd
+  );
+  const marginEquityUsd =
+    parseNum(marginAccount?.equity_usd ?? marginAccount?.equityUsd ?? marginAccount?.equity) ||
+    marginTotalAssetsUsd;
+  const marginMaxLeverage =
+    parseNum(marginAccount?.max_leverage ?? marginAccount?.maxLeverage) || 3;
+  const quotePrice =
+    (quoteAsset ? parseNum(quoteAsset.currencyPrice) : 0) || 1;
+  const basePrice =
+    (baseAsset ? parseNum(baseAsset.currencyPrice) : 0) || parseNum(marketPrice) || 0;
+  const marginCapacity = computeMarginOrderCapacity({
+    freeQuote: rawQuote,
+    freeBase: rawBase,
+    quotePrice,
+    basePrice,
+    autoBorrow: marginAutoBorrow,
+    totalAssetsUsd: marginTotalAssetsUsd,
+    totalLiabilitiesUsd: marginTotalLiabilitiesUsd,
+    equityUsd: marginEquityUsd,
+    maxLeverage: marginMaxLeverage,
+  });
 
   // In margin mode an order is sized against the required margin
   // (notional / leverage), not the full notional. Short sells also borrow
@@ -414,16 +462,38 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     if (!isMarginMode) {
       return rawQuote <= 0 || (rawQuote > 0 && round2(total) > round2(rawQuote));
     }
+    if (marginAutoBorrow) {
+      return marginCapacity.maxBuyQuote <= 0 || total > marginCapacity.maxBuyQuote + 1e-9;
+    }
     return rawQuote <= 0 || round2(total / leverageFactor) > round2(rawQuote);
   };
 
   const sellMarginInsufficient = (amountNum: number, price: number) => {
     if (!isMarginMode) return amountNum > rawBase;
+    if (marginAutoBorrow) {
+      return marginCapacity.maxSellBase <= 0 || amountNum > marginCapacity.maxSellBase + 1e-12;
+    }
     if (rawBase > 0 && amountNum <= rawBase) return false;
     const excess = rawBase > 0 ? amountNum - rawBase : amountNum;
     if (rawQuote <= 0) return true;
     if (!(price > 0)) return true;
     return round2((excess * price) / leverageFactor) > round2(rawQuote);
+  };
+
+  const buyMaxAmountFor = (price: number) => {
+    if (!(price > 0)) return 0;
+    const spendable = isMarginMode
+      ? marginAutoBorrow
+        ? marginCapacity.maxBuyQuote
+        : rawQuote * leverageFactor
+      : rawQuote;
+    return spendable / price;
+  };
+
+  const sellMaxAmountFor = (price: number) => {
+    if (!isMarginMode) return rawBase;
+    if (marginAutoBorrow) return marginCapacity.maxSellBase;
+    return rawBase + (price > 0 ? (rawQuote * leverageFactor) / price : 0);
   };
 
   // Price each order type actually uses for sizing/total. Market never falls
@@ -444,36 +514,45 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   // Percentage of available balance the current amount represents.
   const calcPct = (side: "buy" | "sell", price: number, amount: number) => {
     if (side === "buy") {
-      return rawQuote > 0 ? clampPct(((amount * price) / rawQuote) * 100) : 0;
+      const denom = marginAutoBorrow ? marginCapacity.maxBuyQuote : rawQuote;
+      return denom > 0 ? clampPct(((amount * price) / denom) * 100) : 0;
     }
-    return rawBase > 0 ? clampPct((amount / rawBase) * 100) : 0;
+    const denom = marginAutoBorrow ? marginCapacity.maxSellBase : rawBase;
+    return denom > 0 ? clampPct((amount / denom) * 100) : 0;
   };
 
   const handleBuyMax = () => {
     const price = effectivePriceFor("buy");
     if (!price) return;
-    const spendable = isMarginMode ? rawQuote * leverageFactor : rawQuote;
-    setBuyAmount(fmtQty(spendable / price));
+    setBuyAmount(fmtQty(buyMaxAmountFor(price)));
     setBuyPct(100);
   };
 
   const handleSellMax = () => {
-    if (isMarginMode) {
-      const price = effectivePriceFor("sell") || parseNum(marketPrice);
-      const extra = price > 0 ? (rawQuote * leverageFactor) / price : 0;
-      const maxQty = Math.max(rawBase, rawBase + extra);
-      if (!maxQty) return;
-      setSellAmount(fmtQty(maxQty));
-      setSellPct(100);
-      return;
-    }
-    if (!rawBase) return;
-    setSellAmount(fmtQty(rawBase));
+    const price = effectivePriceFor("sell") || parseNum(marketPrice);
+    const maxQty = sellMaxAmountFor(price);
+    if (!(maxQty > 0)) return;
+    setSellAmount(fmtQty(maxQty));
     setSellPct(100);
   };
 
   const buyTotal = totalFor("buy");
   const sellTotal = totalFor("sell");
+
+  const autoBorrowAmountFor = (side: "buy" | "sell"): number => {
+    if (!marginAutoBorrow) return 0;
+    if (side === "buy") {
+      const amountNum = parseNum(buyAmount);
+      const price = effectivePriceFor("buy");
+      if (!(amountNum > 0) || !(price > 0) || buyMarginInsufficient(buyTotal)) return 0;
+      return Math.max(0, buyTotal - rawQuote);
+    }
+    const amountNum = parseNum(sellAmount);
+    const price = effectivePriceFor("sell");
+    if (!(amountNum > 0) || !(price > 0) || sellMarginInsufficient(amountNum, price)) return 0;
+    return Math.max(0, amountNum - rawBase);
+  };
+
   const minQty = Number(rules.minOrderQty) || 0;
   const minNotional = Number(rules.minNotional) || 0;
   const tickSize = Number(rules.tickSize) || 0;
@@ -1160,12 +1239,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     const loading = isBuy ? buyLoading : sellLoading;
     const rawAvail = isBuy ? rawQuote : rawBase;
     const refPrice = effectivePriceFor(side);
-    const spendableQuote = isMarginMode ? rawQuote * leverageFactor : rawQuote;
-    const maxBuyAmount = refPrice ? spendableQuote / refPrice : 0;
-    const maxSellAmount = isMarginMode
-      ? rawBase + (refPrice ? spendableQuote / refPrice : 0)
-      : rawBase;
+    const maxBuyAmount = buyMaxAmountFor(refPrice);
+    const maxSellAmount = sellMaxAmountFor(refPrice);
     const maxAmount = isBuy ? maxBuyAmount : maxSellAmount;
+    const borrowRequiredAmount = autoBorrowAmountFor(isBuy ? "buy" : "sell");
     const sliderStyle = STACKED_SLIDER[tone];
 
     return (
@@ -1259,10 +1336,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               if (isBuy) {
                 setBuyPct(v);
                 const p = effectivePriceFor("buy");
-                if (p) setBuyAmount(fmtQty((spendableQuote * v / 100) / p));
+                if (p) setBuyAmount(fmtQty((maxBuyAmount * v) / 100));
               } else {
                 setSellPct(v);
-                setSellAmount(fmtQty((maxSellAmount || 0) * v / 100));
+                setSellAmount(fmtQty(((maxSellAmount || 0) * v) / 100));
               }
             }}
             classNames={{
@@ -1279,6 +1356,14 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           <span className="text-white/50">{isBuy ? t("maxBuyingAmount") : t("maxSellingAmount")}</span>
           <span className="font-semibold text-white/90">{formatAmount(maxAmount, rules.quantityPrecision)} {base}</span>
         </div>
+        {borrowRequiredAmount > 0 && (
+          <span className="px-1 text-2xs leading-4 text-[#f3ba2f]">
+            {t("autoBorrowOrderHint", {
+              amount: formatAmount(borrowRequiredAmount, 6),
+              asset: isBuy ? quote : base,
+            })}
+          </span>
+        )}
 
         {tpslAvailable && !isCompactSide && (
           <label className="flex cursor-pointer items-center gap-2 self-start text-xs font-semibold text-white/70">
@@ -1334,12 +1419,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             loading ||
             parseNum(amount) <= 0 ||
             (!isMarginMode && rawAvail === 0) ||
-            (isMarginMode && rawQuote <= 0) ||
+            (isMarginMode && !marginAutoBorrow && rawQuote <= 0) ||
             (effectiveTab !== "market" && !(effectivePriceFor(side) > 0)) ||
             (isBuy
-              ? isMarginMode
-                ? round2(total / leverageFactor) > round2(rawQuote)
-                : rawQuote > 0 && round2(total) > round2(rawQuote)
+              ? buyMarginInsufficient(total)
               : sellMarginInsufficient(parseNum(amount), effectivePriceFor(side) || parseNum(marketPrice)))
           }
           className={clsx(
@@ -1559,11 +1642,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             onChange={(v) => {
               setPrice(v);
               const p = parseNum(v) || parseNum(marketPrice);
-              setPct(
-                isBuy
-                  ? rawQuote > 0 ? clampPct((parseNum(amount) * p / rawQuote) * 100) : 0
-                  : rawBase > 0 ? clampPct((parseNum(amount) / rawBase) * 100) : 0
-              );
+              setPct(calcPct(isBuy ? "buy" : "sell", p, parseNum(amount)));
             }}
             unit={quote}
             color={tone}
@@ -1577,11 +1656,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           value={amount}
           onChange={(v) => {
             setAmount(v);
-            setPct(
-              isBuy
-                ? rawQuote > 0 ? clampPct((parseNum(v) * refPrice / rawQuote) * 100) : 0
-                : rawBase > 0 ? clampPct((parseNum(v) / rawBase) * 100) : 0
-            );
+            setPct(calcPct(isBuy ? "buy" : "sell", refPrice, parseNum(v)));
           }}
           unit={base}
           color={tone}
@@ -1597,13 +1672,9 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             value={pct}
             onChange={(v) => {
               setPct(v);
-              if (refPrice) {
-                if (isBuy) {
-                  setAmount(fmtQty(((rawQuote || 0) * v / 100) / refPrice));
-                } else {
-                  setAmount(fmtQty(((rawBase || 0) * v / 100)));
-                }
-              }
+              const price = refPrice || effectivePriceFor(isBuy ? "buy" : "sell");
+              const cap = isBuy ? buyMaxAmountFor(price) : sellMaxAmountFor(price);
+              setAmount(fmtQty((cap * v) / 100));
             }}
             classNames={{
               track: "!h-1 before:!h-1 before:!bg-white/10",
@@ -1642,7 +1713,21 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
       <div className="hidden justify-end min-[1150px]:flex">
         <button
           type="button"
-          onClick={() => openLimDiscountPanel(mode === "spot" ? "spot" : "margin")}
+          onClick={() =>
+            openLimDiscountPanel({
+              market: mode === "spot" ? "spot" : "margin",
+              pair,
+              marginContext:
+                mode === "spot"
+                  ? undefined
+                  : {
+                      marketPrice,
+                      leverage,
+                      tradeMode: mode === "isolated" ? "isolated" : "cross",
+                      precision: rules,
+                    },
+            })
+          }
           aria-label="LIM fee discount settings"
           title="LIM fee discount"
           className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2 py-1 text-[11px] font-semibold text-white/50 transition-colors hover:bg-white/[0.06] hover:text-white"
@@ -1690,6 +1775,24 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               <MdRefresh size={14} className={isRefreshing ? "animate-spin" : ""} />
             </button>
           </span>
+        </div>
+      )}
+      {isCompactSide && mode !== "spot" && (
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={openBorrowModal}
+            className="rounded-lg border border-[#f3ba2f]/30 bg-[#f3ba2f]/10 py-1.5 text-2xs font-bold text-[#f3ba2f] transition-colors hover:bg-[#f3ba2f]/20"
+          >
+            {t("borrow")}
+          </button>
+          <button
+            type="button"
+            onClick={openTransferModal}
+            className="rounded-lg border border-primary/30 bg-primary/10 py-1.5 text-2xs font-bold text-primary transition-colors hover:bg-primary/20"
+          >
+            {t("transfer")}
+          </button>
         </div>
       )}
 
@@ -1907,8 +2010,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               onChange={(v) => {
                 setBuyPct(v);
                 const p = effectivePriceFor("buy");
-                const spendable = isMarginMode ? rawQuote * leverageFactor : rawQuote;
-                if (p) setBuyAmount(fmtQty((spendable * v / 100) / p));
+                if (p) setBuyAmount(fmtQty((buyMaxAmountFor(p) * v) / 100));
               }}
               classNames={{
                 track: "!h-1 before:!h-1 before:!bg-white/10",
@@ -1921,6 +2023,14 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           <FieldRow label={t("total")} value={buyTotal || ""} unit={quote} readOnly />
           {rulesHint && <span className="px-1 text-2xs leading-4 text-white/40">{rulesHint}</span>}
           {buyInlineError && <span className="px-1 text-2xs font-semibold leading-4 text-error-1">{buyInlineError}</span>}
+          {autoBorrowAmountFor("buy") > 0 && (
+            <span className="px-1 text-2xs leading-4 text-[#f3ba2f]">
+              {t("autoBorrowOrderHint", {
+                amount: formatAmount(autoBorrowAmountFor("buy"), 6),
+                asset: quote,
+              })}
+            </span>
+          )}
 
           {/* TP/SL section */}
           {tpslVisible && !isCompactSide && (
@@ -1935,10 +2045,10 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
             disabled={
               buyLoading ||
               !(Number(buyAmount) > 0) ||
-              rawQuote === 0 ||
+              (!marginAutoBorrow && rawQuote === 0) ||
               (effectiveTab === "trailing" && !(Number(buyCallbackRate) > 0)) ||
               (effectiveTab !== "market" && effectiveTab !== "trailing" && !(effectivePriceFor("buy") > 0)) ||
-              (rawQuote > 0 && buyMarginInsufficient(buyTotal))
+              buyMarginInsufficient(buyTotal)
             }
             className={clsx(
               "mt-0.5 bg-buy hover:bg-buy/90 disabled:opacity-50 transition-all text-white font-bold rounded-lg flex items-center justify-center gap-2 hover:shadow-[0_0_12px_rgba(37,171,66,0.3)] active:scale-95",
@@ -2025,10 +2135,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               value={sellPct}
               onChange={(v) => {
                 setSellPct(v);
-                const sellCap = isMarginMode && mode
-                  ? rawBase + (effectivePriceFor("sell") > 0 ? (rawQuote * leverageFactor) / effectivePriceFor("sell") : 0)
-                  : rawBase;
-                setSellAmount(fmtQty((sellCap || 0) * v / 100));
+                const sellPrice = effectivePriceFor("sell") || parseNum(marketPrice);
+                setSellAmount(fmtQty((sellMaxAmountFor(sellPrice) || 0) * v / 100));
               }}
               classNames={{
                 track: "!h-1 before:!h-1 before:!bg-white/10",
@@ -2041,6 +2149,14 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           <FieldRow label={t("total")} value={sellTotal || ""} unit={quote} readOnly />
           {rulesHint && <span className="px-1 text-2xs leading-4 text-white/40">{rulesHint}</span>}
           {sellInlineError && <span className="px-1 text-2xs font-semibold leading-4 text-error-1">{sellInlineError}</span>}
+          {autoBorrowAmountFor("sell") > 0 && (
+            <span className="px-1 text-2xs leading-4 text-[#f3ba2f]">
+              {t("autoBorrowOrderHint", {
+                amount: formatAmount(autoBorrowAmountFor("sell"), 6),
+                asset: base,
+              })}
+            </span>
+          )}
 
           {tpslVisible && !isCompactSide && (
             <>
@@ -2055,7 +2171,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
               sellLoading ||
               !(Number(sellAmount) > 0) ||
               (!isMarginMode && rawBase === 0) ||
-              (isMarginMode && rawQuote <= 0 && rawBase <= 0) ||
+              (isMarginMode && !marginAutoBorrow && rawQuote <= 0 && rawBase <= 0) ||
               (effectiveTab === "trailing" && !(Number(sellCallbackRate) > 0)) ||
               sellMarginInsufficient(parseNum(sellAmount), effectivePriceFor("sell") || parseNum(marketPrice))
             }

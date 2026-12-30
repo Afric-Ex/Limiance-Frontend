@@ -969,6 +969,7 @@
     "marginTools": "Margin tools",
     "autoBorrow": "Auto-borrow",
     "autoRepay": "Auto-repay",
+    "autoBorrowOrderHint": "Auto-lån vil låne ≈ {amount} {asset} til denne ordre.",
     "totalCollateral": "Samlet sikkerhed",
     "netBalance": "Netto saldo",
     "haircutWeight": "Haircut / vægt",
