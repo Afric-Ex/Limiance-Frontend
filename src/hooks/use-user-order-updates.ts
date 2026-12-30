@@ -68,8 +68,11 @@ export function useUserOrderUpdates(enabled = true) {
         queryClient.invalidateQueries({ queryKey: ["order-history"] });
         queryClient.invalidateQueries({ queryKey: ["trade-history"] });
         queryClient.invalidateQueries({ queryKey: ["margin-order-history"] });
+        queryClient.invalidateQueries({ queryKey: ["margin-open-orders"] });
+        queryClient.invalidateQueries({ queryKey: ["margin-pnl-history"] });
         queryClient.invalidateQueries({ queryKey: ["spot-recent-trades"] });
         queryClient.invalidateQueries({ queryKey: ["spot-ocos"] });
+        queryClient.invalidateQueries({ queryKey: ["margin-conditional"] });
         queryClient.invalidateQueries({ queryKey: ["margin-conditional-orders"] });
         queryClient.invalidateQueries({ queryKey: ["margin-account"] });
         queryClient.invalidateQueries({ queryKey: ["margin-positions"] });

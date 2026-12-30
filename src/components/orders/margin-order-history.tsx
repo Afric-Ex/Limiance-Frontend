@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { tradingKeys, tradingService } from "@/src/services/trading";
 import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
+import { openOrderDetailModal } from "@/src/components/trades/fee-risk-banner";
 import { MarginOrdersShare } from "@/src/components/snapshot/margin-orders-share";
 import {
   fmtDate,
@@ -67,7 +68,11 @@ export const MarginOrderHistory = () => {
       if (mode && mode !== filter.toLowerCase()) return false;
       if (status !== "All") {
         const category = statusCategory(order);
-        if (status === "Partially Filled" ? category !== "partial" : category !== status.toLowerCase()) return false;
+        if (status === "Closed") {
+          if (category === "open" || category === "other") return false;
+        } else if (status === "Partially Filled" ? category !== "partial" : category !== status.toLowerCase()) {
+          return false;
+        }
       }
       if (fromTs !== null || toTs !== null) {
         const ts = new Date(order.createdAt ?? order.created_at ?? order.time ?? 0).getTime();
@@ -88,6 +93,15 @@ export const MarginOrderHistory = () => {
     setPage(1);
   };
 
+  const openOrder = (order: any) => {
+    const id = order?.id ?? order?.orderId ?? order?.order_id;
+    if (id !== undefined && id !== null && String(id) !== "") {
+      openOrderDetailModal(String(id), "margin");
+      return;
+    }
+    setSelectedOrder(order);
+  };
+
   const resetFilters = () => {
     setPair("");
     setOrderType("All");
@@ -103,7 +117,7 @@ export const MarginOrderHistory = () => {
     <>
       <Select label={t("orderType")} data={[{ value: "All", label: t("all") }, { value: "Limit", label: t("limit") }, { value: "Market", label: t("market") }]} value={orderType} onChange={withPageReset((value) => setOrderType(value ?? "All"))} classNames={selectStyles} className="w-full sm:w-[150px]" />
       <Select label={t("tradeSide")} data={[{ value: "All", label: t("all") }, { value: "Buy", label: t("buy") }, { value: "Sell", label: t("sell") }]} value={tradeSide} onChange={withPageReset((value) => setTradeSide(value ?? "All"))} classNames={selectStyles} className="w-full sm:w-[140px]" />
-      <Select label={t("status")} data={[{ value: "All", label: t("all") }, { value: "Open", label: t("open") }, { value: "Filled", label: t("filled") }, { value: "Partially Filled", label: t("partiallyFilled") }, { value: "Cancelled", label: t("cancelled") }]} value={status} onChange={withPageReset((value) => setStatus(value ?? "All"))} classNames={selectStyles} className="w-full sm:w-[160px]" />
+      <Select label={t("status")} data={[{ value: "All", label: t("all") }, { value: "Open", label: t("open") }, { value: "Closed", label: t("closed") }, { value: "Filled", label: t("filled") }, { value: "Partially Filled", label: t("partiallyFilled") }, { value: "Cancelled", label: t("cancelled") }]} value={status} onChange={withPageReset((value) => setStatus(value ?? "All"))} classNames={selectStyles} className="w-full sm:w-[160px]" />
       <ChipToggle value={filter} options={["Cross", "Isolated"]} onChange={withPageReset(setFilter)} labels={{ Cross: t("cross"), Isolated: t("isolated") }} />
     </>
   );
@@ -165,7 +179,7 @@ export const MarginOrderHistory = () => {
           </TableThead>
           <TableTbody>
             {pageRows.map((order: any) => (
-              <TableTr key={order.id ?? order.orderId ?? order.order_id} onClick={() => setSelectedOrder(order)} className="cursor-pointer">
+              <TableTr key={order.id ?? order.orderId ?? order.order_id} onClick={() => openOrder(order)} className="cursor-pointer">
                 <TableTd className="pl-5 text-white/50">{fmtDate(order.createdAt ?? order.created_at)}</TableTd>
                 <TableTd className="!text-white !font-bold">{getPair(order)}</TableTd>
                 <TableTd>{order.type ?? order.orderType ?? "—"}</TableTd>

@@ -379,11 +379,9 @@ export function PositionsTable({
                   <span className={clsx("h-full w-0.5 rounded-full self-stretch min-h-[20px]", row.isLong ? "bg-[#25AB42]" : "bg-[#F6465D]")} />
                   <div>
                     <span className="font-bold text-sm text-white">{row.pair}</span>
-                    {row.market === "futures" && (
-                      <span className={clsx("ml-2 text-xs font-semibold", row.isLong ? "text-[#25AB42]" : "text-[#F6465D]")}>
-                        {row.isLong ? t("long") : t("short")}
-                      </span>
-                    )}
+                    <span className={clsx("ml-2 text-xs font-semibold", row.isLong ? "text-[#25AB42]" : "text-[#F6465D]")}>
+                      {row.isLong ? t("long") : t("short")}
+                    </span>
                     <span className="ml-1 text-2xs text-white/40">{row.leverage}x</span>
                   </div>
                 </div>
@@ -487,7 +485,10 @@ export function PositionsTable({
                   <div className="flex items-center gap-2">
                     <span className={clsx("h-7 w-1 shrink-0 rounded-full", row.isLong ? "bg-[#25AB42]" : "bg-[#F6465D]")} />
                     <div className="flex flex-col gap-0.5">
-                      <span className="font-semibold text-white/90">{row.pair}</span>
+                      <span className="flex items-center gap-1.5 font-semibold text-white/90">
+                        {row.pair}
+                        <span className={clsx("text-2xs font-bold uppercase", tone)}>{row.isLong ? t("long") : t("short")}</span>
+                      </span>
                       <span className="text-2xs text-white/40">{subtitle}</span>
                     </div>
                   </div>

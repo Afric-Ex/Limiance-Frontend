@@ -62,6 +62,7 @@ export function MarginBatchOrderForm({
   const queryClient = useQueryClient();
   const defaultPrice = marketPrice && marketPrice > 0 ? String(marketPrice) : "";
   const [rows, setRows] = useState<BatchRow[]>(() => [makeRow(defaultPrice), makeRow(defaultPrice)]);
+  const [prechecking, setPrechecking] = useState(false);
 
   const updateRow = (id: string, patch: Partial<BatchRow>) =>
     setRows((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)));
@@ -140,8 +141,41 @@ export function MarginBatchOrderForm({
     onError: (error) => errorMessageHandler(error),
   });
 
-  const confirmAndSubmit = () => {
-    if (normalized.length === 0 || isPending) return;
+  const confirmAndSubmit = async () => {
+    if (normalized.length === 0 || isPending || prechecking) return;
+    setPrechecking(true);
+    let serverMargin = 0;
+    try {
+      const results = await Promise.all(
+        normalized.map((leg) =>
+          tradingService.preCheckMarginOrder({
+            symbol: leg.symbol,
+            side: leg.side,
+            type: leg.type,
+            price: leg.price,
+            quantity: leg.quantity,
+            leverage: leg.leverage,
+          })
+        )
+      );
+      for (const result of results) {
+        const data = result?.data ?? result;
+        if (data?.success === false || data?.valid === false) {
+          const message = data?.message ?? data?.error ?? data?.reason ?? t("precheckFailed");
+          throw new Error(String(message));
+        }
+        serverMargin += Number(
+          data?.requiredMargin ?? data?.required_margin ?? data?.marginRequired ?? data?.margin_required ?? 0
+        );
+      }
+    } catch (error) {
+      errorMessageHandler(error);
+      setPrechecking(false);
+      return;
+    }
+    setPrechecking(false);
+
+    const estimatedMargin = serverMargin > 0 ? serverMargin : margin;
     const tpslCount = normalized.filter((o) => (o.takeProfit ?? 0) > 0 || (o.stopLoss ?? 0) > 0).length;
     openTradeOrderConfirmation({
       title: `Confirm Margin Batch (${normalized.length})`,
@@ -153,7 +187,7 @@ export function MarginBatchOrderForm({
         ...(tpslCount > 0 ? [{ label: "With TP/SL", value: `${tpslCount}` }] : []),
         {
           label: t("estimatedMargin"),
-          value: margin > 0 ? `${margin.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${pair.split("/")[1] ?? ""}` : "—",
+          value: estimatedMargin > 0 ? `${estimatedMargin.toLocaleString("en-US", { maximumFractionDigits: 2 })} ${pair.split("/")[1] ?? ""}` : "—",
         },
       ],
       warning: t("marginOrdersUseBorrowedFunds"),
@@ -361,10 +395,10 @@ export function MarginBatchOrderForm({
       <button
         type="button"
         onClick={confirmAndSubmit}
-        disabled={normalized.length === 0 || isPending}
+        disabled={normalized.length === 0 || isPending || prechecking}
         className="flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-3 text-sm font-bold text-white transition-all hover:bg-primary-strong active:scale-95 disabled:cursor-not-allowed disabled:opacity-45"
       >
-        {isPending ? (
+        {isPending || prechecking ? (
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
         ) : (
           <MdLayers size={15} />
