@@ -969,6 +969,7 @@
     "marginTools": "Margin tools",
     "autoBorrow": "Auto-borrow",
     "autoRepay": "Auto-repay",
+    "autoBorrowOrderHint": "Auto-Borrow leiht ≈ {amount} {asset} für diese Order.",
     "totalCollateral": "Gesamtsicherheit",
     "netBalance": "Netto-Guthaben",
     "haircutWeight": "Haircut / Gewicht",

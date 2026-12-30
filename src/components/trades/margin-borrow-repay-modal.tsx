@@ -14,9 +14,7 @@ import clsx from "clsx";
 import { usePortfolioWs } from "@/src/hooks/use-portfolio-ws";
 import { openTradeOrderConfirmation } from "./trade-order-confirmation-modal";
 import { useTradeConfirmations } from "@/src/hooks/use-trade-confirmations";
-
-// Mirror of the backend constant: minBorrowMarginLevel = 1.3
-const MIN_MARGIN_LEVEL = 1.3;
+import { computeMaxBorrowUsd } from "@/src/lib/margin-capacity";
 
 // Debt amounts can be arbitrarily small (accrued interest), so never quantize
 // the repayable cap to a coarse precision that could round it down to zero.
@@ -164,18 +162,13 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
   const equityUsd = marginAccount && parseNum(marginAccount.equity_usd ?? marginAccount.equityUsd ?? marginAccount.equity) > 0 ? parseNum(marginAccount.equity_usd ?? marginAccount.equityUsd ?? marginAccount.equity) : fallbackTotalUsd;
   const maxLeverage = marginAccount && parseNum(marginAccount.max_leverage ?? marginAccount.maxLeverage) > 0 ? parseNum(marginAccount.max_leverage ?? marginAccount.maxLeverage) : 3;
 
-  // 1. Margin Level Floor Cap (1.3)
-  // Projected Level = (TotalAssets + borrow) / (TotalLiabilities + borrow) >= 1.3
-  // borrow <= (TotalAssets - 1.3 * TotalLiabilities) / 0.3
-  const maxBorrowUsdMarginFloor = Math.max(0, (totalAssetsUsd - MIN_MARGIN_LEVEL * totalLiabilitiesUsd) / (MIN_MARGIN_LEVEL - 1));
-
-  // 2. Leverage Cap
-  // maxBorrow = equity * (maxLeverage - 1)
-  // borrow <= maxBorrow - TotalLiabilities
-  const maxBorrowUsdLeverage = Math.max(0, equityUsd * (maxLeverage - 1) - totalLiabilitiesUsd);
-
-  // Take the most restrictive cap in USD, convert back to Asset
-  const maxBorrowUsd = Math.min(maxBorrowUsdMarginFloor, maxBorrowUsdLeverage);
+  // Take the most restrictive cap (1.3 margin floor + leverage cap) in USD, convert back to Asset
+  const maxBorrowUsd = computeMaxBorrowUsd({
+    totalAssetsUsd,
+    totalLiabilitiesUsd,
+    equityUsd,
+    maxLeverage,
+  });
   const maxBorrowable = Math.floor((maxBorrowUsd / assetPrice) * 1e6) / 1e6;
 
   // Max repayable is the smaller of: free balance vs total debt for this asset.

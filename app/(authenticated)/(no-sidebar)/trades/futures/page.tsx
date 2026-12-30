@@ -1184,7 +1184,7 @@ function FuturesTradesInner() {
       <div className="hidden justify-end min-[1150px]:flex">
         <button
           type="button"
-          onClick={() => openLimDiscountPanel('futures')}
+          onClick={() => openLimDiscountPanel({ market: 'futures', pair: selectedPair })}
           aria-label="LIM fee discount settings"
           title="LIM fee discount"
           className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2 py-1 text-[11px] font-semibold text-white/50 transition-colors hover:bg-white/[0.06] hover:text-white"
@@ -1824,7 +1824,7 @@ function FuturesTradesInner() {
                     type="button"
                     onClick={() => {
                       setMoreMenuOpen(false);
-                      openLimDiscountPanel('futures');
+                      openLimDiscountPanel({ market: 'futures', pair: selectedPair });
                     }}
                     className="rounded px-2 py-1.5 text-left text-white/80 hover:bg-white/5 transition-colors"
                   >
