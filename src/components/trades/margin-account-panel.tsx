@@ -135,6 +135,7 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
     queryFn: () => tradingService.marginConditionalOrders(),
     select: (res: any) => readList<Record<string, any>>(res),
     enabled: panelTab === "conditional",
+    refetchInterval: panelTab === "conditional" ? 5000 : false,
     retry: false,
     throwOnError: false,
   });
@@ -163,6 +164,9 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
       queryClient.invalidateQueries({ queryKey: ["margin-account"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-order-history"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-pnl-history"] });
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginConditionalOrders });
       refreshBalances();
       if (res?.flipped) {
         errorMessageHandler(new Error("Close order created an opposing margin position — please review your open positions."));
@@ -182,6 +186,9 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
     onSuccess: () => {
       successNotification("Conditional order cancelled");
       queryClient.invalidateQueries({ queryKey: tradingKeys.marginConditionalOrders });
+      queryClient.invalidateQueries({ queryKey: ["margin-open-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-order-history"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-account"] });
     },
     onError: (err) => errorMessageHandler(err),
   });
@@ -810,6 +817,8 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
                 ) : (
                   conditionalRows.map((o: any, idx: number) => {
                     const oid = String(o.id ?? o.order_id ?? o.orderId ?? "");
+                    const status = String(o.status ?? "open").toLowerCase();
+                    const isOpen = !["cancelled", "canceled", "triggered", "filled", "rejected", "expired", "completed", "executed"].includes(status);
                     return (
                       <TableTr key={oid || idx}>
                         <TableTd><span className="font-semibold text-white">{pairLabel(o)}</span></TableTd>
@@ -821,16 +830,20 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
                         <TableTd><span className="font-mono text-white/90">{parseNum(o.trigger_price ?? o.triggerPrice).toLocaleString()}</span></TableTd>
                         <TableTd><span className="font-mono text-white/60">{o.limit_price ? parseNum(o.limit_price).toLocaleString() : "Market"}</span></TableTd>
                         <TableTd><span className="font-mono text-white/90">{parseNum(o.quantity).toLocaleString()}</span></TableTd>
-                        <TableTd><span className="text-xs capitalize text-white/70">{o.status ?? "open"}</span></TableTd>
+                        <TableTd><span className="text-xs capitalize text-white/70">{o.status ? String(o.status).replace(/_/g, " ") : "open"}</span></TableTd>
                         <TableTd>
-                          <button
-                            type="button"
-                            disabled={!oid || cancellingConditional}
-                            onClick={() => cancelConditional(oid)}
-                            className="text-xs font-semibold text-error-1 hover:underline disabled:opacity-40"
-                          >
-                            Cancel
-                          </button>
+                          {isOpen ? (
+                            <button
+                              type="button"
+                              disabled={!oid || cancellingConditional}
+                              onClick={() => cancelConditional(oid)}
+                              className="text-xs font-semibold text-error-1 hover:underline disabled:opacity-40"
+                            >
+                              Cancel
+                            </button>
+                          ) : (
+                            <span className="text-xs text-white/30">—</span>
+                          )}
                         </TableTd>
                       </TableTr>
                     );

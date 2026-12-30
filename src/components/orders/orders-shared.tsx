@@ -90,8 +90,19 @@ export const fmtDateTime = (value: unknown, fallback = "—") => {
   return !d ? fallback : d.toLocaleString();
 };
 
-export const getPair = (order: any) =>
-  order.pair || (order.base && order.quote ? `${order.base}/${order.quote}` : "—");
+export const getPair = (order: any) => {
+  if (order?.pair) return String(order.pair);
+  if (order?.base && order?.quote) return `${order.base}/${order.quote}`;
+  const symbol = order?.symbol ?? order?.instrument ?? order?.tradingPair;
+  if (symbol !== undefined && symbol !== null && symbol !== "") {
+    const value = String(symbol);
+    if (value.includes("/")) return value;
+    if (value.includes("_")) return value.replace("_", "/");
+    if (value.includes("-")) return value.replace("-", "/");
+    return value;
+  }
+  return "—";
+};
 
 export const getAmount = (order: any) => order.amount ?? order.quantity;
 

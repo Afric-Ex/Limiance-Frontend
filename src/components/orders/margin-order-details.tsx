@@ -21,11 +21,13 @@ import {
   ResponsiveFilters,
 } from "./orders-shared";
 import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
+import { openOrderDetailModal } from "@/src/components/trades/fee-risk-banner";
 
 export const MarginOrderDetails = () => {
   const t = useTranslations("Orders");
   const [filter, setFilter] = useState("Cross");
   const [pair, setPair] = useState("");
+  const [orderType, setOrderType] = useState("All");
   const [selectedRecord, setSelectedRecord] = useState<any | null>(null);
 
   const { data: records, isLoading } = useQuery({
@@ -35,9 +37,25 @@ export const MarginOrderDetails = () => {
   });
 
   const allRecords: any[] = Array.isArray(records) ? records : [];
-  const filtered = pair
-    ? allRecords.filter((r) => String(getPair(r)).toUpperCase().includes(pair.toUpperCase()))
-    : allRecords;
+  const filtered = allRecords.filter((r) => {
+    if (pair && !String(getPair(r)).toUpperCase().includes(pair.toUpperCase())) return false;
+    if (orderType !== "All") {
+      const type = String(r.type ?? r.orderType ?? r.order_type ?? "").toLowerCase();
+      if (!type.includes(orderType.toLowerCase())) return false;
+    }
+    const mode = String(r.marginMode ?? r.margin_mode ?? r.tradeMode ?? "").toLowerCase();
+    if (mode && mode !== filter.toLowerCase()) return false;
+    return true;
+  });
+
+  const openOrder = (record: any) => {
+    const id = record?.id ?? record?.orderId ?? record?.order_id;
+    if (id !== undefined && id !== null && String(id) !== "") {
+      openOrderDetailModal(String(id), "margin");
+      return;
+    }
+    setSelectedRecord(record);
+  };
 
   const fee = (r: any) =>
     [
@@ -77,7 +95,13 @@ export const MarginOrderDetails = () => {
         <ResponsiveFilters>
           <Select
             label={t("orderType")}
-            data={[{ value: "Limit / Market", label: t("limitMarket") }]}
+            data={[
+              { value: "All", label: t("all") },
+              { value: "Limit", label: t("limit") },
+              { value: "Market", label: t("market") },
+            ]}
+            value={orderType}
+            onChange={(value) => setOrderType(value ?? "All")}
             classNames={selectStyles}
             className="w-[150px]"
           />
@@ -92,7 +116,11 @@ export const MarginOrderDetails = () => {
           />
           <button
             className="text-sm font-semibold text-white/40 hover:text-white transition-colors cursor-pointer px-2"
-            onClick={() => setPair("")}
+            onClick={() => {
+              setPair("");
+              setOrderType("All");
+              setFilter("Cross");
+            }}
           >
             {t("reset")}
           </button>
@@ -116,8 +144,8 @@ export const MarginOrderDetails = () => {
           <TableTbody>
             {filtered.map((r: any) => (
               <TableTr
-                key={r.id}
-                onClick={() => setSelectedRecord(r)}
+                key={r.id ?? r.orderId ?? r.order_id}
+                onClick={() => openOrder(r)}
                 className="cursor-pointer"
               >
                 <TableTd className="pl-5 text-white/50">{fmtDate(r.createdAt)}</TableTd>
@@ -126,7 +154,7 @@ export const MarginOrderDetails = () => {
                 <TableTd className="whitespace-nowrap text-right font-mono tabular-nums">{fmtNum(r.price)}</TableTd>
                 <TableTd className="whitespace-nowrap text-right font-mono tabular-nums">{fmtNum(filled(r) ?? getAmount(r))}</TableTd>
                 <TableTd className="whitespace-nowrap text-right font-mono tabular-nums">
-                  {fmtNum(fee(r))} <span className="text-white/40">{r.feeCurrency || r.quote || ""}</span>
+                  {fmtNum(fee(r))} <span className="text-white/40">{r.feeCurrency || r.fee_currency || r.feeAsset || r.fee_asset || r.quote || ""}</span>
                 </TableTd>
                 <TableTd className="whitespace-nowrap text-right font-mono tabular-nums">{fmtNum(total(r))}</TableTd>
                 <TableTd><StatusPill status={r.orderStatus ?? r.status} /></TableTd>

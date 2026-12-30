@@ -286,6 +286,10 @@ export function MarginToolsPanel({
       successNotification(t("batchCancelled"));
       queryClient.invalidateQueries({ queryKey: ["open-orders"] });
       queryClient.invalidateQueries({ queryKey: ["order-history"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-open-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-order-history"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-account"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
       refreshActivePortfolioTopics();
     },
     onError: (error) => errorMessageHandler(error as any),

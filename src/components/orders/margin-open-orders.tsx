@@ -92,6 +92,21 @@ export const MarginOpenOrders = () => {
       queryClient.invalidateQueries({ queryKey: tradingKeys.marginOpenOrders });
       queryClient.invalidateQueries({ queryKey: tradingKeys.marginOrderHistory });
       queryClient.invalidateQueries({ queryKey: ["order-history"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-account"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
+    },
+    onError: (e: any) => errorMessageHandler(e),
+  });
+
+  const { mutate: cancelAll, isPending: cancellingAll } = useMutation({
+    mutationFn: () => tradingService.cancelAllMarginOrders(),
+    onSuccess: () => {
+      successNotification(t("orderCancelled"));
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginOpenOrders });
+      queryClient.invalidateQueries({ queryKey: tradingKeys.marginOrderHistory });
+      queryClient.invalidateQueries({ queryKey: ["order-history"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-account"] });
+      queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
     },
     onError: (e: any) => errorMessageHandler(e),
   });
@@ -154,6 +169,14 @@ export const MarginOpenOrders = () => {
               className="min-w-0 flex-1"
             />
             <button type="button" className="h-10 shrink-0 px-2 text-sm font-semibold text-white/40 hover:text-white transition-colors" onClick={() => { setOrderType("All"); setBaseAsset("All"); setQuoteAsset("All"); setTradeSide("All"); setPairSearch(""); setFilter("Cross"); }}>{t("reset")}</button>
+            <button
+              type="button"
+              disabled={orders.length === 0 || cancellingAll}
+              onClick={() => cancelAll()}
+              className="h-10 shrink-0 rounded-lg border border-error-1/30 bg-error-1/10 px-3 text-xs font-semibold text-error-1 transition-colors hover:bg-error-1/20 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {t("cancelAll")}
+            </button>
         </div>
       </div>
 
