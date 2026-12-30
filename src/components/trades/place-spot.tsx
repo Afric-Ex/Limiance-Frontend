@@ -22,8 +22,8 @@ import {
 import { MdExpandMore, MdRefresh, MdMoreHoriz } from "react-icons/md";
 import { icons } from "../assets/icons";
 import Image from "next/image";
-import { useState, useEffect, useRef, useMemo } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, useEffect, useRef } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { tradingKeys, tradingService } from "@/src/services/trading";
 import { readList } from "@/src/lib/api-response";
 import { placeSpotOrderWs, placeMarginOrderWs, placeMarginOcoOrderWs } from "@/src/lib/order-ws";
@@ -363,16 +363,6 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     margin: mode !== "spot",
   });
 
-  const { data: liveSpotOpenOrders = [] } = useQuery({
-    queryKey: tradingKeys.openOrders(pair, "spot"),
-    queryFn: () => tradingService.fetchOpenOrders({ pair, market_type: "spot" }),
-    select: (res: unknown) => readList<Record<string, any>>(res),
-    enabled: mode === "spot",
-    staleTime: 5000,
-    retry: false,
-    throwOnError: false,
-  });
-
   const quoteAsset = portfolioResponse?.find((a: any) => a.symbol === quote);
   const baseAsset = portfolioResponse?.find((a: any) => a.symbol === base);
 
@@ -390,36 +380,12 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     return snapped === "0" ? "" : snapped;
   };
 
-  const { spotLockedQuote, spotLockedBase } = useMemo(() => {
-    if (mode !== "spot" || !Array.isArray(liveSpotOpenOrders)) {
-      return { spotLockedQuote: 0, spotLockedBase: 0 };
-    }
-    const targetPair = pair.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-    let lockedQ = 0;
-    let lockedB = 0;
-    for (const o of liveSpotOpenOrders) {
-      const oPair = String(o?.pair ?? o?.symbol ?? "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
-      if (oPair && oPair !== targetPair) continue;
-      const status = String(o?.status ?? o?.orderStatus ?? "").toUpperCase();
-      if (["FILLED", "CANCELLED", "CANCELED", "REJECTED", "EXPIRED"].includes(status)) continue;
-      const side = String(o?.side ?? o?.orderSide ?? "").toUpperCase();
-      const qty = parseNum(o?.leavesQty ?? o?.leaves_quantity ?? o?.remainingQuantity ?? o?.quantity);
-      const px = parseNum(o?.price);
-      if (side === "BUY" && qty > 0 && px > 0) {
-        lockedQ += qty * px;
-      } else if (side === "SELL" && qty > 0) {
-        lockedB += qty;
-      }
-    }
-    return { spotLockedQuote: lockedQ, spotLockedBase: lockedB };
-  }, [mode, liveSpotOpenOrders, pair]);
-
   const marginQuoteFree = marginAccount?.assets?.find((a) => a.asset?.toUpperCase() === quote.toUpperCase())?.free;
   const marginBaseFree = marginAccount?.assets?.find((a) => a.asset?.toUpperCase() === base.toUpperCase())?.free;
 
   const rawQuote =
     mode === "spot"
-      ? Math.max(0, (quoteAsset ? parseNum(quoteAsset.spotBalance) : 0) - spotLockedQuote)
+      ? (quoteAsset ? parseNum(quoteAsset.spotBalance) : 0)
       : marginQuoteFree !== undefined
         ? parseNum(marginQuoteFree)
         : quoteAsset
@@ -427,7 +393,7 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
           : 0;
   const rawBase =
     mode === "spot"
-      ? Math.max(0, (baseAsset ? parseNum(baseAsset.spotBalance) : 0) - spotLockedBase)
+      ? (baseAsset ? parseNum(baseAsset.spotBalance) : 0)
       : marginBaseFree !== undefined
         ? parseNum(marginBaseFree)
         : baseAsset
