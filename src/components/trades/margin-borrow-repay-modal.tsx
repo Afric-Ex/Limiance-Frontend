@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Tabs, TabsList, TabsTab, Button, Select } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { tradingKeys, tradingService } from "@/src/services/trading";
+import { normalizeBorrowRows, summarizeRepayment } from "@/src/lib/margin-repay";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
+import { readList } from "@/src/lib/api-response";
 import { MdWarning, MdInfoOutline } from "react-icons/md";
 import clsx from "clsx";
 import { usePortfolioWs } from "@/src/hooks/use-portfolio-ws";
@@ -66,8 +68,94 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
   const assetPrice = selectedAssetData ? parseNum(selectedAssetData.currencyPrice) || 1 : 1;
   const marginBalance = selectedAssetData ? parseNum(selectedAssetData.marginBalance) : 0;
 
-  const marginAssetData = marginAccount?.assets?.find((a) => a.asset === selectedAsset);
-  const currentBorrowed = marginAssetData ? parseNum(marginAssetData.borrowed) + parseNum(marginAssetData.interest) : 0;
+  const marginAssetData = marginAccount?.assets?.find(
+    (a) => String(a.asset).toUpperCase() === selectedAsset.toUpperCase()
+  );
+  const accountDebt = marginAssetData
+    ? parseNum(marginAssetData.borrowed) + parseNum(marginAssetData.interest)
+    : 0;
+
+  // The margin account response does not always carry isolated/funded debt
+  // (e.g. isolated USDT borrow against BTC/USDT can report borrowed=0), so
+  // fall back to active borrow records from the borrow history endpoint.
+  const { data: borrowHistory = [] } = useQuery({
+    queryKey: tradingKeys.marginBorrowHistory,
+    queryFn: () => tradingService.marginBorrowHistory(),
+    select: (res: unknown) => readList<Record<string, any>>(res),
+    retry: false,
+    throwOnError: false,
+  });
+
+  const normalizePair = (value: unknown) =>
+    String(value ?? "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  const terminalStatuses = new Set([
+    "REPAID",
+    "DONE",
+    "COMPLETED",
+    "PAID",
+    "CANCELLED",
+    "CANCELED",
+    "CLOSED",
+    "FAILED",
+  ]);
+
+  const relevantBorrowHistory = borrowHistory.filter((record) => {
+    const type = String(record.type ?? record.category ?? "").toLowerCase();
+    if (type.includes("repay") || type.includes("interest")) return false;
+
+    const statuses = [record.status, record.orderStatus, record.order_status]
+      .map((s) => String(s ?? "").trim().toUpperCase())
+      .filter(Boolean);
+    if (statuses.some((s) => terminalStatuses.has(s))) return false;
+
+    const recordMode = String(record.mode ?? "").toLowerCase();
+    if (recordMode) {
+      if (tradeMode === "isolated" && recordMode !== "isolated") return false;
+      if (tradeMode === "cross" && recordMode === "isolated") return false;
+    }
+
+    if (tradeMode === "isolated") {
+      const recordPair = record.pair ?? record.symbol;
+      if (recordPair && normalizePair(recordPair) !== normalizePair(pair)) return false;
+    }
+
+    const assetCandidates = [
+      record.asset,
+      record.coin,
+      record.borrowAsset,
+      record.borrow_asset,
+      record.base,
+    ]
+      .filter(Boolean)
+      .map((value) => String(value).toUpperCase());
+    if (
+      assetCandidates.length > 0 &&
+      !assetCandidates.includes(selectedAsset.toUpperCase())
+    ) {
+      return false;
+    }
+
+    return true;
+  });
+
+  const historyDebt = relevantBorrowHistory.reduce((sum, record) => {
+    const outstanding =
+      parseNum(record.outstandingAmount ?? record.outstanding_amount) ||
+      parseNum(record.borrowAmount ?? record.borrow_amount ?? record.amount ?? record.quantity) +
+        parseNum(record.interestAccrued ?? record.interest_accrued ?? record.interest);
+    return sum + (outstanding > 0 ? outstanding : 0);
+  }, 0);
+
+  const currentBorrowed =
+    tradeMode === "isolated"
+      ? historyDebt > 0
+        ? historyDebt
+        : accountDebt
+      : accountDebt > 0
+        ? accountDebt
+        : historyDebt;
+  const currentPrincipal = marginAssetData ? parseNum(marginAssetData.borrowed) : 0;
+  const currentInterest = marginAssetData ? parseNum(marginAssetData.interest) : 0;
   
   // Real-time backend constraints
   const fallbackTotalUsd = parseNum(balances?.margin?.inUsd ?? "0");
@@ -110,6 +198,17 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
   const isBorrowTab = activeTab === "borrow";
 
   // Check if we have no collateral, or if margin level is below minimum
+  const borrowRows = !isBorrowTab ? normalizeBorrowRows(relevantBorrowHistory, selectedAsset) : [];
+  const repaySummary = !isBorrowTab
+    ? summarizeRepayment(
+        borrowRows.length > 0
+          ? borrowRows
+          : currentBorrowed > 0
+            ? [{ asset: selectedAsset, principal: currentPrincipal, interest: currentInterest, status: "open" }]
+            : [],
+        Math.min(Math.max(enteredAmount, 0), maxRepayable)
+      )
+    : null;
   const noCollateral = isBorrowTab && totalAssetsUsd === 0 && marginBalance === 0;
   const exceedsMax    = isBorrowTab ? enteredAmount > maxBorrowable : enteredAmount > maxRepayable;
   const borrowInvalid = noCollateral || exceedsMax || !enteredAmount || enteredAmount <= 0;
@@ -206,7 +305,11 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
           label: t("amount"),
           value: `${enteredAmount.toLocaleString("en-US", { maximumFractionDigits: 6 })} ${selectedAsset}`,
         },
-      ],
+        ...(!isBorrowTab && repaySummary ? [
+          { label: t("appliedToInterest"), value: `${repaySummary.appliedInterest.toLocaleString("en-US", { maximumFractionDigits: 8 })} ${selectedAsset}` },
+          { label: t("appliedToPrincipal"), value: `${repaySummary.appliedPrincipal.toLocaleString("en-US", { maximumFractionDigits: 8 })} ${selectedAsset}` },
+          { label: t("projectedRemainingDebt"), value: `${repaySummary.projectedDebt.toLocaleString("en-US", { maximumFractionDigits: 8 })} ${selectedAsset}` },
+        ] : []),      ],
       warning: isBorrowTab
         ? t("borrowedFundsAccrueInterest")
         : undefined,

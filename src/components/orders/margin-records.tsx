@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { detailRowProps } from "./detail-row";
 
@@ -14,7 +14,6 @@ import {
   fmtNum,
   getPair,
   searchInputClass,
-  sideTone,
   StatusPill,
   TableCard,
   tableClassNames,
@@ -24,8 +23,8 @@ import {
 
 export const MarginRecords = () => {
   const t = useTranslations("Orders");
-  const [filter, setFilter] = useState("Cross");
-  const [pair, setPair] = useState("");
+  const [filter, setFilter] = useState("All");
+  const [search, setSearch] = useState("");
   const [selectedTransaction, setSelectedTransaction] = useState<any | null>(null);
 
   const { data: records, isLoading } = useQuery({
@@ -35,9 +34,33 @@ export const MarginRecords = () => {
   });
 
   const allRecords: any[] = Array.isArray(records) ? records : [];
-  const filtered = pair
-    ? allRecords.filter((r) => String(getPair(r)).toUpperCase().includes(pair.toUpperCase()))
-    : allRecords;
+
+  const assetOf = (r: any) => r.asset ?? r.coin ?? r.base ?? r.currency ?? getPair(r);
+  const principalOf = (r: any) => r.principal ?? r.borrowAmount ?? r.amount ?? r.quantity ?? r.borrowed ?? 0;
+  const interestOf = (r: any) => r.interest ?? r.interestAccrued ?? r.accruedInterest ?? 0;
+  const totalOf = (r: any) => r.total ?? r.totalAmount ?? (Number(principalOf(r)) || 0) + (Number(interestOf(r)) || 0);
+  const typeRaw = (r: any) =>
+    String(r.type ?? r.transactionType ?? r.category ?? (r.isRepay ? "repayment" : "borrow")).toLowerCase();
+  const typeLabel = (r: any) => {
+    const raw = typeRaw(r);
+    if (raw.includes("repay")) return t("repayment");
+    if (raw.includes("borrow") || raw.includes("loan") || raw.includes("debt")) return t("borrow");
+    if (raw.includes("interest")) return t("interest");
+    return raw ? raw.replace(/_/g, " ") : "—";
+  };
+
+  const filtered = allRecords.filter((r) => {
+    const q = search.trim().toLowerCase();
+    if (q) {
+      const hay = `${assetOf(r)} ${getPair(r)}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    const raw = typeRaw(r);
+    if (filter === "Repayment") return raw.includes("repay");
+    if (filter === "Borrow") return raw.includes("borrow") || raw.includes("loan");
+    if (filter === "Interest") return raw.includes("interest");
+    return true;
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -47,18 +70,24 @@ export const MarginRecords = () => {
       />
       <div className="orders-filter">
         <ResponsiveFilters>
-          <ChipToggle value={filter} options={["Cross", "Isolated"]} onChange={setFilter} labels={{ Cross: t("cross"), Isolated: t("isolated") }} />
+          <ChipToggle
+            value={filter}
+            options={["All", "Borrow", "Repayment", "Interest"]}
+            onChange={setFilter}
+            labels={{ All: t("all"), Borrow: t("borrow"), Repayment: t("repayment"), Interest: t("interest") }}
+          />
         </ResponsiveFilters>
         <div className="flex items-center gap-4">
           <TextInput
             classNames={searchInputClass}
-            placeholder={t("searchPair")}
+            placeholder={t("search")}
             leftSection={<Search width={16} height={16} fill="white" className="opacity-40" />}
-            onChange={(e) => setPair(e.currentTarget.value)}
+            value={search}
+            onChange={(e) => setSearch(e.currentTarget.value)}
           />
           <button
             className="text-sm font-semibold text-white/40 hover:text-white transition-colors cursor-pointer px-2"
-            onClick={() => setPair("")}
+            onClick={() => { setSearch(""); setFilter("All"); }}
           >
             {t("reset")}
           </button>
@@ -69,11 +98,12 @@ export const MarginRecords = () => {
         <Table classNames={tableClassNames}>
           <TableThead>
             <TableTr>
-              <TableTh className="pl-5">{t("pair")}</TableTh>
-              <TableTh>{t("side")}</TableTh>
-              <TableTh>{t("time")}</TableTh>
-              <TableTh>{t("price")}</TableTh>
-              <TableTh>{t("quantity")}</TableTh>
+              <TableTh className="pl-5">{t("time")}</TableTh>
+              <TableTh>{t("type")}</TableTh>
+              <TableTh>{t("coin")}</TableTh>
+              <TableTh>{t("principal")}</TableTh>
+              <TableTh>{t("interest")}</TableTh>
+              <TableTh>{t("total")}</TableTh>
               <TableTh>{t("status")}</TableTh>
             </TableTr>
           </TableThead>
@@ -84,11 +114,12 @@ export const MarginRecords = () => {
                 {...detailRowProps(() => setSelectedTransaction(rec))}
                 className="cursor-pointer hover:!bg-white/[0.03] focus-visible:!outline focus-visible:!outline-primary"
               >
-                <TableTd className="pl-5 !text-white !font-bold">{getPair(rec)}</TableTd>
-                <TableTd className={sideTone(rec.side)}>{rec.side ?? "—"}</TableTd>
-                <TableTd className="text-white/50">{fmtDateTime(rec.createdAt)}</TableTd>
-                <TableTd className="tabular-nums">{fmtNum(rec.price)}</TableTd>
-                <TableTd className="tabular-nums">{fmtNum(rec.quantity ?? rec.amount)}</TableTd>
+                <TableTd className="pl-5 text-white/50">{fmtDateTime(rec.createdAt ?? rec.time ?? rec.updatedAt)}</TableTd>
+                <TableTd className="capitalize">{typeLabel(rec)}</TableTd>
+                <TableTd className="!text-white !font-bold">{assetOf(rec) ?? "—"}</TableTd>
+                <TableTd className="tabular-nums">{fmtNum(principalOf(rec))}</TableTd>
+                <TableTd className="tabular-nums">{fmtNum(interestOf(rec))}</TableTd>
+                <TableTd className="!text-white tabular-nums">{fmtNum(totalOf(rec))}</TableTd>
                 <TableTd><StatusPill status={rec.status} /></TableTd>
               </TableTr>
             ))}

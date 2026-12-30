@@ -13,6 +13,7 @@ import { openUnifiedAccountModal } from "./fee-risk-banner";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
 import { MarginBorrowRepayModal } from "./margin-borrow-repay-modal";
 import { MarginTransferModal } from "./margin-transfer-modal";
+import { MarginCollateralView } from "./margin-collateral-view";
 import { SegmentedControl } from "@/src/components/ui/segmented-control";
 import { fmtDate } from "@/src/components/orders/orders-shared";
 import { BalanceRevealControl } from "@/src/components/shared/balance-reveal-control";
@@ -127,15 +128,6 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
       queryClient.invalidateQueries({ queryKey: tradingKeys.marginSettings });
     },
     onError: (err) => errorMessageHandler(err),
-  });
-
-  const { data: collateralRows = [], isLoading: collateralLoading } = useQuery({
-    queryKey: tradingKeys.marginCollateral,
-    queryFn: () => tradingService.marginCollateral(),
-    select: (res: any) => readList<Record<string, any>>(res),
-    enabled: panelTab === "collateral",
-    retry: false,
-    throwOnError: false,
   });
 
   const { data: conditionalRows = [], isLoading: conditionalLoading } = useQuery({
@@ -784,39 +776,8 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
 
         {/* Collateral Tab */}
         {panelTab === "collateral" && (
-          <div className="overflow-x-auto">
-            <Table classNames={tableClassNames}>
-              <thead>
-                <TableTr>
-                  <TableTh>Asset</TableTh>
-                  <TableTh>Net Balance</TableTh>
-                  <TableTh>Haircut / Weight</TableTh>
-                  <TableTh>Collateral USD</TableTh>
-                </TableTr>
-              </thead>
-              <tbody>
-                {collateralLoading ? (
-                  <TableTr><TableTd colSpan={4}><div className="py-8 flex justify-center"><Skeleton variant="table-row" count={3} columns={4} className="w-full" /></div></TableTd></TableTr>
-                ) : collateralRows.length === 0 ? (
-                  <TableTr>
-                    <TableTd colSpan={4}>
-                      <div className="py-10 flex items-center justify-center">
-                        <p className="text-xs text-white/30">No collateral balances found</p>
-                      </div>
-                    </TableTd>
-                  </TableTr>
-                ) : (
-                  collateralRows.map((c: any, idx: number) => (
-                    <TableTr key={c.asset ?? c.coin ?? idx}>
-                      <TableTd><span className="font-semibold text-white">{c.asset ?? c.coin ?? c.symbol ?? "—"}</span></TableTd>
-                      <TableTd><span className="font-mono text-white/90">{hideBalances ? "****" : parseNum(c.net_balance ?? c.netBalance ?? c.balance).toLocaleString("en-US", { maximumFractionDigits: 6 })}</span></TableTd>
-                      <TableTd><span className="font-mono text-white/60">{c.collateral_weight ?? c.weight ?? "1.0"}</span></TableTd>
-                      <TableTd><span className="font-mono text-white/90">{hideBalances ? "****" : `$${parseNum(c.usd_value ?? c.usdValue ?? c.valuation_usd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</span></TableTd>
-                    </TableTr>
-                  ))
-                )}
-              </tbody>
-            </Table>
+          <div className="p-4">
+            <MarginCollateralView pair={pair} />
           </div>
         )}
 

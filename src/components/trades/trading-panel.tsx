@@ -75,6 +75,7 @@ import { SpotOcoPanel } from "@/src/components/trades/spot-oco-panel";
 import { MarginConditionalOrdersPanel } from "@/src/components/trades/margin-conditional-orders";
 import { FuturesToolsPanel } from "@/src/components/trades/futures-tools-panel";
 import { MarginToolsPanel } from "@/src/components/trades/margin-tools-panel";
+import { MarginCollateralView } from "@/src/components/trades/margin-collateral-view";
 import {
   DEFAULT_MARKET_PRECISION,
   type MarketPrecisionRules,
@@ -94,7 +95,7 @@ interface TradingPanelProps {
   marginMode?: "cross" | "isolated";
 }
 
-type MainTab = "open_orders" | "positions" | "order_history" | "trade_history" | "assets" | "borrowings" | "tools" | "pnl";
+type MainTab = "open_orders" | "positions" | "order_history" | "trade_history" | "assets" | "borrowings" | "collateral" | "tools" | "pnl";
 type OrderTypeTab = "limit_market" | "conditional" | "tpsl" | "trailing_stop" | "oco" | "mmr_close" | "spread_trading";
 type BorrowingRecord = Record<string, unknown>;
 
@@ -964,6 +965,11 @@ export function TradingPanel({
               {t("borrowingsTab")} <span className="text-white/40">({borrowingCount})</span>
             </Tab>
           )}
+          {market === "margin" && (
+            <Tab active={activeMainTab === "collateral"} onClick={() => selectMainTab("collateral")}>
+              {t("collateral")}
+            </Tab>
+          )}
           <Tab active={activeMainTab === "tools"} onClick={() => selectMainTab("tools")}>
             {t("toolsTab")} <span className="text-white/40">({activeToolsCount})</span>
           </Tab>
@@ -1233,6 +1239,11 @@ export function TradingPanel({
             onRepay={(borrow: BorrowingRecord) => openBorrowRepay("repay", getBorrowingAsset(borrow))}
             mobile={mobile}
           />
+        )}
+        {activeMainTab === "collateral" && market === "margin" && (
+          <div className={clsx("overflow-y-auto", mobile ? "p-3" : "p-4")}>
+            <MarginCollateralView pair={selectedPair} compact={mobile} />
+          </div>
         )}
         {activeMainTab === "tools" &&
           (market === "futures" ? (

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { detailRowProps } from "./detail-row";
 import { TransactionDetailsModal } from "@/src/components/transactions/transaction-details-modal";
@@ -43,9 +43,22 @@ export const CapitalFlow = () => {
 
   const coin = (r: any) => r.base ?? r.coin ?? r.asset ?? r.symbol ?? "—";
   const amount = (r: any) => r.borrowAmount ?? r.amount ?? r.quantity ?? r.borrowed ?? 0;
-  const typeName = (r: any) => (r.type && String(r.type).trim() !== "" ? r.type : (r.transactionType && String(r.transactionType).trim() !== "" ? r.transactionType : (r.isRepay ? "Repayment" : "Borrow")));
-  const typeLabel = (raw: string) =>
-    raw === "Repayment" ? t("repayment") : raw === "Borrow" ? t("borrow") : raw;
+  const typeName = (r: any) =>
+    (r.type && String(r.type).trim() !== ""
+      ? r.type
+      : r.transactionType && String(r.transactionType).trim() !== ""
+        ? r.transactionType
+        : r.isRepay
+          ? "repayment"
+          : "borrow");
+  const typeLabel = (raw: string) => {
+    const v = String(raw).toLowerCase();
+    if (v.includes("repay")) return t("repayment");
+    if (v.includes("borrow") || v.includes("loan")) return t("borrow");
+    if (v.includes("transfer")) return t("transfer");
+    if (v.includes("interest")) return t("interest");
+    return raw;
+  };
 
   return (
     <div className="flex flex-col gap-6">

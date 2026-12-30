@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Loader } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -29,6 +29,12 @@ import type {
 } from "@/src/types/settings";
 import { openTradingCalculator } from "./trading-panel";
 import { MobileBottomSheet } from "@/src/components/shared/mobile-bottom-sheet";
+import { MarginCollateralView } from "@/src/components/trades/margin-collateral-view";
+import { MarginToolsPanel } from "@/src/components/trades/margin-tools-panel";
+import {
+  DEFAULT_MARKET_PRECISION,
+  type MarketPrecisionRules,
+} from "@/src/utils/market-precision";
 
 const MASTER_SETTING: Record<
   LimDiscountMarket,
@@ -55,17 +61,28 @@ export function MobileTradingMenu({
   onClose,
   market,
   pair,
+  marginContext,
 }: {
   opened: boolean;
   onClose: () => void;
   market: LimDiscountMarket;
   pair: string;
+  marginContext?: {
+    marketPrice?: number | null;
+    leverage?: number;
+    tradeMode?: "cross" | "isolated";
+    precision?: MarketPrecisionRules;
+  };
 }) {
   const t = useTranslations("Trading");
   const marketsT = useTranslations("Markets");
   const queryClient = useQueryClient();
   const lim = useLimWallet();
   const normalizedPair = normalizeSymbol(pair);
+  const [marginTab, setMarginTab] = useState<"collateral" | "tools">("collateral");
+  const isMargin = market === "margin";
+  const needsMarginSettings =
+    isMargin && (marginContext?.leverage === undefined || marginContext?.tradeMode === undefined);
 
   const { data: pairSettings, isLoading: pairsLoading, isError: pairsError, refetch: refetchPairs } = useQuery({
     queryKey: userKeys.limDiscountPairs,
@@ -104,6 +121,34 @@ export function MobileTradingMenu({
     retry: false,
     enabled: opened,
   });
+
+  const { data: marginSettings } = useQuery({
+    queryKey: tradingKeys.marginSettings,
+    queryFn: () => tradingService.fetchMarginSettings(),
+    select: (res: any) => res?.data ?? res,
+    retry: false,
+    throwOnError: false,
+    enabled: opened && needsMarginSettings,
+  });
+
+  const fallbackMode = String(
+    marginSettings?.mode ??
+      marginSettings?.margin_mode ??
+      marginSettings?.trade_mode ??
+      marginSettings?.marginMode ??
+      "cross"
+  ).toLowerCase();
+  const effectiveMarginMode: "cross" | "isolated" =
+    marginContext?.tradeMode ?? (fallbackMode === "isolated" ? "isolated" : "cross");
+  const serverLeverage = Number(
+    marginSettings?.max_leverage ??
+      marginSettings?.maxLeverage ??
+      marginSettings?.leverage
+  );
+  const effectiveMarginLeverage =
+    marginContext?.leverage ??
+    (Number.isFinite(serverLeverage) && serverLeverage > 0 ? serverLeverage : 1);
+  const effectiveMarginRules = marginContext?.precision ?? DEFAULT_MARKET_PRECISION;
 
   const favorites = useMemo(() => getFavoriteSymbols(favoriteData), [favoriteData]);
   const isFavorite = isFavoriteSymbol(favorites, pair);
@@ -322,6 +367,48 @@ export function MobileTradingMenu({
               Retry
             </button>
           </p>
+        )}
+
+        {isMargin && (
+          <>
+            <div className="h-px bg-white/[0.12]" />
+            <div className="flex flex-col gap-3">
+              <div
+                role="tablist"
+                aria-label={t("marginTools")}
+                className="flex items-center gap-1 rounded-lg border border-white/[0.07] bg-black/20 p-1"
+              >
+                {(["collateral", "tools"] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    role="tab"
+                    aria-selected={marginTab === tab}
+                    onClick={() => setMarginTab(tab)}
+                    className={`flex-1 rounded-md py-1.5 text-2xs font-bold transition-colors ${
+                      marginTab === tab
+                        ? "bg-primary/15 text-primary"
+                        : "text-white/40 hover:text-white/70"
+                    }`}
+                  >
+                    {tab === "collateral" ? t("collateral") : t("marginTools")}
+                  </button>
+                ))}
+              </div>
+              {marginTab === "collateral" ? (
+                <MarginCollateralView compact pair={pair} />
+              ) : (
+                <MarginToolsPanel
+                  pair={pair}
+                  marketPrice={marginContext?.marketPrice ?? null}
+                  rules={effectiveMarginRules}
+                  leverage={effectiveMarginLeverage}
+                  tradeMode={effectiveMarginMode}
+                  compact
+                />
+              )}
+            </div>
+          </>
         )}
       </div>
     </MobileBottomSheet>

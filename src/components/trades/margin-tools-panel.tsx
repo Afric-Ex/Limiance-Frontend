@@ -30,7 +30,7 @@ function extractRows(res: unknown): AnyRecord[] {
     if (Array.isArray(current)) return current as AnyRecord[];
     if (!current || typeof current !== "object") return [];
     const record = current as AnyRecord;
-    for (const key of ["items", "rows", "records", "results", "list", "orders", "flows", "collateral"]) {
+    for (const key of ["items", "rows", "records", "results", "list", "orders", "flows", "collateral", "assets"]) {
       if (Array.isArray(record[key])) return record[key] as AnyRecord[];
     }
     if (record.data === undefined || record.data === null) return [];
@@ -63,22 +63,29 @@ function Card({
   icon,
   action,
   children,
+  compact = false,
 }: {
   title: string;
   icon: ReactNode;
   action?: ReactNode;
   children: ReactNode;
+  compact?: boolean;
 }) {
   return (
     <div className="flex flex-col overflow-hidden rounded-xl border border-white/[0.06] bg-white/[0.02]">
-      <div className="flex items-center justify-between gap-2 border-b border-white/[0.05] px-3.5 py-2.5">
+      <div
+        className={clsx(
+          "flex items-center justify-between gap-2 border-b border-white/[0.05]",
+          compact ? "px-3 py-2" : "px-3.5 py-2.5"
+        )}
+      >
         <span className="flex items-center gap-2 text-xs font-bold text-white/85">
           <span className="text-primary">{icon}</span>
           {title}
         </span>
         {action}
       </div>
-      <div className="p-3.5">{children}</div>
+      <div className={compact ? "p-3" : "p-3.5"}>{children}</div>
     </div>
   );
 }
@@ -111,7 +118,7 @@ function KeyValues({ data }: { data: AnyRecord | null }) {
   );
 }
 
-function DynamicTable({ rows }: { rows: AnyRecord[] }) {
+function DynamicTable({ rows, compact = false }: { rows: AnyRecord[]; compact?: boolean }) {
   const t = useTranslations("Trading");
   const columns = useMemo(() => {
     const keys = new Set<string>();
@@ -129,7 +136,7 @@ function DynamicTable({ rows }: { rows: AnyRecord[] }) {
 
   return (
     <div className="-mx-1 overflow-x-auto">
-      <table className="w-full min-w-[420px] text-2xs">
+      <table className={clsx("w-full text-2xs", compact ? "min-w-[320px]" : "min-w-[420px]")}>
         <thead>
           <tr className="border-b border-white/[0.06]">
             {columns.map((column) => (
@@ -161,12 +168,14 @@ export function MarginToolsPanel({
   rules,
   leverage = 1,
   tradeMode = "cross",
+  compact = false,
 }: {
   pair: string;
   marketPrice?: number | null;
   rules: MarketPrecisionRules;
   leverage?: number;
   tradeMode?: "cross" | "isolated";
+  compact?: boolean;
 }) {
   const t = useTranslations("Trading");
   const queryClient = useQueryClient();
@@ -226,17 +235,31 @@ export function MarginToolsPanel({
   const conditionalRows = extractRows(conditionalQuery.data);
 
   const { mutate: saveSettings, isPending: savingSettings } = useMutation({
-    mutationFn: () =>
-      tradingService.updateMarginSettings({
-        auto_borrow_enabled: autoBorrow,
-        auto_repay_enabled: autoRepay,
-      }),
+    mutationFn: (data: { auto_borrow_enabled: boolean; auto_repay_enabled: boolean }) =>
+      tradingService.updateMarginSettings(data),
     onSuccess: () => {
       successNotification(t("success"));
       queryClient.invalidateQueries({ queryKey: tradingKeys.marginSettings });
+      queryClient.invalidateQueries({ queryKey: ["margin-account"] });
     },
     onError: (error) => errorMessageHandler(error as any),
   });
+
+  const persistAutoSettings = (nextBorrow: boolean, nextRepay: boolean) => {
+    const prevBorrow = autoBorrow;
+    const prevRepay = autoRepay;
+    setAutoBorrow(nextBorrow);
+    setAutoRepay(nextRepay);
+    saveSettings(
+      { auto_borrow_enabled: nextBorrow, auto_repay_enabled: nextRepay },
+      {
+        onError: () => {
+          setAutoBorrow(prevBorrow);
+          setAutoRepay(prevRepay);
+        },
+      }
+    );
+  };
 
   const { mutate: saveLeverage, isPending: savingLeverage } = useMutation({
     mutationFn: () => tradingService.setMarginLeverage(Number(maxLeverage)),
@@ -392,8 +415,8 @@ export function MarginToolsPanel({
   );
 
   return (
-    <div className="flex flex-col gap-3 p-1">
-      <div className="flex items-center justify-between gap-2">
+    <div className={clsx("flex flex-col gap-3", compact ? "p-0" : "p-1")}>
+      <div className={clsx("flex items-center justify-between gap-2", compact && "flex-wrap")}>
         <span className="text-xs font-bold text-white/70">{t("marginTools")}</span>
         <div className="flex items-center gap-2">
           <button
@@ -415,16 +438,16 @@ export function MarginToolsPanel({
         </div>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2">
-        <Card title={t("marginSettings")} icon={<MdOutlineShield size={14} />}>
+      <div className={clsx("grid gap-3", compact ? "grid-cols-1" : "md:grid-cols-2")}>
+        <Card compact={compact} title={t("marginSettings")} icon={<MdOutlineShield size={14} />}>
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
               <span className="text-2xs text-white/55">{t("autoBorrow")}</span>
-              {toggle(autoBorrow, setAutoBorrow, savingSettings)}
+              {toggle(autoBorrow, (next) => persistAutoSettings(next, autoRepay), savingSettings)}
             </div>
             <div className="flex items-center justify-between">
               <span className="text-2xs text-white/55">{t("autoRepay")}</span>
-              {toggle(autoRepay, setAutoRepay, savingSettings)}
+              {toggle(autoRepay, (next) => persistAutoSettings(autoBorrow, next), savingSettings)}
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-2xs text-white/55">{t("maxLeverage")}</span>
@@ -463,7 +486,7 @@ export function MarginToolsPanel({
             </div>
             <button
               type="button"
-              onClick={() => saveSettings()}
+              onClick={() => persistAutoSettings(autoBorrow, autoRepay)}
               disabled={savingSettings}
               className="rounded-lg bg-primary/15 py-1.5 text-2xs font-bold text-primary transition-colors hover:bg-primary/25 disabled:opacity-50"
             >
@@ -472,33 +495,33 @@ export function MarginToolsPanel({
           </div>
         </Card>
 
-        <Card title={t("leverage")} icon={<MdShowChart size={14} />}>
+        <Card compact={compact} title={t("leverage")} icon={<MdShowChart size={14} />}>
           {loading(
             leveragesQuery,
             leverageRows.length > 0 ? (
-              <DynamicTable rows={leverageRows} />
+              <DynamicTable rows={leverageRows} compact={compact} />
             ) : (
               <KeyValues data={unwrapObject<AnyRecord>(leveragesQuery.data)} />
             )
           )}
         </Card>
 
-        <Card title={t("collateral")} icon={<MdOutlineAccountBalanceWallet size={14} />}>
+        <Card compact={compact} title={t("collateral")} icon={<MdOutlineAccountBalanceWallet size={14} />}>
           {loading(
             collateralQuery,
             collateralRows.length > 0 ? (
-              <DynamicTable rows={collateralRows} />
+              <DynamicTable rows={collateralRows} compact={compact} />
             ) : (
               <KeyValues data={unwrapObject<AnyRecord>(collateralQuery.data)} />
             )
           )}
         </Card>
 
-        <Card title={t("capitalFlow")} icon={<MdShowChart size={14} />}>
-          {loading(capitalFlowQuery, <DynamicTable rows={capitalFlowRows} />)}
+        <Card compact={compact} title={t("capitalFlow")} icon={<MdShowChart size={14} />}>
+          {loading(capitalFlowQuery, <DynamicTable rows={capitalFlowRows} compact={compact} />)}
         </Card>
 
-        <Card title={t("batchOrders")} icon={<MdLayers size={14} />}>
+        <Card compact={compact} title={t("batchOrders")} icon={<MdLayers size={14} />}>
           <div className="flex flex-col gap-2">
             <span className="text-2xs leading-relaxed text-white/40">
               {pair} · {leverage}x
@@ -514,7 +537,7 @@ export function MarginToolsPanel({
           </div>
         </Card>
 
-        <Card title={t("takeProfit") + " / " + t("stopLoss")} icon={<MdOutlineShield size={14} />}>
+        <Card compact={compact} title={t("takeProfit") + " / " + t("stopLoss")} icon={<MdOutlineShield size={14} />}>
           <div className="flex flex-col gap-2">
             <div className="grid grid-cols-2 gap-2">
               <div className="flex overflow-hidden rounded-lg border border-white/[0.07] bg-black/20">
@@ -611,14 +634,14 @@ export function MarginToolsPanel({
           </div>
         </Card>
 
-        <Card title={t("conditionalOrders")} icon={<MdOutlineShield size={14} />}>
+        <Card compact={compact} title={t("conditionalOrders")} icon={<MdOutlineShield size={14} />}>
           {loading(
             conditionalQuery,
             conditionalRows.length === 0 ? (
               <span className="text-2xs text-white/35">{t("noData")}</span>
             ) : (
               <div className="-mx-1 overflow-x-auto">
-                <table className="w-full min-w-[520px] text-2xs">
+                <table className={clsx("w-full text-2xs", compact ? "min-w-[360px]" : "min-w-[520px]")}>
                   <thead>
                     <tr className="border-b border-white/[0.06]">
                       <th className="px-1.5 py-1.5 text-left font-medium text-white/40">{t("symbol")}</th>
