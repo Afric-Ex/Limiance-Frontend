@@ -463,12 +463,14 @@ export default function LaunchpadDetailPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <Stat label="Sale type" value={project.sale_type} />
             <Stat label="Allocation" value={project.allocation_mode} />
             <Stat label="Soft cap" value={project.soft_cap} />
             <Stat label="Hard cap" value={project.hard_cap} />
             <Stat label="Price" value={project.token_price} />
+            <Stat label="Min contribution" value={Number(project.min_contribution) > 0 ? project.min_contribution : "None"} />
+            <Stat label="Per-user cap" value={Number(project.per_user_cap) > 0 ? `${project.per_user_cap} ${project.symbol}` : "Unlimited"} />
             <Stat label="KYC tier" value={project.kyc_tier_required > 0 ? `Tier ${project.kyc_tier_required}` : "None"} />
           </div>
 
@@ -583,6 +585,21 @@ export default function LaunchpadDetailPage() {
                   className={inputClass}
                   aria-label="Contribution amount"
                 />
+                {(Number(project.min_contribution) > 0 || Number(project.per_user_cap) > 0) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/45">
+                    {Number(project.min_contribution) > 0 && (
+                      <span>Min: {project.min_contribution} {selectedAsset?.symbol ?? ""}</span>
+                    )}
+                    {Number(project.per_user_cap) > 0 && (
+                      <span>Max allocation: {project.per_user_cap} {project.symbol}</span>
+                    )}
+                  </div>
+                )}
+                {Number(amount) > 0 && Number(project.min_contribution) > 0 && Number(amount) < Number(project.min_contribution) && (
+                  <p className="text-[11px] text-amber-400">
+                    Minimum contribution is {project.min_contribution} {selectedAsset?.symbol ?? ""}.
+                  </p>
+                )}
                 {estimateSaleAmount() && (
                   <p className="text-[11px] text-white/40">≈ {estimateSaleAmount()} {project.symbol} tokens</p>
                 )}
