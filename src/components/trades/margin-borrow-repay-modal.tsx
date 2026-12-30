@@ -26,6 +26,14 @@ const floorTo = (value: number, decimals = AMOUNT_DISPLAY_DECIMALS) => {
   return Math.floor(value * factor) / factor;
 };
 
+// Round UP to favor the protocol so displayed debt/repay caps never fall short
+// of the higher-precision backend debt when the user enters the full amount.
+const ceilTo = (value: number, decimals = AMOUNT_DISPLAY_DECIMALS) => {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  const factor = 10 ** decimals;
+  return Math.ceil(value * factor - 1e-12) / factor;
+};
+
 // Render a number as a plain decimal string (no exponent) for the input/MAX.
 const toPlainAmount = (value: number) => {
   if (!Number.isFinite(value) || value <= 0) return "";
@@ -171,14 +179,18 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
   });
   const maxBorrowable = Math.floor((maxBorrowUsd / assetPrice) * 1e6) / 1e6;
 
-  // Max repayable is the smaller of: free balance vs total debt for this asset.
-  // Keep full precision so sub-0.000001 debts (e.g. accrued interest) stay repayable.
-  const maxRepayable = Math.min(marginBalance, currentBorrowed);
+  // Max repayable is the smaller of: free balance vs total debt rounded UP to
+  // display precision so entering the shown Current Debt clears the full balance
+  // in one shot (the backend caps actual debit at total_owed).
+  const repayableDebtCap = ceilTo(currentBorrowed);
+  const maxRepayable = Math.min(marginBalance, repayableDebtCap);
 
-  // Display floor so the shown amount can never exceed the true repayable cap
-  // (rounding the display up would make the value fail its own validation).
+  // Floor free balance so the user cannot enter more than they hold; ceil debt
+  // so displayed debt >= true backend debt.
   const formatAssetAmount = (value: number) =>
     floorTo(value).toLocaleString("en-US", { maximumFractionDigits: AMOUNT_DISPLAY_DECIMALS });
+  const formatDebtAmount = (value: number) =>
+    ceilTo(value).toLocaleString("en-US", { maximumFractionDigits: AMOUNT_DISPLAY_DECIMALS });
 
   const enteredAmount = parseNum(amount);
 
@@ -410,7 +422,7 @@ export const MarginBorrowRepayModal = ({ pair, tradeMode = "isolated", onClose, 
         <div className="flex flex-col gap-1 bg-white/[0.02] border border-white/[0.05] rounded-lg px-3 py-2.5">
           <div className="flex justify-between text-micro">
             <span className="text-white/40">{t("currentDebt")}</span>
-            <span className="font-mono text-white/80">{formatAssetAmount(currentBorrowed)} {selectedAsset}</span>
+            <span className="font-mono text-white/80">{formatDebtAmount(currentBorrowed)} {selectedAsset}</span>
           </div>
           <div className="flex justify-between text-micro">
             <span className="text-white/40">{t("freeBalance")}</span>
