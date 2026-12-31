@@ -827,21 +827,26 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
                     </TableTd>
                   </TableTr>
                 ) : (
-                  borrowHistory.map((o: any, i: number) => (
+                  borrowHistory.map((o: any, i: number) => {
+                    const borrowAmt = parseNum(o.principal ?? o.borrowAmount ?? o.amount ?? o.quantity ?? o.outstanding);
+                    const interestAmt = parseNum(o.interest_accrued ?? o.interestAccrued ?? o.interest);
+                    const statusLower = String(o.status ?? "pending").toLowerCase();
+                    return (
                     <TableTr key={o.id ?? i}>
                       <TableTd><span className="font-semibold text-white">{o.base ?? o.coin ?? o.asset ?? o.symbol ?? "—"}</span></TableTd>
-                      <TableTd><span className="text-white/90 tabular-nums">{hideBalances ? "****" : parseNum(o.borrowAmount ?? o.amount ?? o.quantity).toLocaleString("en-US", { minimumFractionDigits: 2 })}</span></TableTd>
-                      <TableTd><span className="text-white/70 tabular-nums">{hideBalances ? "****" : parseNum(o.interestAccrued ?? o.interest).toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 8 })}</span></TableTd>
+                      <TableTd><span className="text-white/90 tabular-nums">{hideBalances ? "****" : borrowAmt.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 8 })}</span></TableTd>
+                      <TableTd><span className="text-white/70 tabular-nums">{hideBalances ? "****" : interestAmt.toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 8 })}</span></TableTd>
                       <TableTd>
                         <span className={clsx(
                           "text-2xs font-bold px-2 py-0.5 rounded-full capitalize",
-                          String(o.status) === "repaid" || String(o.status) === "completed" ? "bg-success-6/15 text-success-6" :
-                                                                                              "bg-white/10 text-white/50"
+                          statusLower === "repaid" || statusLower === "completed" ? "bg-success-6/15 text-success-6" :
+                                                                                    "bg-white/10 text-white/50"
                         )}>{o.status ?? "pending"}</span>
                       </TableTd>
-                      <TableTd><span className="text-white/50 text-xs tabular-nums">{fmtDate(o.createdAt ?? o.time)}</span></TableTd>
+                      <TableTd><span className="text-white/50 text-xs tabular-nums">{fmtDate(o.borrowed_at ?? o.borrowedAt ?? o.createdAt ?? o.created_at ?? o.time)}</span></TableTd>
                     </TableTr>
-                   ))
+                    );
+                  })
                 )}
               </tbody>
             </Table>
