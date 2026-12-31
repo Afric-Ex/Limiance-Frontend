@@ -359,7 +359,7 @@ export function LimDiscountPanel({
           ) : (
             <MdStarBorder size={20} className="text-white/70" />
           )}
-          {t(isFavorite ? "removeFavorite" : "addFavorite", { pair })}
+          {marketsT(isFavorite ? "removeFavorite" : "addFavorite", { pair })}
         </button>
         <Link
           href="/assets/earn"
