@@ -377,7 +377,8 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     marginSettings?.auto_borrow_enabled ??
       marginSettings?.autoBorrowEnabled ??
       marginSettings?.auto_borrow ??
-      marginSettings?.autoBorrow
+      marginSettings?.autoBorrow ??
+      marginAccount?.auto_borrow
   );
 
 
@@ -398,25 +399,39 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
     return snapped === "0" ? "" : snapped;
   };
 
-  const marginQuoteFree = marginAccount?.assets?.find((a) => a.asset?.toUpperCase() === quote.toUpperCase())?.free;
-  const marginBaseFree = marginAccount?.assets?.find((a) => a.asset?.toUpperCase() === base.toUpperCase())?.free;
+  const normPairKey = pair.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  const isolatedPairData =
+    mode === "isolated"
+      ? marginAccount?.isolated_pairs?.find(
+          (p) => String(p.symbol).replace(/[^a-zA-Z0-9]/g, "").toUpperCase() === normPairKey
+        )
+      : undefined;
+  const activeMarginAssets =
+    mode === "isolated" ? (isolatedPairData?.assets ?? []) : (marginAccount?.assets ?? []);
+
+  const marginQuoteFree = activeMarginAssets.find((a) => a.asset?.toUpperCase() === quote.toUpperCase())?.free;
+  const marginBaseFree = activeMarginAssets.find((a) => a.asset?.toUpperCase() === base.toUpperCase())?.free;
 
   const rawQuote =
     mode === "spot"
       ? (quoteAsset ? parseNum(quoteAsset.spotBalance) : 0)
-      : marginQuoteFree !== undefined
+      : mode === "isolated"
         ? parseNum(marginQuoteFree)
-        : quoteAsset
-          ? parseNum(quoteAsset.marginBalance)
-          : 0;
+        : marginQuoteFree !== undefined
+          ? parseNum(marginQuoteFree)
+          : quoteAsset
+            ? parseNum(quoteAsset.marginBalance)
+            : 0;
   const rawBase =
     mode === "spot"
       ? (baseAsset ? parseNum(baseAsset.spotBalance) : 0)
-      : marginBaseFree !== undefined
+      : mode === "isolated"
         ? parseNum(marginBaseFree)
-        : baseAsset
-          ? parseNum(baseAsset.marginBalance)
-          : 0;
+        : marginBaseFree !== undefined
+          ? parseNum(marginBaseFree)
+          : baseAsset
+            ? parseNum(baseAsset.marginBalance)
+            : 0;
   const availQuote = rawQuote ? rawQuote.toLocaleString("en-US", { minimumFractionDigits: 2 }) : "0.00";
   const availBase  = rawBase  ? rawBase.toLocaleString("en-US",  { minimumFractionDigits: 6 }) : "0.00000000";
 
@@ -427,18 +442,29 @@ export const PlaceSpot = ({ pair = "BTC/USDT", mode = "spot", leverage = 1, onLe
   const marginAutoBorrow = isMarginMode && autoBorrowEnabled;
 
   const marginTotalAssetsUsd =
-    parseNum(marginAccount?.total_assets_usd ?? marginAccount?.totalAssetsUsd) ||
-    parseNum(balances?.margin?.inUsd ?? "0");
-  const marginTotalLiabilitiesUsd = parseNum(
-    marginAccount?.total_liability_usd ??
-      marginAccount?.totalLiabilitiesUsd ??
-      marginAccount?.totalLiabilityUsd
-  );
+    mode === "isolated"
+      ? parseNum(isolatedPairData?.total_assets_usd)
+      : parseNum(marginAccount?.total_assets_usd ?? marginAccount?.totalAssetsUsd) ||
+        parseNum(balances?.margin?.inUsd ?? "0");
+  const marginTotalLiabilitiesUsd =
+    mode === "isolated"
+      ? parseNum(isolatedPairData?.total_liability_usd)
+      : parseNum(
+          marginAccount?.total_liability_usd ??
+            marginAccount?.totalLiabilitiesUsd ??
+            marginAccount?.totalLiabilityUsd
+        );
   const marginEquityUsd =
-    parseNum(marginAccount?.equity_usd ?? marginAccount?.equityUsd ?? marginAccount?.equity) ||
-    marginTotalAssetsUsd;
+    mode === "isolated"
+      ? parseNum(isolatedPairData?.equity_usd)
+      : parseNum(marginAccount?.equity_usd ?? marginAccount?.equityUsd ?? marginAccount?.equity) ||
+        marginTotalAssetsUsd;
   const marginMaxLeverage =
-    parseNum(marginAccount?.max_leverage ?? marginAccount?.maxLeverage) || 3;
+    mode === "isolated"
+      ? parseNum(isolatedPairData?.max_leverage) ||
+        parseNum(marginAccount?.max_leverage ?? marginAccount?.maxLeverage) ||
+        3
+      : parseNum(marginAccount?.max_leverage ?? marginAccount?.maxLeverage) || 3;
   const quotePrice =
     (quoteAsset ? parseNum(quoteAsset.currencyPrice) : 0) || 1;
   const basePrice =

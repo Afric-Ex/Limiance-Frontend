@@ -63,8 +63,20 @@ export interface MarginAsset {
   total_liability: string;
 }
 
+export interface IsolatedMarginPair {
+  symbol: string;
+  margin_level: string;
+  total_assets_usd: string;
+  total_liability_usd: string;
+  equity_usd: string;
+  adjusted_equity_usd: string;
+  max_leverage: string;
+  assets: MarginAsset[];
+}
+
 export interface MarginAccountData {
   assets: MarginAsset[];
+  isolated_pairs?: IsolatedMarginPair[];
   auto_borrow: boolean;
   auto_repay: boolean;
   equity_usd: string;
