@@ -229,6 +229,28 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
     marginLevelTone === "success" ? t("healthy") :
     marginLevelTone === "warning" ? t("underMargin") : t("liquidationRisk");
 
+  const rawMmr = parseNum(marginAccount?.maintenance_margin_rate ?? marginAccount?.maintenanceMarginRate);
+  const mmrLabel = rawMmr >= 999 ? "999.00+" : (rawMmr * 100).toFixed(2);
+
+  // Map marginLevel onto [0, 1] across the 3 gauge zones:
+  // [0, 1/3] = < 1.5x (red), [1/3, 2/3] = 1.5x..3.0x (amber), [2/3, 1] = >= 3.0x (green)
+  const gaugeProgress =
+    marginLevel <= 1.0
+      ? 0
+      : marginLevel <= 1.5
+        ? ((marginLevel - 1.0) / 0.5) * (1 / 3)
+        : marginLevel <= 3.0
+          ? 1 / 3 + ((marginLevel - 1.5) / 1.5) * (1 / 3)
+          : 2 / 3 + Math.min(1, (marginLevel - 3.0) / 3.0) * (1 / 3);
+  const gaugeRad = Math.PI * (1 - gaugeProgress);
+  const needleX = 80 + 46 * Math.cos(gaugeRad);
+  const needleY = 78 - 46 * Math.sin(gaugeRad);
+  const dotX = 80 + 60 * Math.cos(gaugeRad);
+  const dotY = 78 - 60 * Math.sin(gaugeRad);
+  const gaugeAccent =
+    marginLevelTone === "success" ? "#22c55e" :
+    marginLevelTone === "warning" ? "#f59e0b" : "#ef4444";
+
   // ── Filtered fund rows ─────────────────────────────────────────────────────
   // Use marginAccount.assets instead of portfolio because it includes borrowed funds
   const fundRows = (marginAccount?.assets ?? []).filter((a: any) => {
@@ -395,14 +417,67 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
           {balLoading ? (
             <Skeleton variant="text" width="90px" height="30px" />
           ) : (
-            <div className="flex items-baseline gap-1.5">
-              <span className={clsx("text-2xl font-bold tabular-nums leading-tight", marginLevelColor)}>
-                {hideBalances ? "****" : marginLevelLabel}
-              </span>
-              <span className="text-xs font-medium text-white/40">x</span>
+            <div className="flex flex-col items-center">
+              <svg
+                viewBox="0 0 160 90"
+                className="w-full max-w-[168px] overflow-visible"
+                role="img"
+                aria-label={`Margin level ${marginLevelLabel}x`}
+              >
+                {/* Red zone: < 1.5x (180deg -> 120deg) */}
+                <path
+                  d="M 20 78 A 60 60 0 0 1 50 26.04"
+                  fill="none"
+                  stroke="#ef4444"
+                  strokeOpacity={marginLevelTone === "danger" ? 0.95 : 0.3}
+                  strokeWidth="9"
+                  strokeLinecap="round"
+                />
+                {/* Amber zone: 1.5x - 3.0x (120deg -> 60deg) */}
+                <path
+                  d="M 54 23.88 A 60 60 0 0 1 106 23.88"
+                  fill="none"
+                  stroke="#f59e0b"
+                  strokeOpacity={marginLevelTone === "warning" ? 0.95 : 0.3}
+                  strokeWidth="9"
+                  strokeLinecap="round"
+                />
+                {/* Green zone: >= 3.0x (60deg -> 0deg) */}
+                <path
+                  d="M 110 26.04 A 60 60 0 0 1 140 78"
+                  fill="none"
+                  stroke="#22c55e"
+                  strokeOpacity={marginLevelTone === "success" ? 0.95 : 0.3}
+                  strokeWidth="9"
+                  strokeLinecap="round"
+                />
+                {/* Needle */}
+                <line
+                  x1="80"
+                  y1="78"
+                  x2={needleX.toFixed(2)}
+                  y2={needleY.toFixed(2)}
+                  stroke={gaugeAccent}
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                />
+                <circle cx="80" cy="78" r="4" fill={gaugeAccent} />
+                <circle cx={dotX.toFixed(2)} cy={dotY.toFixed(2)} r="4" fill="#ffffff" stroke={gaugeAccent} strokeWidth="2" />
+              </svg>
+              <div className="-mt-1 flex items-baseline gap-1">
+                <span className={clsx("text-xl font-bold tabular-nums leading-tight", marginLevelColor)}>
+                  {hideBalances ? "****" : marginLevelLabel}
+                </span>
+                <span className="text-xs font-medium text-white/40">x</span>
+              </div>
             </div>
           )}
-          <span className="mt-auto text-micro font-medium text-white/30">{marginLevelNote}</span>
+          <div className="mt-auto flex items-center justify-between gap-2 text-micro font-medium">
+            <span className="text-white/30">{marginLevelNote}</span>
+            <span className="text-white/50 tabular-nums" title="Maintenance Margin Rate">
+              MMR: <span className="text-white/75 font-semibold">{hideBalances ? "***" : `${mmrLabel}%`}</span>
+            </span>
+          </div>
         </div>
 
         {/* Account Equity + Collateral */}

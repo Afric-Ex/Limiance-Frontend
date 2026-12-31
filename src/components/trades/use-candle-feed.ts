@@ -26,7 +26,7 @@ export { canonicalCandleInterval, intervalDurationMs };
 // Backend WS candle stream request types per market.
 const MARKET_CANDLE_REQUEST: Partial<Record<ChartMarket, string>> = {
   spot: "get_spot_candles",
-  margin: "get_margin_candles",
+  margin: "get_spot_candles",
   futures: "get_futures_candles",
 };
 
@@ -181,8 +181,9 @@ export function useCandleFeed(
   market: ChartMarket,
   recentTrades?: readonly Record<string, unknown>[]
 ): CandleFeed {
+  const effectiveMarket: ChartMarket = market === "margin" ? "spot" : market;
   const apiInterval = canonicalCandleInterval(interval);
-  const candleRequest = MARKET_CANDLE_REQUEST[market];
+  const candleRequest = MARKET_CANDLE_REQUEST[effectiveMarket];
 
   const [wsReady, setWsReady] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
@@ -196,8 +197,8 @@ export function useCandleFeed(
     isFetched: historyFetched,
     refetch,
   } = useQuery({
-    queryKey: tradingKeys.klineData(symbol, apiInterval, market),
-    queryFn: () => tradingService.klineData({ symbol, interval: apiInterval, limit: 1000, market }),
+    queryKey: tradingKeys.klineData(symbol, apiInterval, effectiveMarket),
+    queryFn: () => tradingService.klineData({ symbol, interval: apiInterval, limit: 1000, market: effectiveMarket }),
     select: (res) => normalizeKlines(res),
     staleTime: 60_000,
     retry: 1,
@@ -317,7 +318,7 @@ export function useCandleFeed(
         interval: apiInterval,
         limit: 500,
         endTime,
-        market,
+        market: effectiveMarket,
       });
       const olderKlines = normalizeKlines(res);
       const strictlyOlder = olderKlines.filter((k) => k.time < oldestTime);
@@ -340,7 +341,7 @@ export function useCandleFeed(
     } finally {
       setIsLoadingMoreHistory(false);
     }
-  }, [hasMoreHistory, isLoadingMoreHistory, isLoading, combinedHistory, symbol, apiInterval, market]);
+  }, [hasMoreHistory, isLoadingMoreHistory, isLoading, combinedHistory, symbol, apiInterval, effectiveMarket]);
 
   const candles = useMemo(() => {
     const base = combinedHistory;
