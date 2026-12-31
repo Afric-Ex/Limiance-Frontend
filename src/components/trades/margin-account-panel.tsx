@@ -293,13 +293,19 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
     });
   };
 
-  const openTransfer = () =>
+  const openTransfer = (targetPair?: string, targetMode?: "cross" | "isolated") =>
     modals.open({
       ...DEFAULT_MODAL_SETTINGS,
       size: "lg",
       title: <span className="font-bold text-base text-white">{t("transferAssets")}</span>,
       styles: modalStyles,
-      children: <MarginTransferModal pair={pair} onClose={() => modals.closeAll()} />,
+      children: (
+        <MarginTransferModal
+          pair={targetPair || pair}
+          initialMode={targetMode || tradeMode}
+          onClose={() => modals.closeAll()}
+        />
+      ),
     });
 
   return (
@@ -369,7 +375,7 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
             {t("repay")}
           </button>
           <button
-            onClick={openTransfer}
+            onClick={() => openTransfer()}
             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] border border-line bg-transparent px-4 text-sm font-semibold text-[var(--color-text-primary)] transition-all hover:bg-muted active:scale-[0.98]"
           >
             {t("transfer")}
@@ -646,7 +652,7 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
                     <TableTd colSpan={5}>
                       <div className="py-10 flex flex-col items-center gap-2">
                         <p className="text-xs text-white/30">{t("noAssetsInMarginWallet")}</p>
-                        <button onClick={openTransfer} className="text-xs text-primary hover:underline">{t("transferFundsToGetStarted")}</button>
+                        <button onClick={() => openTransfer()} className="text-xs text-primary hover:underline">{t("transferFundsToGetStarted")}</button>
                       </div>
                     </TableTd>
                   </TableTr>
@@ -697,7 +703,7 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
                         </TableTd>
                         <TableTd>
                           <div className="flex items-center gap-3 whitespace-nowrap">
-                            <button onClick={openTransfer} className="text-xs font-semibold text-primary hover:underline">{t("transfer")}</button>
+                            <button onClick={() => openTransfer(a.pairSymbol, a.pairSymbol ? "isolated" : undefined)} className="text-xs font-semibold text-primary hover:underline">{t("transfer")}</button>
                             <button onClick={() => openBorrow()} className="text-xs font-semibold text-warning-1 hover:underline">{t("borrow")}</button>
                             {borrowed > 0 && (
                               <button onClick={() => openBorrow("repay")} className="text-xs font-semibold text-success-6 hover:underline">{t("repay")}</button>
