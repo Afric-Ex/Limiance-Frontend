@@ -350,6 +350,14 @@ function FuturesTradesInner() {
   }, [serverMarginMode, serverLeverage, maxLeverage]);
 
   useEffect(() => {
+    const rawLev = (serverLeverage as any)?.data ?? serverLeverage;
+    const levCandidate = Number(rawLev?.leverage ?? rawLev?.maxLeverage ?? rawLev?.max_leverage);
+    if (Number.isFinite(levCandidate) && levCandidate >= 1) {
+      setLeverage(Math.min(levCandidate, maxLeverage));
+    }
+  }, [serverLeverage, maxLeverage]);
+
+  useEffect(() => {
     const rawMode = (serverMarginMode as any)?.data ?? serverMarginMode;
     const modeCandidate = String(
       rawMode?.mode ?? rawMode?.marginMode ?? rawMode?.margin_mode ?? ''
