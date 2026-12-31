@@ -201,11 +201,21 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
   const pnlPct    = parseNum(marginBalance?.pnlPercentage ?? "0") * 100;
   const isPnlPos  = pnl >= 0;
 
-  // Real-time backend margin metrics from WS
+  // Real-time backend margin metrics from WS (Cross + Isolated pairs)
   const fallbackTotalUsd = parseNum(balances?.margin?.inUsd ?? "0");
-  const totalAssetsUsd = marginAccount && parseNum(marginAccount.total_assets_usd ?? marginAccount.totalAssetsUsd) > 0 ? parseNum(marginAccount.total_assets_usd ?? marginAccount.totalAssetsUsd) : fallbackTotalUsd;
-  const totalLiabilitiesUsd = marginAccount ? parseNum(marginAccount.total_liability_usd ?? marginAccount.totalLiabilitiesUsd ?? marginAccount.totalLiabilityUsd) : 0;
-  const equityUsd = marginAccount && parseNum(marginAccount.equity_usd ?? marginAccount.equityUsd ?? marginAccount.equity) > 0 ? parseNum(marginAccount.equity_usd ?? marginAccount.equityUsd ?? marginAccount.equity) : fallbackTotalUsd;
+  const isolatedPairEntries = Object.entries(marginAccount?.isolated_pairs ?? {});
+  const isoAssetsUsd = isolatedPairEntries.reduce((acc, [, p]: any) => acc + parseNum(p?.total_assets_usd), 0);
+  const isoLiabilitiesUsd = isolatedPairEntries.reduce((acc, [, p]: any) => acc + parseNum(p?.total_liability_usd), 0);
+  const isoEquityUsd = isolatedPairEntries.reduce((acc, [, p]: any) => acc + parseNum(p?.equity_usd), 0);
+
+  const crossAssetsUsd = marginAccount && parseNum(marginAccount.total_assets_usd ?? marginAccount.totalAssetsUsd) > 0 ? parseNum(marginAccount.total_assets_usd ?? marginAccount.totalAssetsUsd) : fallbackTotalUsd;
+  const crossLiabilitiesUsd = marginAccount ? parseNum(marginAccount.total_liability_usd ?? marginAccount.totalLiabilitiesUsd ?? marginAccount.totalLiabilityUsd) : 0;
+  const crossEquityUsd = marginAccount && parseNum(marginAccount.equity_usd ?? marginAccount.equityUsd ?? marginAccount.equity) > 0 ? parseNum(marginAccount.equity_usd ?? marginAccount.equityUsd ?? marginAccount.equity) : fallbackTotalUsd;
+
+  const isIsolatedView = tradeMode === "isolated" && isolatedPairEntries.length > 0;
+  const totalAssetsUsd = isIsolatedView ? isoAssetsUsd : crossAssetsUsd;
+  const totalLiabilitiesUsd = isIsolatedView ? isoLiabilitiesUsd : crossLiabilitiesUsd;
+  const equityUsd = isIsolatedView ? isoEquityUsd : crossEquityUsd;
 
   const collateralUsd = totalUsd; // the base transfer balance
 
@@ -229,7 +239,9 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
     marginLevelTone === "success" ? t("healthy") :
     marginLevelTone === "warning" ? t("underMargin") : t("liquidationRisk");
 
-  const rawMmr = parseNum(marginAccount?.maintenance_margin_rate ?? marginAccount?.maintenanceMarginRate);
+  const rawMmr = isIsolatedView
+    ? isolatedPairEntries.reduce((maxMmr, [, p]: any) => Math.max(maxMmr, parseNum(p?.maintenance_margin_rate ?? p?.maintenanceMarginRate)), 0)
+    : parseNum(marginAccount?.maintenance_margin_rate ?? marginAccount?.maintenanceMarginRate);
   const mmrLabel = rawMmr >= 999 ? "999.00+" : (rawMmr * 100).toFixed(2);
 
   // Map marginLevel onto [0, 1] across the 3 gauge zones:
@@ -252,8 +264,14 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
     marginLevelTone === "warning" ? "#f59e0b" : "#ef4444";
 
   // ── Filtered fund rows ─────────────────────────────────────────────────────
-  // Use marginAccount.assets instead of portfolio because it includes borrowed funds
-  const fundRows = (marginAccount?.assets ?? []).filter((a: any) => {
+  // Cross assets live in marginAccount.assets; isolated assets live in marginAccount.isolated_pairs.
+  const rawFundAssets: any[] = isIsolatedView
+    ? isolatedPairEntries.flatMap(([pairSym, pairObj]: any) =>
+        (pairObj?.assets ?? []).map((a: any) => ({ ...a, pairSymbol: pairObj?.symbol || pairSym }))
+      )
+    : (marginAccount?.assets ?? []);
+
+  const fundRows = rawFundAssets.filter((a: any) => {
     const bal = parseNum(a.free);
     const locked = parseNum(a.locked);
     const borrowed = parseNum(a.borrowed);
@@ -529,7 +547,16 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
               <span className="text-xs font-medium text-white/40">USDT</span>
             </div>
           )}
-          <span className="mt-auto text-micro text-white/40">{t("outstandingBorrowAndInterest")}</span>
+          <span className="mt-auto text-micro text-white/40">
+            {!isIsolatedView && isoLiabilitiesUsd > 0 ? (
+              <span>
+                {t("outstandingBorrowAndInterest")} ·{" "}
+                <span className="text-warning-1 font-semibold">Isolated: {fmt(isoLiabilitiesUsd, 2)} USDT</span>
+              </span>
+            ) : (
+              t("outstandingBorrowAndInterest")
+            )}
+          </span>
         </div>
       </div>
 
@@ -631,7 +658,7 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
                     const borrowed = parseNum(a.borrowed);
                     const interest = parseNum(a.interest);
                     return (
-                      <TableTr key={a.asset}>
+                      <TableTr key={a.pairSymbol ? `${a.pairSymbol}:${a.asset}` : a.asset}>
                         <TableTd>
                           <div className="flex items-center gap-2.5">
                             {getIconUrl(a.asset, pCoin?.image) ? (
@@ -642,7 +669,14 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
                               </span>
                             )}
                             <div>
-                              <p className="font-semibold text-white text-sm leading-tight">{a.asset}</p>
+                              <p className="font-semibold text-white text-sm leading-tight">
+                                {a.asset}
+                                {a.pairSymbol && (
+                                  <span className="ml-1.5 rounded bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-medium text-white/60">
+                                    {a.pairSymbol}
+                                  </span>
+                                )}
+                              </p>
                               <p className="text-xs text-white/40">{pCoin?.name || a.asset}</p>
                             </div>
                           </div>
