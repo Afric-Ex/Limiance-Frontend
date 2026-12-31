@@ -150,14 +150,21 @@ export interface SpotPreCheckInput {
 }
 
 /** One leg of a `POST trading/futures/batch` request (1–20 orders). */
+export type FuturesPositionMode = "one_way" | "hedge";
+
 export interface FuturesBatchOrderInput {
   pair: string;
   side: "buy" | "sell";
-  type: "market" | "limit" | "stop";
+  type: FuturesOrderType;
   price?: number;
+  triggerPrice?: number;
   quantity: number;
   leverage?: number;
   marginMode?: "cross" | "isolated";
+  positionMode?: FuturesPositionMode;
+  timeInForce?: "GTC" | "IOC" | "FOK";
+  postOnly?: boolean;
+  reduceOnly?: boolean;
   takeProfit?: number;
   stopLoss?: number;
 }
@@ -166,11 +173,18 @@ export interface FuturesBatchOrderInput {
 export interface FuturesPreCheckInput {
   pair: string;
   side: "buy" | "sell";
-  type: "market" | "limit" | "stop";
+  type: FuturesOrderType;
   price?: number;
+  triggerPrice?: number;
   quantity: number;
   leverage?: number;
   marginMode?: "cross" | "isolated";
+  positionMode?: FuturesPositionMode;
+  timeInForce?: "GTC" | "IOC" | "FOK";
+  postOnly?: boolean;
+  reduceOnly?: boolean;
+  takeProfit?: number;
+  stopLoss?: number;
 }
 
 /** One leg of a `POST trading/margin/batch` request. */
@@ -869,6 +883,10 @@ export const tradingService = {
     triggerPrice?: number | string;
     stopPrice?: number | string;
     marginMode?: "cross" | "isolated";
+    positionMode?: FuturesPositionMode;
+    timeInForce?: "GTC" | "IOC" | "FOK";
+    postOnly?: boolean;
+    reduceOnly?: boolean;
     takeProfit?: number | string;
     stopLoss?: number | string;
   }) => {
@@ -902,8 +920,12 @@ export const tradingService = {
       side: data.side,
       type,
       quantity: data.quantity,
-      leverage: data.leverage,
+      ...(Number.isFinite(Number(data.leverage)) ? { leverage: Number(data.leverage) } : {}),
       marginMode: data.marginMode ?? "cross",
+      ...(data.positionMode ? { positionMode: data.positionMode } : {}),
+      ...(data.timeInForce ? { timeInForce: data.timeInForce } : {}),
+      ...(data.postOnly ? { postOnly: true } : {}),
+      ...(data.reduceOnly ? { reduceOnly: true } : {}),
       ...(data.price !== undefined ? { price: Number(data.price) } : {}),
       ...(isConditional ? { triggerPrice: Number(triggerPrice) } : {}),
       ...(data.takeProfit !== undefined ? { takeProfit: Number(data.takeProfit) } : {}),
@@ -917,8 +939,11 @@ export const tradingService = {
     return response.data;
   },
 
-  setFuturesLeverage: async (leverage: number) => {
-    const response = await api.post("trading/futures/set_leverage", { leverage });
+  setFuturesLeverage: async (leverage: number, symbol?: string) => {
+    const response = await api.post("trading/futures/set_leverage", {
+      leverage,
+      ...(symbol ? { symbol } : {}),
+    });
     return response.data;
   },
 
@@ -1067,9 +1092,16 @@ export const tradingService = {
         ...(order.type !== "market" && Number.isFinite(Number(order.price))
           ? { price: Number(order.price) }
           : {}),
+        ...(Number.isFinite(Number(order.triggerPrice)) && Number(order.triggerPrice) > 0
+          ? { triggerPrice: Number(order.triggerPrice) }
+          : {}),
         quantity: Number(order.quantity),
         ...(Number.isFinite(Number(order.leverage)) ? { leverage: Number(order.leverage) } : {}),
         ...(order.marginMode ? { marginMode: order.marginMode } : {}),
+        ...(order.positionMode ? { positionMode: order.positionMode } : {}),
+        ...(order.timeInForce ? { timeInForce: order.timeInForce } : {}),
+        ...(order.postOnly ? { postOnly: true } : {}),
+        ...(order.reduceOnly ? { reduceOnly: true } : {}),
         ...(Number(order.takeProfit) > 0 ? { takeProfit: Number(order.takeProfit) } : {}),
         ...(Number(order.stopLoss) > 0 ? { stopLoss: Number(order.stopLoss) } : {}),
       })),
@@ -1079,16 +1111,34 @@ export const tradingService = {
 
   /** POST trading/futures/pre_check — validate margin/rules without placing. */
   preCheckFuturesOrder: async (data: FuturesPreCheckInput) => {
+    const isConditional =
+      data.type === "stop" ||
+      data.type === "stop_buy" ||
+      data.type === "stop_sell" ||
+      data.type === "stop_market" ||
+      data.type === "stop_limit" ||
+      data.type === "take_profit" ||
+      data.type === "take_profit_market" ||
+      data.type === "take_profit_limit";
     const response = await api.post("trading/futures/pre_check", {
       pair: data.pair,
       side: data.side,
-      type: data.type,
+      type: data.type === "stop_buy" || data.type === "stop_sell" ? "stop" : data.type,
       ...(data.type !== "market" && Number.isFinite(Number(data.price))
         ? { price: Number(data.price) }
+        : {}),
+      ...(isConditional && Number.isFinite(Number(data.triggerPrice))
+        ? { triggerPrice: Number(data.triggerPrice) }
         : {}),
       quantity: Number(data.quantity),
       ...(Number.isFinite(Number(data.leverage)) ? { leverage: Number(data.leverage) } : {}),
       ...(data.marginMode ? { marginMode: data.marginMode } : {}),
+      ...(data.positionMode ? { positionMode: data.positionMode } : {}),
+      ...(data.timeInForce ? { timeInForce: data.timeInForce } : {}),
+      ...(data.postOnly ? { postOnly: true } : {}),
+      ...(data.reduceOnly ? { reduceOnly: true } : {}),
+      ...(Number(data.takeProfit) > 0 ? { takeProfit: Number(data.takeProfit) } : {}),
+      ...(Number(data.stopLoss) > 0 ? { stopLoss: Number(data.stopLoss) } : {}),
     });
     return response.data;
   },
@@ -1117,19 +1167,29 @@ export const tradingService = {
     symbol?: string;
     enabled: boolean;
   }) => {
-    const response = await api.get("trading/futures/auto_add_margin", { data });
+    // Browsers drop GET request bodies, so mirror the payload into query params
+    // while still sending `data` for environments that support it.
+    const response = await api.get("trading/futures/auto_add_margin", {
+      params: data,
+      data,
+    });
     return response.data;
   },
 
   /** GET trading/futures/margin_mode — current futures margin mode. */
   fetchFuturesMarginMode: async (params?: { page?: number; limit?: number }) => {
-    const response = await api.get("trading/futures/margin_mode", { params });
-    return response.data;
+    try {
+      const response = await api.get("trading/futures/get_margin_mode", { params });
+      return response.data;
+    } catch {
+      const response = await api.get("trading/futures/margin_mode", { params });
+      return response.data;
+    }
   },
 
   /** GET trading/futures/leverage — current futures leverage. */
-  fetchFuturesLeverage: async () => {
-    const response = await api.get("trading/futures/leverage");
+  fetchFuturesLeverage: async (params?: { symbol?: string }) => {
+    const response = await api.get("trading/futures/leverage", { params });
     return response.data;
   },
 

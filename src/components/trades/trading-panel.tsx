@@ -69,6 +69,7 @@ import {
   openTradingPerformanceModal,
   openUnifiedAccountModal,
   openFuturesRiskSpecsModal,
+  isUnifiedCollateralEnabled,
 } from "@/src/components/trades/fee-risk-banner";
 import { botKeys, botService } from "@/src/services/bot";
 import { SpotOcoPanel } from "@/src/components/trades/spot-oco-panel";
@@ -488,10 +489,22 @@ export function TradingPanel({
     marginPositionsErrorReported.current = true;
     errorMessageHandler(marginPositionsError as any);
   }, [marginPositionsError]);
-  const allPositions = useMemo(
-    () => buildPositionRows(futuresPositions, marginPositionList),
-    [futuresPositions, marginPositionList]
-  );
+  const allPositions = useMemo(() => {
+    const rows = buildPositionRows(futuresPositions, marginPositionList);
+    if (market !== "futures" || !marketPrice || !selectedPair) return rows;
+    const target = selectedPair.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+    return rows.map((row) => {
+      if (row.market !== "futures") return row;
+      if (row.pair.replace(/[^a-zA-Z0-9]/g, "").toUpperCase() !== target) return row;
+      const markPrice = marketPrice;
+      const pnl = row.isLong
+        ? row.size * (markPrice - row.entryPrice)
+        : row.size * (row.entryPrice - markPrice);
+      const roe =
+        row.initialMargin && row.initialMargin > 0 ? (pnl / row.initialMargin) * 100 : row.roe;
+      return { ...row, markPrice, pnl, roe, value: row.size * markPrice };
+    });
+  }, [futuresPositions, marginPositionList, market, marketPrice, selectedPair]);
 
   // Borrowings (margin only)
   const { data: borrowings = [], isLoading: borrowingsLoading } = useQuery({
@@ -523,15 +536,17 @@ export function TradingPanel({
       successNotification(t("orderCancelled"));
       const orderId = typeof param === "string" ? param : param.id;
       removeOpenOrder(queryClient, orderId);
-      queryClient.invalidateQueries({ queryKey: tradingKeys.spotOcos("open") });
-      queryClient.invalidateQueries({ queryKey: tradingKeys.marginConditionalOrders });
-      queryClient.invalidateQueries({ queryKey: [ORDER_HISTORY_QUERY_KEY] });
-      refreshBalances();
-    },
-    onError: (e) => errorMessageHandler(e),
-  });
+    queryClient.invalidateQueries({ queryKey: tradingKeys.spotOcos("open") });
+    queryClient.invalidateQueries({ queryKey: tradingKeys.marginConditionalOrders });
+    queryClient.invalidateQueries({ queryKey: ["futures-open-orders"] });
+    queryClient.invalidateQueries({ queryKey: ["futures-executions"] });
+    queryClient.invalidateQueries({ queryKey: [ORDER_HISTORY_QUERY_KEY] });
+    refreshBalances();
+  },
+  onError: (e) => errorMessageHandler(e),
+});
 
-  const { mutate: cancelAllOrders, isPending: cancelAllPending } = useMutation({
+const { mutate: cancelAllOrders, isPending: cancelAllPending } = useMutation({
     mutationFn: () => {
       const sym = hideOtherPairs ? selectedPair : undefined;
       if (selectedMarket === "futures") return tradingService.cancelAllFuturesOrders(sym);
@@ -591,6 +606,8 @@ export function TradingPanel({
       successNotification(t("batchCancelled"));
       (orders ?? []).forEach((order: any) => removeOpenOrder(queryClient, String(order.id)));
       queryClient.invalidateQueries({ queryKey: ["open-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["futures-open-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["futures-executions"] });
       queryClient.invalidateQueries({ queryKey: [ORDER_HISTORY_QUERY_KEY] });
       refreshBalances();
     },
@@ -625,6 +642,10 @@ export function TradingPanel({
       refreshPositions();
       refreshBalances();
       queryClient.invalidateQueries({ queryKey: ["margin-positions"] });
+      queryClient.invalidateQueries({ queryKey: ["open-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["futures-open-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["futures-executions"] });
+      queryClient.invalidateQueries({ queryKey: [ORDER_HISTORY_QUERY_KEY] });
       if (row.market === "margin") {
         queryClient.invalidateQueries({ queryKey: ["margin-account"] });
         queryClient.invalidateQueries({ queryKey: ["margin-pnl-history"] });
@@ -666,6 +687,9 @@ export function TradingPanel({
       successNotification(t("partialCloseExecuted"));
       refreshPositions();
       refreshBalances();
+      queryClient.invalidateQueries({ queryKey: ["futures-open-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["futures-executions"] });
+      queryClient.invalidateQueries({ queryKey: [ORDER_HISTORY_QUERY_KEY] });
       modals.closeAll();
     },
     onError: (e) => errorMessageHandler(e),
@@ -685,6 +709,8 @@ export function TradingPanel({
     onSuccess: () => {
       successNotification(t("tpSlUpdated"));
       queryClient.invalidateQueries({ queryKey: ["open-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["futures-open-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["futures-executions"] });
       modals.closeAll();
     },
     onError: (e) => errorMessageHandler(e),
@@ -714,6 +740,8 @@ export function TradingPanel({
     onSuccess: () => {
       successNotification(t("orderModified"));
       queryClient.invalidateQueries({ queryKey: ["open-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["futures-open-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["futures-executions"] });
       modals.closeAll();
     },
     onError: (e) => errorMessageHandler(e),
@@ -777,6 +805,8 @@ export function TradingPanel({
     onSuccess: () => {
       successNotification(t("tpSlUpdated"));
       refreshPositions();
+      queryClient.invalidateQueries({ queryKey: ["futures-open-orders"] });
+      queryClient.invalidateQueries({ queryKey: ["futures-executions"] });
       modals.closeAll();
     },
     onError: (e) => errorMessageHandler(e),
@@ -1830,6 +1860,8 @@ function TradeHistoryTable({
           const { filledPrice, filledQty, filledValue } = readTradeExecution(trade);
           const fee = Number(first(trade, ["fee","commission","tradingFee","trading_fee"]));
           const feeAsset = String(first(trade, ["feeAsset","fee_asset","commissionAsset"]) ?? "");
+          const closedPnlRaw = first(trade, ["closedPnl","closed_pnl","realizedPnl","realized_pnl","pnl"]);
+          const closedPnl = closedPnlRaw === undefined ? null : Number(closedPnlRaw);
           const txId = String(first(trade, ["id","tradeId","trade_id","transactionId","transaction_id","fillId"]) ?? "");
           const time = first(trade, ["createdAt","created_at","executedAt","timestamp","time"]);
           const orderType = String(first(trade, ["orderType","order_type","type"]) ?? "Limit");
@@ -1847,6 +1879,12 @@ function TradeHistoryTable({
                 <MobileRow label={tp("filledQty")} value={fmt(filledQty, 6)} />
                 <MobileRow label={tp("filledValue")} value={fmt(filledValue, 2)} />
                 {Number.isFinite(fee) && fee !== 0 && <MobileRow label={tp("tradingFee")} value={`${fmt(fee, 8)} ${feeAsset}`} />}
+                {closedPnl !== null && Number.isFinite(closedPnl) && (
+                  <MobileRow
+                    label={tp("realizedPnl")}
+                    value={`${closedPnl > 0 ? "+" : ""}${fmt(closedPnl, 4)}`}
+                  />
+                )}
                 <MobileRow label={tp("time")} value={fmtDate(time)} />
                 {txId && (
                   <div className="col-span-2 flex items-center gap-1 text-2xs text-white/30">
@@ -1876,6 +1914,7 @@ function TradeHistoryTable({
             <TableHeader>{tp("filledQty")}</TableHeader>
             <TableHeader>{tp("filledType")}</TableHeader>
             <TableHeader>{tp("tradingFees")}</TableHeader>
+            <TableHeader>{tp("realizedPnl")}</TableHeader>
             <TableHeader>{tp("transactionTime")}</TableHeader>
             <TableHeader>{tp("transactionId")}</TableHeader>
           </tr>
@@ -1889,8 +1928,10 @@ function TradeHistoryTable({
             const orderType = String(first(trade, ["orderType","order_type","type"]) ?? "Limit");
             const filledType = String(first(trade, ["filledType","filled_type","execType","exec_type","tradeType"]) ?? "Normal");
             const { filledPrice, filledQty, filledValue } = readTradeExecution(trade);
-            const fee = Number(first(trade, ["fee","commission","tradingFee","trading_fee"]));
+            const fee = Number(first(trade, ["fee","commission","tradingFee","trading_fee","feeAmount","fee_amount"]));
             const feeAsset = String(first(trade, ["feeAsset","fee_asset","commissionAsset"]) ?? "");
+            const closedPnlRaw = first(trade, ["closedPnl","closed_pnl","realizedPnl","realized_pnl","pnl"]);
+            const closedPnl = closedPnlRaw === undefined ? null : Number(closedPnlRaw);
             const txId = String(first(trade, ["id","tradeId","trade_id","transactionId","transaction_id","fillId"]) ?? "");
             const time = first(trade, ["createdAt","created_at","executedAt","timestamp","time"]);
             const [base, quote] = pair.includes("/") ? pair.split("/") : ["", ""];
@@ -1913,7 +1954,10 @@ function TradeHistoryTable({
                 </td>
                 <td className="px-3 py-2.5 text-white/70 capitalize">{filledType}</td>
                 <td className="px-3 py-2.5 font-mono text-white/70">
-                  {Number.isFinite(fee) && fee !== 0 ? <>{fmt(fee, 8)}{feeAsset && <span className="ml-1 text-white/40">{feeAsset}</span>}</> : "—"}
+                  {Number.isFinite(fee) && fee !== 0 ? <>{fmt(fee, 8)}{feeAsset && <span className="ml-1 text-white/40">{feeAsset}</span>}</> : "-"}
+                </td>
+                <td className={clsx("px-3 py-2.5 font-mono", closedPnl !== null && Number.isFinite(closedPnl) ? (closedPnl >= 0 ? "text-[#25AB42]" : "text-[#F6465D]") : "text-white/40")}>
+                  {closedPnl !== null && Number.isFinite(closedPnl) ? `${closedPnl > 0 ? "+" : ""}${fmt(closedPnl, 4)}` : "-"}
                 </td>
                 <td className="px-3 py-2.5 font-mono text-white/70 whitespace-nowrap">{fmtDate(time)}</td>
                 <td className="px-3 py-2.5">
@@ -2140,13 +2184,15 @@ function ToolsPanel({ selectedPair, market }: { selectedPair: string; market: Tr
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] pb-3">
         <div className="text-white/60">Active automated strategies & account tools</div>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => openUnifiedAccountModal()}
-            className="rounded border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-white/85 hover:bg-white/[0.08]"
-          >
-            Unified Collateral
-          </button>
+          {isUnifiedCollateralEnabled() && (
+            <button
+              type="button"
+              onClick={() => openUnifiedAccountModal()}
+              className="rounded border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-white/85 hover:bg-white/[0.08]"
+            >
+              Unified Collateral
+            </button>
+          )}
           {market === "futures" && (
             <button
               type="button"
@@ -2215,6 +2261,8 @@ function ToolsPanel({ selectedPair, market }: { selectedPair: string; market: Tr
 function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; market?: TradingMarket }) {
   const tp = useTranslations("Trading");
   const [selectedRow, setSelectedRow] = useState<PnlHistoryRecord | null>(null);
+  const [pnlRange, setPnlRange] = useState<"7" | "30" | "90" | "all">("all");
+  const [pnlSide, setPnlSide] = useState<"all" | "buy" | "sell">("all");
   const { data: pnlData = [], isLoading } = useQuery({
     queryKey:
       market === "futures"
@@ -2256,8 +2304,61 @@ function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; ma
     );
   }
 
+  const rangeCutoff = pnlRange === "all" ? null : Date.now() - Number(pnlRange) * 86_400_000;
+  const filteredPnlData = pnlData.filter((row: any) => {
+    if (pnlSide !== "all") {
+      const side = String(row.side ?? "").toLowerCase();
+      const isBuy = side === "buy" || side === "long";
+      if (pnlSide === "buy" && !isBuy) return false;
+      if (pnlSide === "sell" && isBuy) return false;
+    }
+    if (rangeCutoff !== null) {
+      const date = parseDate(row.createdAt ?? row.closedAt ?? row.updatedAt ?? row.time);
+      if (!date || date.getTime() < rangeCutoff) return false;
+    }
+    return true;
+  });
+
   return (
     <>
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-3 py-2 text-xs">
+      <div className="flex items-center gap-1">
+        {(["7", "30", "90", "all"] as const).map((range) => (
+          <button
+            key={range}
+            type="button"
+            onClick={() => setPnlRange(range)}
+            className={clsx(
+              "rounded-md px-2 py-1 text-2xs font-semibold transition-colors",
+              pnlRange === range ? "bg-primary/20 text-primary" : "text-white/45 hover:bg-white/[0.05] hover:text-white/80"
+            )}
+          >
+            {range === "all" ? "All" : `${range}D`}
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center gap-1">
+        {(["all", "buy", "sell"] as const).map((side) => (
+          <button
+            key={side}
+            type="button"
+            onClick={() => setPnlSide(side)}
+            className={clsx(
+              "rounded-md px-2 py-1 text-2xs font-semibold capitalize transition-colors",
+              pnlSide === side ? "bg-white/[0.12] text-white" : "text-white/45 hover:bg-white/[0.05] hover:text-white/80"
+            )}
+          >
+            {side === "all" ? "All sides" : side === "buy" ? "Long/Buy" : "Short/Sell"}
+          </button>
+        ))}
+      </div>
+    </div>
+    {filteredPnlData.length === 0 ? (
+      <div className="flex flex-col items-center justify-center gap-2 py-12">
+        <MdInfo size={28} className="text-white/20" />
+        <p className="text-xs text-white/40">No PnL records match the selected filters.</p>
+      </div>
+    ) : (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[1120px] text-left text-xs">
         <thead className="border-b border-white/[0.06] bg-white/[0.02]">
@@ -2276,7 +2377,7 @@ function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; ma
           </tr>
         </thead>
         <tbody className="divide-y divide-white/[0.04]">
-          {pnlData.map((row: any, i: number) => {
+          {filteredPnlData.map((row: any, i: number) => {
             const pairDetails = getPnlPairDetails(row);
             const rawPnl = row.closedPnl ?? row.pnl ?? row.realizedPnl ?? row.profit;
             const parsedPnl = rawPnl === null || rawPnl === undefined || rawPnl === "" ? NaN : Number(rawPnl);
@@ -2354,6 +2455,7 @@ function PnLPanel({ selectedPair, market = "spot" }: { selectedPair?: string; ma
         </tbody>
       </table>
     </div>
+    )}
     <PnlDetailsModal row={selectedRow} market={market} onClose={() => setSelectedRow(null)} />
     </>
   );

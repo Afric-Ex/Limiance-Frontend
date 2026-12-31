@@ -14,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { tradingKeys, tradingService } from "@/src/services/trading";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { successNotification } from "@/src/lib/notification-handler";
+import { FundingRateCountdown } from "@/src/components/trades/funding-rate-countdown";
 import {
   FAVORITES_QUERY_KEY,
   getFavoriteSymbols,
@@ -34,6 +35,9 @@ type TokenRow = {
   category?: string;
   leverage?: string;
   fundingRate?: number;
+  markPrice?: number;
+  indexPrice?: number;
+  nextFundingTime?: string | null;
   sparkline?: number[];
 };
 
@@ -288,23 +292,45 @@ function MarketsPageInner() {
   };
 
   const normaliseRow = useCallback((m: any): TokenRow => {
-    const rawPair = (m.symbol || m.pair || `${m.base || ""}/${m.quote || "USDT"}`).replace("-", "/").toUpperCase();
+    const baseField = String(m.base ?? m.baseAsset ?? "").trim().toUpperCase();
+    const quoteField = String(m.quote ?? m.quoteAsset ?? "").trim().toUpperCase();
+    let rawPair = String(
+      baseField && quoteField
+        ? `${baseField}/${quoteField}`
+        : m.pair || m.tradingPair || m.symbol || `${baseField}/${quoteField || "USDT"}`
+    )
+      .trim()
+      .toUpperCase()
+      .replace(/[\s_-]+/g, "/");
+    if (!rawPair.includes("/")) {
+      const quoteSuffix = ["USDT", "USDC", "BUSD", "USD"].find((q) => rawPair.endsWith(q));
+      if (quoteSuffix) {
+        rawPair = `${rawPair.slice(0, -quoteSuffix.length)}/${quoteSuffix}`;
+      }
+    }
     const parts = rawPair.split("/");
-    const base = m.base?.toUpperCase() || parts[0] || "";
+    const base = baseField || parts[0] || "";
+    const price = Number(m.mark_price ?? m.markPrice ?? m.last_price ?? m.lastPrice ?? m.price ?? m.latest_price ?? 0);
+    const markPrice = Number(m.mark_price ?? m.markPrice);
+    const parsedFunding = Number(m.funding_rate ?? m.fundingRate);
     return {
       symbol: base,
       pair: rawPair,
-      price: Number(m.last_price ?? m.lastPrice ?? m.price ?? m.latest_price ?? 0),
-      change: Number(m.percent_change ?? m.priceChangePercent ?? m.changePercent24h ?? 0),
+      price,
+      change: Number(m.percent_change ?? m.percent_change_24h ?? m.priceChangePercent ?? m.changePercent24h ?? 0),
       priceChange: Number(m.price_change ?? m.priceChange ?? 0),
-      volume: Number(m.volume ?? m.volume24h ?? m.quoteVolume ?? 0),
+      volume: Number(m.volume ?? m.volume_24h ?? m.volume24h ?? m.quoteVolume ?? 0),
       high24h: Number(m.high_24h ?? m.highPrice ?? m.high24h ?? 0),
       low24h: Number(m.low_24h ?? m.lowPrice ?? m.low24h ?? 0),
       category: String(m.category ?? ""),
-      leverage: String(m.max_leverage ?? m.leverage ?? ""),
-      fundingRate: Number.isFinite(Number(m.funding_rate ?? m.fundingRate))
-        ? Number(m.funding_rate ?? m.fundingRate)
-        : undefined,
+      leverage: String(m.max_leverage ?? m.maxLeverage ?? m.leverage ?? ""),
+      fundingRate: Number.isFinite(parsedFunding) ? parsedFunding : undefined,
+      markPrice: Number.isFinite(markPrice) && markPrice > 0 ? markPrice : undefined,
+      indexPrice: (() => {
+        const value = Number(m.index_price ?? m.indexPrice);
+        return Number.isFinite(value) && value > 0 ? value : undefined;
+      })(),
+      nextFundingTime: m.next_funding_time ?? m.nextFundingTime ?? null,
       sparkline: Array.isArray(m.sparkline) ? m.sparkline.map((v: any) => Number(v)).filter(Number.isFinite) : [],
       image: tokenLogos[base] ?? m.image ?? m.logo ?? m.icon ?? getCryptoIcon(base),
     };
@@ -432,7 +458,7 @@ function MarketsPageInner() {
     return activeRows.slice(start, start + ITEMS_PER_PAGE);
   }, [activeRows, currentPage]);
 
-  const isLoading = feed.marketsLoading;
+  const isLoading = mainTab === "futures" ? futuresFeed.marketsLoading : feed.marketsLoading;
 
   // Row clicks land on the trade screen matching the active tab: Spot rows go
   // to spot trade, Margin rows to margin trade, Futures rows to futures trade.
@@ -454,6 +480,15 @@ function MarketsPageInner() {
               <span className="ml-2 inline-flex items-center gap-1 text-success-2 text-xs">
                 <span className="w-1.5 h-1.5 rounded-full bg-success-2 animate-pulse" />
                 Live
+              </span>
+            )}
+            {mainTab === "futures" && (
+              <span className="ml-3 inline-flex items-center align-middle">
+                <FundingRateCountdown
+                  fundingRate={futuresFeed.fundingRate}
+                  nextFundingTime={futuresFeed.nextFundingTime}
+                  compact
+                />
               </span>
             )}
           </p>
@@ -584,7 +619,9 @@ function MarketsPageInner() {
               <tr className="border-b border-white/[0.06]">
                 <th className="pb-3 text-white/35 font-semibold text-2xs uppercase tracking-wider pl-4 w-10"></th>
                 <th className="pb-3 text-white/35 font-semibold text-2xs uppercase tracking-wider">{t("coin")}</th>
-                <th className="pb-3 text-white/35 font-semibold text-2xs uppercase tracking-wider">{t("lastPrice")}</th>
+                <th className="pb-3 text-white/35 font-semibold text-2xs uppercase tracking-wider">
+                  {mainTab === "futures" ? t("markPrice") : t("lastPrice")}
+                </th>
                 <th className="pb-3 text-white/35 font-semibold text-2xs uppercase tracking-wider">{t("change24h")}</th>
                 <th className="pb-3 text-white/35 font-semibold text-2xs uppercase tracking-wider">{t("high24h")}</th>
                 <th className="pb-3 text-white/35 font-semibold text-2xs uppercase tracking-wider">{t("low24h")}</th>
@@ -663,7 +700,20 @@ function MarketsPageInner() {
 
                       {/* Last Price */}
                       <td className="py-3 font-semibold text-sm text-white tabular-nums">
-                        {hasData ? `$${priceText(token.price)}` : "-"}
+                        {mainTab === "futures" ? (
+                          <div className="flex flex-col">
+                            <span>
+                              {hasData ? `$${priceText(token.markPrice ?? token.price)}` : "-"}
+                            </span>
+                            <span className="text-[10px] font-normal text-white/40">
+                              Index {token.indexPrice != null ? `$${priceText(token.indexPrice)}` : "-"}
+                            </span>
+                          </div>
+                        ) : hasData ? (
+                          `$${priceText(token.price)}`
+                        ) : (
+                          "-"
+                        )}
                       </td>
 
                       {/* 24h Change */}

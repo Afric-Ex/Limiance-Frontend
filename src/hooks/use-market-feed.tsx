@@ -23,6 +23,9 @@ interface MarketItem {
   last_updated: string;
   funding_rate?: number;
   next_funding_time?: string;
+  mark_price?: number;
+  index_price?: number;
+  max_leverage?: number;
   price_precision?: number;
   tick_size?: number;
   quantity_precision?: number;
@@ -42,6 +45,9 @@ interface MarketItem {
   quoteVolume?: number;
   pair?: string;
   fundingRate?: number;
+  markPrice?: number;
+  indexPrice?: number;
+  maxLeverage?: number;
   pricePrecision?: number;
   tickSize?: number;
   quantityPrecision?: number;
@@ -59,6 +65,9 @@ interface MarketFeedData {
   volume24h: number | null;
   fundingRate: number | null;
   nextFundingTime: string | null;
+  markPrice: number | null;
+  indexPrice: number | null;
+  maxLeverage: number | null;
   isConnected: boolean;
   lastUpdated: Date | null;
   markets: MarketItem[];
@@ -172,6 +181,9 @@ export const useMarketFeed = (
     volume24h: null,
     fundingRate: null,
     nextFundingTime: null,
+    markPrice: null,
+    indexPrice: null,
+    maxLeverage: null,
     isConnected: false,
     lastUpdated: null,
     markets: [],
@@ -257,9 +269,24 @@ export const useMarketFeed = (
                 fundingPayload?.next_funding_time ??
                 prev.nextFundingTime)
               : prev.nextFundingTime,
+          markPrice:
+            market === "futures"
+              ? positiveOrPrev(match?.mark_price ?? match?.markPrice, prev.markPrice)
+              : prev.markPrice,
+          indexPrice:
+            market === "futures"
+              ? positiveOrPrev(match?.index_price ?? match?.indexPrice, prev.indexPrice)
+              : prev.indexPrice,
+          maxLeverage:
+            market === "futures"
+              ? (() => {
+                  const candidate = Number(match?.max_leverage ?? match?.maxLeverage ?? match?.leverage);
+                  return Number.isFinite(candidate) && candidate > 0 ? candidate : prev.maxLeverage;
+                })()
+              : prev.maxLeverage,
           lastUpdated: new Date(),
           markets:
-            market !== "futures" && (extracted.foundArray || items.length > 0)
+            extracted.foundArray || items.length > 0
               ? (items as MarketItem[])
               : prev.markets,
           marketsLoading: false,
@@ -302,6 +329,9 @@ export const useMarketFeed = (
       volume24h: null,
       fundingRate: null,
       nextFundingTime: null,
+      markPrice: null,
+      indexPrice: null,
+      maxLeverage: null,
       lastUpdated: null,
     }));
     // HTTP only if the socket stays down past the grace period (connecting != failed).
@@ -365,11 +395,14 @@ export const useMarketFeed = (
           market === "futures" ? prev.nextFundingTime : match?.next_funding_time ?? prev.nextFundingTime,
         isConnected: true,
         lastUpdated: new Date(),
-        markets: extracted.foundArray
-          ? (items as MarketItem[])
-          : prev.markets.length > 0
+        markets:
+          market === "futures"
             ? prev.markets
-            : (items as MarketItem[]),
+            : extracted.foundArray
+              ? (items as MarketItem[])
+              : prev.markets.length > 0
+                ? prev.markets
+                : (items as MarketItem[]),
         marketsLoading: false,
       }));
     };
@@ -389,7 +422,7 @@ export const useMarketFeed = (
       // §5.12: mark/index price, 24h stats and open interest for every perp.
       unsubscribes.push(
         wsClient.subscribe("futures_markets", { type: "get_futures_markets", data: {} }, (dataPayload) => {
-          const { items } = extractMarketPayload(dataPayload);
+          const { foundArray, items } = extractMarketPayload(dataPayload);
           if (items.length === 0) return;
           setFuturesMetaByKey((prev) => ({ ...prev, ...buildMetaIndex(items) }));
           const match = findMarket(items, pair);
@@ -422,10 +455,19 @@ export const useMarketFeed = (
             fundingRate: match?.fundingRate ?? match?.funding_rate ?? prev.fundingRate,
             nextFundingTime:
               match?.nextFundingTime ?? match?.next_funding_time ?? prev.nextFundingTime,
+            markPrice:
+              positiveOrPrev(match?.markPrice ?? match?.mark_price, prev.price) ?? prev.markPrice,
+            indexPrice:
+              positiveOrPrev(match?.indexPrice ?? match?.index_price, prev.indexPrice),
+            maxLeverage: (() => {
+              const candidate = Number(match?.maxLeverage ?? match?.max_leverage ?? match?.leverage);
+              return Number.isFinite(candidate) && candidate > 0 ? candidate : prev.maxLeverage;
+            })(),
             // Keep the pair list from the market-wide feed; futures tickers use a
             // compact symbol and do not carry base/quote for the pair selector.
             isConnected: true,
             lastUpdated: new Date(),
+            markets: foundArray ? (items as MarketItem[]) : prev.markets,
             marketsLoading: false,
           }));
         })
@@ -450,6 +492,8 @@ export const useMarketFeed = (
               fundingRate: Number.isFinite(rawRate) ? rawRate : prev.fundingRate,
               nextFundingTime:
                 source.nextFundingTime ?? source.next_funding_time ?? prev.nextFundingTime,
+              markPrice: positiveOrPrev(source.markPrice ?? source.mark_price, prev.markPrice),
+              indexPrice: positiveOrPrev(source.indexPrice ?? source.index_price, prev.indexPrice),
               lastUpdated: new Date(),
             }));
           }

@@ -313,6 +313,7 @@ export function placeFuturesOrderWs(data: {
   price?: number;
   stopPrice?: number;
   marginMode?: "cross" | "isolated";
+  positionMode?: "one_way" | "hedge";
   takeProfit?: number;
   stopLoss?: number;
   postOnly?: boolean;
@@ -339,6 +340,7 @@ export function placeFuturesOrderWs(data: {
     quantity: Number(data.quantity),
     leverage: data.leverage,
     marginMode: (data.marginMode ?? "cross").toUpperCase(),
+    ...(data.positionMode ? { positionMode: data.positionMode } : {}),
   };
   if (normalizedType === "limit" && typeof data.price === "number") payload.price = data.price;
   if (normalizedType === "stop_limit" || normalizedType === "stop_market") {
@@ -512,10 +514,14 @@ function queryOrderHistory(
   frameType: string,
   responseType: string,
   errorType: string,
-  params?: OrderHistoryWsParams
+  params?: Record<string, any>
 ): Promise<any> {
   const data: Record<string, unknown> = {};
-  if (params?.status) data.status = params.status.toUpperCase();
+  for (const [key, value] of Object.entries(params ?? {})) {
+    if (value === undefined || value === null || value === "") continue;
+    data[key] = value;
+  }
+  if (params?.status) data.status = String(params.status).toUpperCase();
   if (params?.page !== undefined) data.page = String(params.page);
   if (params?.limit !== undefined) data.limit = String(params.limit);
   if (params?.symbol) data.symbol = params.symbol;

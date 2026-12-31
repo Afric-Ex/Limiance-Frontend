@@ -9,7 +9,7 @@ import { tradingKeys, tradingService } from "@/src/services/trading";
 import { readList } from "@/src/lib/api-response";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
-import { openUnifiedAccountModal } from "./fee-risk-banner";
+import { openUnifiedAccountModal, isUnifiedCollateralEnabled } from "./fee-risk-banner";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
 import { MarginBorrowRepayModal } from "./margin-borrow-repay-modal";
 import { MarginTransferModal } from "./margin-transfer-modal";
@@ -329,13 +329,15 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
               />
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => openUnifiedAccountModal()}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] border border-line bg-transparent px-3 text-xs font-semibold text-white/80 transition-all hover:bg-muted"
-          >
-            Unified Account
-          </button>
+          {isUnifiedCollateralEnabled() && (
+            <button
+              type="button"
+              onClick={() => openUnifiedAccountModal()}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] border border-line bg-transparent px-3 text-xs font-semibold text-white/80 transition-all hover:bg-muted"
+            >
+              Unified Account
+            </button>
+          )}
           <button
             onClick={() => openBorrow("borrow")}
             className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] bg-primary px-4 text-sm font-semibold text-white transition-all hover:bg-primary/90 active:scale-[0.98]"

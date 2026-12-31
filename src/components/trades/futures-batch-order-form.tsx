@@ -53,12 +53,14 @@ export function FuturesBatchOrderForm({
   rules,
   leverage = 1,
   marginMode = "cross",
+  positionMode = "one_way",
 }: {
   pair: string;
   marketPrice?: number | null;
   rules: MarketPrecisionRules;
   leverage?: number;
   marginMode?: "cross" | "isolated";
+  positionMode?: "one_way" | "hedge";
 }) {
   const t = useTranslations("Trading");
   const queryClient = useQueryClient();
@@ -68,9 +70,38 @@ export function FuturesBatchOrderForm({
   const updateRow = (id: string, patch: Partial<BatchRow>) =>
     setRows((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)));
 
-  const addRow = () => setRows((current) => [...current, makeRow(defaultPrice)]);
+  const addRow = () => setRows((current) => (current.length >= 20 ? current : [...current, makeRow(defaultPrice)]));
   const removeRow = (id: string) =>
     setRows((current) => (current.length <= 1 ? current : current.filter((row) => row.id !== id)));
+
+  const rowsError = useMemo(() => {
+    if (rows.length > 20) return "A batch can contain at most 20 orders.";
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index];
+      const qty = parse(row.quantity);
+      const px = parse(row.price);
+      const tp = parse(row.takeProfit);
+      const sl = parse(row.stopLoss);
+      const label = `Order ${index + 1}`;
+      if (!(qty > 0)) return `${label}: quantity must be greater than 0.`;
+      if (row.type === "limit" && !(px > 0)) return `${label}: limit price must be greater than 0.`;
+      if (row.type === "limit" && px > 0) {
+        if (tp > 0 && row.side === "buy" && tp <= px) {
+          return `${label}: take profit must be above the limit price for a buy order.`;
+        }
+        if (tp > 0 && row.side === "sell" && tp >= px) {
+          return `${label}: take profit must be below the limit price for a sell order.`;
+        }
+        if (sl > 0 && row.side === "buy" && sl >= px) {
+          return `${label}: stop loss must be below the limit price for a buy order.`;
+        }
+        if (sl > 0 && row.side === "sell" && sl <= px) {
+          return `${label}: stop loss must be above the limit price for a sell order.`;
+        }
+      }
+    }
+    return null;
+  }, [rows]);
 
   const validRows = useMemo(
     () =>
@@ -95,11 +126,13 @@ export function FuturesBatchOrderForm({
           quantity: parse(row.quantity),
           leverage,
           marginMode,
+          positionMode,
+          ...(row.type === "limit" ? { timeInForce: "GTC" as const } : {}),
           ...(tp > 0 ? { takeProfit: tp } : {}),
           ...(sl > 0 ? { stopLoss: sl } : {}),
         };
       }),
-    [validRows, pair, leverage, marginMode]
+    [validRows, pair, leverage, marginMode, positionMode]
   );
 
   const notional = useMemo(
@@ -147,6 +180,10 @@ export function FuturesBatchOrderForm({
 
   const confirmAndSubmit = () => {
     if (normalized.length === 0 || isPending) return;
+    if (rowsError) {
+      errorMessageHandler(new Error(rowsError));
+      return;
+    }
     const tpslCount = normalized.filter((o) => (o.takeProfit ?? 0) > 0 || (o.stopLoss ?? 0) > 0).length;
     openTradeOrderConfirmation({
       title: `Confirm Futures Batch (${normalized.length})`,
@@ -182,7 +219,7 @@ export function FuturesBatchOrderForm({
           </div>
         </div>
         <span className="rounded-full border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 text-2xs font-semibold text-white/60">
-          {rows.length}
+          {rows.length}/20
         </span>
       </div>
 
@@ -343,7 +380,8 @@ export function FuturesBatchOrderForm({
       <button
         type="button"
         onClick={addRow}
-        className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/[0.12] bg-white/[0.02] py-2 text-xs font-semibold text-white/50 transition-colors hover:border-primary/40 hover:bg-primary/[0.06] hover:text-primary"
+        disabled={rows.length >= 20}
+        className="flex items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/[0.12] bg-white/[0.02] py-2 text-xs font-semibold text-white/50 transition-colors hover:border-primary/40 hover:bg-primary/[0.06] hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
       >
         <MdAdd size={15} />
         {t("addOrder")}
@@ -362,6 +400,12 @@ export function FuturesBatchOrderForm({
           </span>
         </span>
       </div>
+
+      {rowsError && (
+        <p className="rounded-lg border border-error-1/30 bg-error-1/10 px-3 py-2 text-2xs text-error-1">
+          {rowsError}
+        </p>
+      )}
 
       <button
         type="button"

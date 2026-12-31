@@ -195,7 +195,38 @@ function TpslForm({
   const [takeProfit, setTakeProfit] = useState(row.takeProfit !== null ? String(row.takeProfit) : "");
   const [stopLoss, setStopLoss] = useState(row.stopLoss !== null ? String(row.stopLoss) : "");
   const isPrice = (v: string) => v === "" || (Number.isFinite(Number(v)) && Number(v) > 0);
-  const valid = isPrice(takeProfit) && isPrice(stopLoss);
+  const tpNum = takeProfit.trim() === "" ? 0 : Number(takeProfit);
+  const slNum = stopLoss.trim() === "" ? 0 : Number(stopLoss);
+  const referencePrice = row.markPrice ?? row.entryPrice;
+  const tpError =
+    !isPrice(takeProfit)
+      ? t("enterValidPrice")
+      : row.takeProfit !== null && takeProfit.trim() === ""
+        ? "Clearing an existing take profit is not supported. Enter a new price."
+        : referencePrice > 0 && tpNum > 0
+          ? row.isLong
+            ? tpNum <= referencePrice
+              ? "Take profit must be above the entry/mark price for a long position."
+              : undefined
+            : tpNum >= referencePrice
+              ? "Take profit must be below the entry/mark price for a short position."
+              : undefined
+          : undefined;
+  const slError =
+    !isPrice(stopLoss)
+      ? t("enterValidPrice")
+      : row.stopLoss !== null && stopLoss.trim() === ""
+        ? "Clearing an existing stop loss is not supported. Enter a new price."
+        : referencePrice > 0 && slNum > 0
+          ? row.isLong
+            ? slNum >= referencePrice
+              ? "Stop loss must be below the entry/mark price for a long position."
+              : undefined
+            : slNum <= referencePrice
+              ? "Stop loss must be above the entry/mark price for a short position."
+              : undefined
+          : undefined;
+  const valid = !tpError && !slError && (takeProfit.trim() !== "" || stopLoss.trim() !== "");
   return (
     <div className="flex min-w-[300px] flex-col gap-3">
       <TextInput
@@ -203,14 +234,14 @@ function TpslForm({
         placeholder={t("enterTargetPrice")}
         value={takeProfit}
         onChange={(e) => setTakeProfit(e.currentTarget.value)}
-        error={!isPrice(takeProfit) ? t("enterValidPrice") : undefined}
+        error={tpError}
       />
       <TextInput
         label={t("stopLossPrice")}
         placeholder={t("enterTriggerPrice")}
         value={stopLoss}
         onChange={(e) => setStopLoss(e.currentTarget.value)}
-        error={!isPrice(stopLoss) ? t("enterValidPrice") : undefined}
+        error={slError}
       />
       <button
         type="button"
