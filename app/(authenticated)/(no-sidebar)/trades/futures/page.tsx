@@ -3,6 +3,7 @@
 import { Search } from '@/src/components/icons/search';
 import { Skeleton } from '@/src/components/shared/skeleton';
 import { BalanceNotice } from '@/src/components/shared/balance-notice';
+import { useAssets } from '@/src/hooks/use-assets';
 import { KycRequiredGate } from '@/src/components/shared/kyc-required-gate';
 import { OpenFuturesModal } from '@/src/components/trades/open-futures-modal';
 import { useMarketFeed } from '@/src/hooks/use-market-feed';
@@ -51,7 +52,7 @@ import clsx from 'clsx';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { MdKeyboardArrowDown, MdMoreVert, MdRefresh } from 'react-icons/md';
+import { MdKeyboardArrowDown, MdMoreVert, MdRefresh, MdSwapVert } from 'react-icons/md';
 import { MobileTopBar } from '@/src/components/shared/mobile-top-bar';
 import { IoChevronDown, IoChevronUp, IoSwapHorizontal, IoBarChartOutline, IoListOutline } from 'react-icons/io5';
 import { MobileBottomSheet } from '@/src/components/shared/mobile-bottom-sheet';
@@ -147,6 +148,7 @@ type TimeInForce = 'GTC' | 'IOC' | 'FOK';
 
 const FUTURES_PREFS_KEY = 'limiance.futures.prefs.v1';
 const FUTURES_MODE_TOAST_ID = 'futures-margin-mode-switch';
+const FUTURES_POSITION_MODE_TOAST_ID = 'futures-position-mode-switch';
 
 function readFuturesPrefs(): { marginMode?: MarginMode; leverage?: number } {
   if (typeof window === 'undefined') return {};
@@ -170,6 +172,7 @@ function writeFuturesPrefs(marginMode: MarginMode, leverage: number) {
 
 function FuturesTradesInner() {
   const t = useTranslations("Trading");
+  const { handleOpenInternalTransferModal } = useAssets();
   const queryClient = useQueryClient();
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
@@ -306,7 +309,10 @@ function FuturesTradesInner() {
   const mobileDisplayedPrice = futuresPriceView === "mark" ? markPrice : lastTradedPrice;
   const mobileAlternatePrice = futuresPriceView === "mark" ? lastTradedPrice : markPrice;
 
-  useEffect(() => () => dismissNotification(FUTURES_MODE_TOAST_ID), []);
+  useEffect(() => () => {
+    dismissNotification(FUTURES_MODE_TOAST_ID);
+    dismissNotification(FUTURES_POSITION_MODE_TOAST_ID);
+  }, []);
 
   const { data: serverMarginMode } = useQuery({
     queryKey: tradingKeys.futuresMarginMode,
@@ -561,13 +567,19 @@ function FuturesTradesInner() {
         return await tradingService.setFuturesPositionMode(nextMode);
       }
     },
+    onMutate: (nextMode) => {
+      const label = nextMode === 'hedge' ? 'Hedge Mode' : 'One-Way Mode';
+      loadingNotification(`Switching position mode to ${label}.`, FUTURES_POSITION_MODE_TOAST_ID);
+    },
     onSuccess: (_, nextMode) => {
       successNotification(
-        `Position mode set to ${nextMode === 'hedge' ? 'Hedge Mode' : 'One-Way Mode'}`
+        `Position mode set to ${nextMode === 'hedge' ? 'Hedge Mode' : 'One-Way Mode'}`,
+        FUTURES_POSITION_MODE_TOAST_ID
       );
       void refetchPositionMode();
     },
     onError: (err: any) => {
+      dismissNotification(FUTURES_POSITION_MODE_TOAST_ID);
       errorMessageHandler(err);
     },
   });
@@ -1277,18 +1289,6 @@ function FuturesTradesInner() {
 
   const tradeFormPanel = (
     <div className="flex flex-col gap-4">
-      <div className="hidden justify-end min-[1150px]:flex">
-        <button
-          type="button"
-          onClick={() => openLimDiscountPanel({ market: 'futures', pair: selectedPair })}
-          aria-label="LIM fee discount settings"
-          title="LIM fee discount"
-          className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2 py-1 text-[11px] font-semibold text-white/50 transition-colors hover:bg-white/[0.06] hover:text-white"
-        >
-          LIM fees
-          <MdMoreVert size={14} />
-        </button>
-      </div>
       <div className="flex items-center justify-between text-xs">
         <div className="text-white/40" title="Funds available to open new positions (excludes margin locked in open positions)">Available</div>
         <div className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-white/90">
@@ -1315,6 +1315,15 @@ function FuturesTradesInner() {
           </button>
         </div>
       </div>
+
+      <button
+        type="button"
+        onClick={() => handleOpenInternalTransferModal('funding', 'futures')}
+        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 py-1.5 text-xs font-bold text-primary transition-colors hover:bg-primary/20"
+      >
+        <MdSwapVert size={14} />
+        Transfer
+      </button>
 
       <BalanceNotice notice={notice} />
 
@@ -1889,6 +1898,16 @@ function FuturesTradesInner() {
               </Popover>
 
               {leverageControl}
+              <button
+                type="button"
+                onClick={() => openLimDiscountPanel({ market: 'futures', pair: selectedPair })}
+                aria-label="LIM fee discount settings"
+                title="LIM fee discount"
+                className="flex items-center gap-1 whitespace-nowrap rounded px-2 py-1.5 text-[11px] font-semibold text-white/50 transition-colors hover:bg-white/[0.06] hover:text-white"
+              >
+                LIM fees
+                <MdMoreVert size={14} />
+              </button>
             </div>
             <Popover
               opened={moreMenuOpen}
