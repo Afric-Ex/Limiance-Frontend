@@ -45,6 +45,7 @@ export interface OrderHistoryRow {
   filledValue: number | null;
   fee: number | null;
   feeCurrency: string;
+  closedPnl: number | null;
   hasTpsl: boolean;
   timeMs: number | null;
   timeRaw: string;
@@ -148,6 +149,9 @@ function toRow(raw: any, market: HistoryMarket, index: number): OrderHistoryRow 
   const feeCurrency = text(
     firstDefined(raw?.feeCurrency, raw?.fee_currency, raw?.feeAsset, raw?.fee_asset, quote)
   );
+  const closedPnl = num(
+    firstDefined(raw?.closedPnl, raw?.closed_pnl, raw?.realizedPnl, raw?.realized_pnl, raw?.pnl)
+  );
 
   const timeRaw = text(firstDefined(raw?.createdAt, raw?.created_at, raw?.timestamp, raw?.time));
   const parsed = parseDate(timeRaw)?.getTime() ?? NaN;
@@ -175,6 +179,7 @@ function toRow(raw: any, market: HistoryMarket, index: number): OrderHistoryRow 
     filledValue,
     fee,
     feeCurrency,
+    closedPnl,
     hasTpsl:
       [raw?.takeProfit, raw?.stopLoss, raw?.tp_trigger_price, raw?.sl_trigger_price, raw?.takeProfitPrice, raw?.stopLossPrice].some(hasValue) ||
       // TP/SL-tab orders are recorded as buy_stop/sell_stop/stop_limit
@@ -357,6 +362,7 @@ export function OrderHistoryTable({ rows, loading, emptyState, page, totalPages,
                   <div className="flex justify-between"><span className="text-white/40">{t("total")}</span><span className="text-white/90 font-mono">{fmt(row.quantity)} {row.base}</span></div>
                   <div className="flex justify-between"><span className="text-white/40">{t("value")}</span><span className="text-white/90 font-mono">{fmtMoney(row.filledValue)} {row.quote}</span></div>
                   <div className="flex justify-between"><span className="text-white/40">{t("fee")}</span><span className="text-white/90 font-mono">{row.fee !== null ? `${fmt(row.fee, 8)} ${row.feeCurrency}`.trim() : "—"}</span></div>
+                  <div className="flex justify-between"><span className="text-white/40">{t("realizedPnl")}</span><span className={clsx("font-mono", (row.closedPnl ?? 0) >= 0 ? "text-[#25AB42]" : "text-[#F6465D]")}>{row.closedPnl !== null ? `${fmtMoney(row.closedPnl)} ${row.quote}` : "-"}</span></div>
                   <div className="flex justify-between"><span className="text-white/40">{t("time")}</span><span className="text-white/70 font-mono">{row.timeMs !== null ? new Date(row.timeMs).toLocaleString() : "—"}</span></div>
                 </div>
                 {row.id && (
@@ -399,6 +405,7 @@ export function OrderHistoryTable({ rows, loading, emptyState, page, totalPages,
                 <Th>{t("orderId")}</Th>
                 <Th>{t("filledOrderValue")}</Th>
                 <Th>{t("fee")}</Th>
+                <Th>{t("realizedPnl")}</Th>
                 <Th>{t("status")}</Th>
               </tr>
             </thead>
@@ -454,7 +461,10 @@ export function OrderHistoryTable({ rows, loading, emptyState, page, totalPages,
                     <span className="text-white/40">{row.quote}</span>
                   </td>
                   <td className="px-3 py-2.5 font-mono text-white/90">
-                    {row.fee !== null ? `${fmt(row.fee, 8)} ${row.feeCurrency}`.trim() : "—"}
+                    {row.fee !== null ? `${fmt(row.fee, 8)} ${row.feeCurrency}`.trim() : "-"}
+                  </td>
+                  <td className={clsx("px-3 py-2.5 font-mono", (row.closedPnl ?? 0) >= 0 ? "text-[#25AB42]" : "text-[#F6465D]")}>
+                    {row.closedPnl !== null ? `${fmtMoney(row.closedPnl)} ${row.quote}` : "-"}
                   </td>
                   <td className="px-3 py-2.5">
                     <span className={clsx("rounded px-2 py-0.5 text-micro font-semibold", STATUS_STYLE[row.status] ?? "bg-white/10 text-white/60")}>

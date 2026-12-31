@@ -305,6 +305,7 @@ export function FuturesToolsPanel({
           rules={rules}
           leverage={leverage}
           marginMode={marginMode}
+          positionMode={positionMode === "hedge" ? "hedge" : "one_way"}
         />
       ),
     });

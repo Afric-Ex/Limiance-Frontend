@@ -13,7 +13,11 @@ import {
 } from "@/src/lib/order-ws";
 import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
+import { refreshActivePortfolioTopics } from "@/src/lib/portfolio-store";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
+
+export const isUnifiedCollateralEnabled = () =>
+  process.env.NEXT_PUBLIC_ENABLE_UNIFIED_COLLATERAL === "true";
 import { isPendingOrderId, mergeLiveOrderDetail } from "@/src/lib/trades/order-event-sync";
 import {
   formatOrderNumber,
@@ -368,6 +372,7 @@ function UnifiedAccountContent() {
     onSuccess: () => {
       successNotification("Unified account settings updated");
       queryClient.invalidateQueries({ queryKey: tradingKeys.unifiedAccount });
+      refreshActivePortfolioTopics();
     },
     onError: (e) => errorMessageHandler(e),
   });
@@ -395,6 +400,7 @@ function UnifiedAccountContent() {
       successNotification("Collateral rebalanced");
       setAmount("");
       queryClient.invalidateQueries({ queryKey: tradingKeys.unifiedAccount });
+      refreshActivePortfolioTopics();
     },
     onError: (e) => errorMessageHandler(e),
   });
@@ -508,6 +514,10 @@ function UnifiedAccountContent() {
 }
 
 export function openUnifiedAccountModal() {
+  if (!isUnifiedCollateralEnabled()) {
+    errorMessageHandler(new Error("Unified collateral is not enabled on this deployment."));
+    return;
+  }
   modals.open({
     ...DEFAULT_MODAL_SETTINGS,
     size: "md",
