@@ -1053,6 +1053,7 @@ function FuturesTradesInner() {
     let precheckFee = 0;
     let precheckMargin = 0;
     let precheckTotal = 0;
+    let precheckLiquidation = 0;
     try {
       const precheckType =
         orderType === 'conditional'
@@ -1123,6 +1124,13 @@ function FuturesTradesInner() {
             data?.margin
         ) || 0;
       precheckTotal = Number(data?.estimatedTotal ?? data?.total ?? data?.orderValue) || 0;
+      precheckLiquidation =
+        Number(
+          data?.estimatedLiquidationPrice ??
+            data?.liquidationPrice ??
+            data?.liquidation_price ??
+            data?.liqPrice
+        ) || 0;
     } catch {
       // Non-blocking; the order can still be submitted.
     }
@@ -1207,6 +1215,9 @@ function FuturesTradesInner() {
 
     if (precheckMargin > 0) {
       rows.push({ label: 'Estimated margin', value: fmtPx(precheckMargin) });
+    }
+    if (precheckLiquidation > 0) {
+      rows.push({ label: 'Est. liquidation price', value: fmtPx(precheckLiquidation) });
     }
     if (precheckFee > 0) {
       rows.push({ label: 'Estimated fee', value: fmtPx(precheckFee) });
