@@ -81,6 +81,7 @@ export interface MarginAccountData {
   auto_repay: boolean;
   equity_usd: string;
   margin_level: string;
+  maintenance_margin_rate?: string | number;
   max_leverage: string;
   mode: string;
   total_assets_usd: string;
@@ -93,6 +94,7 @@ export interface MarginAccountData {
   equityUsd?: string;
   equity?: string;
   marginLevel?: string;
+  maintenanceMarginRate?: string | number;
   maxLeverage?: string;
 }
 
