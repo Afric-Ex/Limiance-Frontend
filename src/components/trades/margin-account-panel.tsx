@@ -229,6 +229,9 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
     marginLevelTone === "success" ? t("healthy") :
     marginLevelTone === "warning" ? t("underMargin") : t("liquidationRisk");
 
+  const rawMmr = parseNum(marginAccount?.maintenance_margin_rate ?? marginAccount?.maintenanceMarginRate);
+  const mmrLabel = rawMmr >= 999 ? "999.00+" : (rawMmr * 100).toFixed(2);
+
   // ── Filtered fund rows ─────────────────────────────────────────────────────
   // Use marginAccount.assets instead of portfolio because it includes borrowed funds
   const fundRows = (marginAccount?.assets ?? []).filter((a: any) => {
@@ -400,7 +403,12 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
               <span className="text-xs font-medium text-white/40">x</span>
             </div>
           )}
-          <span className="mt-auto text-micro font-medium text-white/30">{marginLevelNote}</span>
+          <div className="mt-auto flex items-center justify-between gap-2 text-micro font-medium">
+            <span className="text-white/30">{marginLevelNote}</span>
+            <span className="text-white/50 tabular-nums" title="Maintenance Margin Rate">
+              MMR: <span className="text-white/75 font-semibold">{hideBalances ? "***" : `${mmrLabel}%`}</span>
+            </span>
+          </div>
         </div>
 
         {/* Account Equity + Collateral */}
