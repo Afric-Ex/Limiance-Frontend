@@ -325,9 +325,23 @@ function TicketThread({ ticket, onBack }: { ticket: SupportTicket; onBack: () =>
   const { mutate: sendReply, isPending: sending } = useMutation({
     mutationFn: () =>
       supportService.replyTicket(ticket.id, { body: reply }, chatId ?? undefined),
-    onSuccess: () => {
+    onSuccess: (res: any) => {
+      const sentBody = reply.trim();
       setReply("");
       notifyTyping(false);
+      const rawMsg = res?.message ?? res?.data?.message;
+      const optimistic: SupportMessage = {
+        id: String(rawMsg?.id ?? `local-${Date.now()}`),
+        sender: "user",
+        message: String(rawMsg?.body ?? rawMsg?.message ?? sentBody),
+        created_at: String(rawMsg?.createdAt ?? rawMsg?.created_at ?? new Date().toISOString()),
+      };
+      qc.setQueryData<SupportTicket>(supportKeys.ticket(ticket.id), (current) => {
+        if (!current) return current;
+        const existing = current.messages ?? [];
+        if (existing.some((m) => m.id === optimistic.id)) return current;
+        return { ...current, messages: [...existing, optimistic] };
+      });
       qc.invalidateQueries({ queryKey: supportKeys.ticket(ticket.id) });
     },
     onError: () => errorNotification(t("replyFailed")),
