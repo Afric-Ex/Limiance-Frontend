@@ -20,6 +20,13 @@ import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import type { MarketPrecisionRules } from "@/src/utils/market-precision";
 import { FuturesBatchOrderForm } from "@/src/components/trades/futures-batch-order-form";
+import {
+  FuturesAdlList,
+  FuturesRiskLimitTable,
+  parseFuturesAdl,
+  parseFuturesInsurance,
+  parseFuturesRiskLimit,
+} from "@/src/components/trades/futures-risk-display";
 
 type AnyRecord = Record<string, any>;
 
@@ -201,23 +208,21 @@ export function FuturesToolsPanel({
     queryFn: () => tradingService.fetchFuturesAdl(),
     retry: false,
   });
-  const adlRows = extractRows(adlQuery.data);
-  const adlObject = adlRows.length === 0 ? unwrapObject<AnyRecord>(adlQuery.data) : null;
+  const adlItems = parseFuturesAdl(adlQuery.data);
 
   const insuranceQuery = useQuery({
     queryKey: tradingKeys.futuresInsurance(coin),
     queryFn: () => tradingService.fetchFuturesInsurance({ coin: coin || undefined }),
     retry: false,
   });
-  const insuranceObject = unwrapObject<AnyRecord>(insuranceQuery.data);
-  const insuranceRows = extractRows(insuranceQuery.data);
+  const parsedInsurance = parseFuturesInsurance(insuranceQuery.data, coin || "USDT");
 
   const riskQuery = useQuery({
     queryKey: tradingKeys.futuresRiskLimit(pair),
     queryFn: () => tradingService.fetchFuturesRiskLimit({ symbol: pair }),
     retry: false,
   });
-  const riskRows = extractRows(riskQuery.data);
+  const parsedRisk = parseFuturesRiskLimit(riskQuery.data, pair);
 
   const executionsQuery = useQuery({
     queryKey: tradingKeys.futuresExecutions({ symbol: pair }),
@@ -449,28 +454,31 @@ export function FuturesToolsPanel({
             />
             {loading(
               insuranceQuery,
-              insuranceRows.length > 0 ? (
-                <DynamicTable rows={insuranceRows} />
-              ) : (
-                <KeyValues data={insuranceObject} />
-              )
+              <div className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
+                <div className="flex flex-col">
+                  <span className="text-[10px] uppercase tracking-wider text-white/40">
+                    {parsedInsurance.quote} Reserve
+                  </span>
+                  <span className="font-mono text-sm font-bold text-white">
+                    {parsedInsurance.balance != null
+                      ? `$${parsedInsurance.balance.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+                      : "—"}
+                  </span>
+                </div>
+                <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
+                  Active
+                </span>
+              </div>
             )}
           </div>
         </Card>
 
         <Card title={t("adlRanking")} icon={<MdShowChart size={14} />}>
-          {loading(adlQuery, adlRows.length > 0 ? <DynamicTable rows={adlRows} /> : <KeyValues data={adlObject} />)}
+          {loading(adlQuery, <FuturesAdlList items={adlItems} compact />)}
         </Card>
 
         <Card title={t("riskLimit")} icon={<MdOutlineShield size={14} />}>
-          {loading(
-            riskQuery,
-            riskRows.length > 0 ? (
-              <DynamicTable rows={riskRows} />
-            ) : (
-              <KeyValues data={unwrapObject<AnyRecord>(riskQuery.data)} />
-            )
-          )}
+          {loading(riskQuery, <FuturesRiskLimitTable parsed={parsedRisk} />)}
         </Card>
 
         <Card title={t("batchOrders")} icon={<MdLayers size={14} />}>
