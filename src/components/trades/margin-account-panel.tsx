@@ -196,9 +196,9 @@ export function MarginAccountPanel({ pair = "BTC_USDT", tradeMode, onTradeModeCh
   // ── Derived numbers ────────────────────────────────────────────────────────
   const totalUsd     = parseNum(marginBalance?.inUsd);
 
-  // Server-provided 24h P&L. pnlPercentage is a fraction → ×100 for display.
+  // Server-provided 24h P&L (pnlPercentage is already returned in percent).
   const pnl       = parseNum(marginBalance?.pnl ?? "0");
-  const pnlPct    = parseNum(marginBalance?.pnlPercentage ?? "0") * 100;
+  const pnlPct    = parseNum(marginBalance?.pnlPercentage ?? "0");
   const isPnlPos  = pnl >= 0;
 
   // Real-time backend margin metrics from WS (Cross + Isolated pairs)

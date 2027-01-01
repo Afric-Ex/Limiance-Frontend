@@ -1159,20 +1159,15 @@ export const tradingService = {
   },
 
   /**
-   * GET trading/futures/auto_add_margin — toggle auto-add margin on a position
-   * or symbol. Documented as GET with a JSON body, so the payload goes in `data`.
+   * POST trading/futures/auto_add_margin — toggle auto-add margin on a position
+   * or symbol.
    */
   setFuturesAutoAddMargin: async (data: {
     positionId?: string;
     symbol?: string;
     enabled: boolean;
   }) => {
-    // Browsers drop GET request bodies, so mirror the payload into query params
-    // while still sending `data` for environments that support it.
-    const response = await api.get("trading/futures/auto_add_margin", {
-      params: data,
-      data,
-    });
+    const response = await api.post("trading/futures/auto_add_margin", data);
     return response.data;
   },
 
