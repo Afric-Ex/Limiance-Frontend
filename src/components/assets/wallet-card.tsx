@@ -106,7 +106,7 @@ export const WalletCard = ({
             {
               icon: <Withdraw />,
               title: "Crypto withdrawal",
-              description: "On-chain withdrawal | Bybit UID/email/mobile number",
+              description: "On-chain withdrawal | Limiance UID/email/mobile number",
               onSelect: () => go("/transactions/withdrawal"),
             },
             {

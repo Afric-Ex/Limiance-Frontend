@@ -1235,7 +1235,7 @@
     "selectWithdrawalMethod": "Select withdrawal method",
     "chooseWithdrawalMethod": "Choose how you want to withdraw",
     "cryptoWithdrawal": "Crypto withdrawal",
-    "cryptoWithdrawalDescription": "On-chain withdrawal | Bybit UID/email/mobile number",
+    "cryptoWithdrawalDescription": "On-chain withdrawal | Limiance UID/email/mobile number",
     "sellForNgn": "Sell for NGN",
     "sellForNgnDescription": "Receive cash instantly in your bank account or e-wallet",
     "p2pTrading": "P2P Trading",
