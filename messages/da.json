@@ -1235,7 +1235,7 @@
     "selectWithdrawalMethod": "Vælg udtrækningsmetode",
     "chooseWithdrawalMethod": "Vælg, hvordan du vil hæve",
     "cryptoWithdrawal": "Krypto-udtrækning",
-    "cryptoWithdrawalDescription": "Utrækning on-chain | Bybit UID/e-mail/mobilnummer",
+    "cryptoWithdrawalDescription": "Utrækning on-chain | Limiance UID/e-mail/mobilnummer",
     "sellForNgn": "Sælg for NGN",
     "sellForNgnDescription": "Modtag kontanter med det samme på din bankkonto eller e-wallet",
     "p2pTrading": "P2P-handel",

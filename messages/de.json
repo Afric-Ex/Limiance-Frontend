@@ -1235,7 +1235,7 @@
     "selectWithdrawalMethod": "Auszahlungsmethode wählen",
     "chooseWithdrawalMethod": "Wählen Sie, wie Sie auszahlen möchten",
     "cryptoWithdrawal": "Krypto-Auszahlung",
-    "cryptoWithdrawalDescription": "On-Chain-Auszahlung | Bybit UID/E-Mail/Mobilnummer",
+    "cryptoWithdrawalDescription": "On-Chain-Auszahlung | Limiance UID/E-Mail/Mobilnummer",
     "sellForNgn": "Für NGN verkaufen",
     "sellForNgnDescription": "Erhalten Sie sofort Bargeld auf Ihrem Bankkonto oder E-Wallet",
     "p2pTrading": "P2P-Handel",

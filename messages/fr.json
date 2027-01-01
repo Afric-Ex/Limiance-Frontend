@@ -1235,7 +1235,7 @@
     "selectWithdrawalMethod": "Sélectionner un mode de retrait",
     "chooseWithdrawalMethod": "Choisissez comment vous souhaitez retirer",
     "cryptoWithdrawal": "Retrait en crypto",
-    "cryptoWithdrawalDescription": "Retrait on-chain | Identifiant Bybit/e-mail/numéro de téléphone",
+    "cryptoWithdrawalDescription": "Retrait on-chain | Identifiant Limiance/e-mail/numéro de téléphone",
     "sellForNgn": "Vendre en NGN",
     "sellForNgnDescription": "Recevez des espèces instantanément sur votre compte bancaire ou votre portefeuille électronique",
     "p2pTrading": "Trading P2P",
