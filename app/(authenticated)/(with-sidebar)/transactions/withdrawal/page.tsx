@@ -569,7 +569,7 @@ function WithdrawalInner() {
                       </span>
                     </div>
                     <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.04]">
-                      <span className="text-sm text-white/50">Withdrawal Fee</span>
+                      <span className="text-sm text-white/50">Withdrawal &amp; Network Gas Fee</span>
                       <span className="text-sm font-bold text-white/70">
                         {networkFeeLoading
                           ? "Calculating..."
@@ -580,7 +580,9 @@ function WithdrawalInner() {
                               : "—"}{" "}
                         <span className="text-white/40 font-medium text-xs">
                           {selectedCoin?.symbol}
-                          {withdrawalFeeUsd > 0 ? ` ($${withdrawalFeeUsd.toFixed(2)} USD)` : ""}
+                          {withdrawalFeeUsd > 0
+                            ? ` ($${withdrawalFeeUsd < 0.01 ? withdrawalFeeUsd.toFixed(4) : withdrawalFeeUsd.toFixed(2)} USD)`
+                            : ""}
                         </span>
                       </span>
                     </div>
