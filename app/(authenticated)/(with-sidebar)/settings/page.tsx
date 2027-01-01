@@ -12,6 +12,7 @@ import { LimianceAvatarSm } from "@/src/components/icons/limiance-avatar-sm";
 import { PriceTrend } from "@/src/components/icons/price-trend";
 import { PriceTrend2 } from "@/src/components/icons/price-trend-2";
 import { ChartsColor } from "@/src/components/settings/charts-color";
+import { AntiPhishingCode } from "@/src/components/settings/anti-phishing-code";
 import { EditProfile, EDIT_PROFILE_MODAL_ID } from "@/src/components/settings/edit-profile";
 import { FeeDeduction } from "@/src/components/settings/fee-deduction";
 import { NotificationPreference } from "@/src/components/settings/notification-preference";
@@ -67,6 +68,24 @@ function SettingsInner() {
       modal: <EditProfile />,
       ownModalSurface: true,
       modalId: EDIT_PROFILE_MODAL_ID,
+    },
+    {
+      title: "Anti-phishing code",
+      description:
+        "Add a personal secret code to every official Limiance email so you can verify authenticity.",
+      descMaxWidth: "max-w-[520px]",
+      buttonText: settings?.antiPhishingCode ? "Edit" : "Set",
+      withArrow: false,
+      rightSection: (
+        <span className="text-sm font-medium text-white/80">
+          {settingsQuery.isLoading
+            ? "Loading…"
+            : settings?.antiPhishingCode
+              ? `${settings.antiPhishingCode.slice(0, 2)}••••${settings.antiPhishingCode.slice(-2)}`
+              : "Not set"}
+        </span>
+      ),
+      modal: <AntiPhishingCode />,
     },
     {
       group: [
