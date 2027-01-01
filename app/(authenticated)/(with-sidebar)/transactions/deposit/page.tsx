@@ -139,6 +139,7 @@ function DepositInner() {
   });
 
   const minimumDeposit = readEnvelopeNumber(minDepositData, "minimum");
+  const minimumDepositUsd = readNumber(minDepositData, "minDepositUsd") ?? 0;
   const depositNetworkFee = readNumber(networkFeeData, "fee");
 
   const limit = 30;
@@ -289,8 +290,15 @@ function DepositInner() {
                   <InfoTooltip label={t("minDepositTooltip")} />
                 </div>
                 <span className="text-sm font-bold text-primary">
-                  {minimumDeposit ?? "—"}{" "}
-                  <span className="text-white/50 font-medium">{selectedCoin?.symbol}</span>
+                  {minimumDeposit !== null
+                    ? Number(minimumDeposit.toFixed(8))
+                    : "—"}{" "}
+                  <span className="text-white/50 font-medium">
+                    {selectedCoin?.symbol}
+                    {minimumDepositUsd > 0
+                      ? ` ($${minimumDepositUsd < 0.01 ? minimumDepositUsd.toFixed(4) : minimumDepositUsd.toFixed(2)} USD)`
+                      : ""}
+                  </span>
                 </span>
               </div>
             )}
