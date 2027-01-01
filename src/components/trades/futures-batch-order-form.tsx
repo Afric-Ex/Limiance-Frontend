@@ -20,23 +20,52 @@ import {
 } from "@/src/utils/market-precision";
 
 type BatchSide = "buy" | "sell";
-type BatchType = "limit" | "market";
+type BatchType =
+  | "limit"
+  | "market"
+  | "stop_market"
+  | "stop_limit"
+  | "take_profit_market"
+  | "take_profit_limit";
 
 type BatchRow = {
   id: string;
   side: BatchSide;
   type: BatchType;
   price: string;
+  triggerPrice: string;
   quantity: string;
   takeProfit: string;
   stopLoss: string;
 };
+
+const BATCH_TYPE_OPTIONS: { value: BatchType; label: string }[] = [
+  { value: "limit", label: "Limit" },
+  { value: "market", label: "Market" },
+  { value: "stop_market", label: "Stop Market" },
+  { value: "stop_limit", label: "Stop Limit" },
+  { value: "take_profit_market", label: "Take Profit Market" },
+  { value: "take_profit_limit", label: "Take Profit Limit" },
+];
+
+const isConditionalBatchType = (type: BatchType) =>
+  type === "stop_market" ||
+  type === "stop_limit" ||
+  type === "take_profit_market" ||
+  type === "take_profit_limit";
+
+const needsLimitPrice = (type: BatchType) =>
+  type === "limit" || type === "stop_limit" || type === "take_profit_limit";
+
+const isMarketBatchType = (type: BatchType) =>
+  type === "market" || type === "stop_market" || type === "take_profit_market";
 
 const makeRow = (price: string = ""): BatchRow => ({
   id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   side: "buy",
   type: "limit",
   price,
+  triggerPrice: "",
   quantity: "",
   takeProfit: "",
   stopLoss: "",
@@ -80,12 +109,16 @@ export function FuturesBatchOrderForm({
       const row = rows[index];
       const qty = parse(row.quantity);
       const px = parse(row.price);
+      const trigger = parse(row.triggerPrice);
       const tp = parse(row.takeProfit);
       const sl = parse(row.stopLoss);
       const label = `Order ${index + 1}`;
       if (!(qty > 0)) return `${label}: quantity must be greater than 0.`;
-      if (row.type === "limit" && !(px > 0)) return `${label}: limit price must be greater than 0.`;
-      if (row.type === "limit" && px > 0) {
+      if (isConditionalBatchType(row.type) && !(trigger > 0)) {
+        return `${label}: trigger price must be greater than 0.`;
+      }
+      if (needsLimitPrice(row.type) && !(px > 0)) return `${label}: limit price must be greater than 0.`;
+      if (needsLimitPrice(row.type) && px > 0) {
         if (tp > 0 && row.side === "buy" && tp <= px) {
           return `${label}: take profit must be above the limit price for a buy order.`;
         }
@@ -108,7 +141,12 @@ export function FuturesBatchOrderForm({
       rows.filter((row) => {
         const qty = parse(row.quantity);
         const px = parse(row.price);
-        return qty > 0 && (row.type === "market" || px > 0);
+        const trigger = parse(row.triggerPrice);
+        return (
+          qty > 0 &&
+          (!needsLimitPrice(row.type) || px > 0) &&
+          (!isConditionalBatchType(row.type) || trigger > 0)
+        );
       }),
     [rows]
   );
@@ -122,7 +160,8 @@ export function FuturesBatchOrderForm({
           pair,
           side: row.side,
           type: row.type,
-          price: row.type === "market" ? undefined : parse(row.price),
+          ...(needsLimitPrice(row.type) ? { price: parse(row.price) } : {}),
+          ...(isConditionalBatchType(row.type) ? { triggerPrice: parse(row.triggerPrice) } : {}),
           quantity: parse(row.quantity),
           leverage,
           marginMode,
@@ -137,10 +176,14 @@ export function FuturesBatchOrderForm({
 
   const notional = useMemo(
     () =>
-      rows.reduce((sum, row) => {
-        const price = row.type === "market" ? Number(marketPrice ?? 0) : parse(row.price);
-        return sum + price * parse(row.quantity);
-      }, 0),
+    rows.reduce((sum, row) => {
+      const price = needsLimitPrice(row.type)
+        ? parse(row.price)
+        : isConditionalBatchType(row.type)
+          ? parse(row.triggerPrice) || Number(marketPrice ?? 0)
+          : Number(marketPrice ?? 0);
+      return sum + price * parse(row.quantity);
+    }, 0),
     [rows, marketPrice]
   );
 
@@ -225,8 +268,14 @@ export function FuturesBatchOrderForm({
 
       <div className="flex flex-col gap-2">
         {rows.map((row, index) => {
-          const isMarket = row.type === "market";
-          const rowPrice = isMarket ? Number(marketPrice ?? 0) : parse(row.price);
+          const isMarket = isMarketBatchType(row.type);
+          const isConditional = isConditionalBatchType(row.type);
+          const hasLimitPrice = needsLimitPrice(row.type);
+          const rowPrice = hasLimitPrice
+            ? parse(row.price)
+            : isConditional
+              ? parse(row.triggerPrice) || Number(marketPrice ?? 0)
+              : Number(marketPrice ?? 0);
           const rowMargin = (rowPrice * parse(row.quantity)) / Math.max(leverage, 1);
           return (
             <div key={row.id} className="flex flex-col gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.025] p-2.5">
@@ -254,23 +303,20 @@ export function FuturesBatchOrderForm({
                       </button>
                     ))}
                   </div>
-                  <div className="flex overflow-hidden rounded-lg border border-white/[0.07] bg-black/20">
-                    {(["limit", "market"] as const).map((type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => updateRow(row.id, { type })}
-                        className={clsx(
-                          "px-2 py-1 text-2xs font-bold capitalize transition-colors",
-                          row.type === type
-                            ? "bg-white/[0.1] text-white"
-                            : "text-white/35 hover:text-white/70"
-                        )}
-                      >
-                        {type === "limit" ? t("limit") : t("market")}
-                      </button>
+                  <select
+                    aria-label="Order type"
+                    value={row.type}
+                    onChange={(event) =>
+                      updateRow(row.id, { type: event.currentTarget.value as BatchType })
+                    }
+                    className="h-7 rounded-lg border border-white/[0.07] bg-black/20 px-1.5 text-2xs font-bold text-white/80 outline-none"
+                  >
+                    {BATCH_TYPE_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value} className="bg-[#181a20]">
+                        {option.label}
+                      </option>
                     ))}
-                  </div>
+                  </select>
                 </div>
                 <button
                   type="button"
@@ -283,31 +329,55 @@ export function FuturesBatchOrderForm({
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              {isConditional && (
                 <label className="flex flex-col gap-1">
-                  <span className="text-2xs text-white/40">{t("price")}</span>
-                  <div
-                    className={clsx(
-                      "flex h-9 items-center rounded-lg border border-transparent bg-white/[0.05] px-2.5 transition-colors",
-                      !isMarket && "focus-within:border-primary/60",
-                      isMarket && "opacity-60"
-                    )}
-                  >
+                  <span className="text-2xs text-white/40">Trigger Price</span>
+                  <div className="flex h-9 items-center rounded-lg border border-transparent bg-white/[0.05] px-2.5 transition-colors focus-within:border-primary/60">
                     <input
                       type="text"
                       inputMode="decimal"
-                      disabled={isMarket}
-                      value={isMarket ? "" : row.price}
-                      placeholder={isMarket ? t("market") : "0.00"}
+                      value={row.triggerPrice}
+                      placeholder="0.00"
                       onChange={(event) => {
                         const value = event.target.value;
                         if (isValidDecimalInput(value, rules.pricePrecision))
-                          updateRow(row.id, { price: value });
+                          updateRow(row.id, { triggerPrice: value });
                       }}
                       className="w-full min-w-0 border-none bg-transparent p-0 font-mono text-xs font-semibold tabular-nums text-white outline-none placeholder:text-white/25 focus:ring-0"
                     />
                   </div>
                 </label>
+              )}
+
+              <div className={clsx("grid gap-2", hasLimitPrice || !isConditional ? "grid-cols-2" : "grid-cols-1")}>
+                {(hasLimitPrice || !isConditional) && (
+                  <label className="flex flex-col gap-1">
+                    <span className="text-2xs text-white/40">
+                      {isConditional ? "Limit Price" : t("price")}
+                    </span>
+                    <div
+                      className={clsx(
+                        "flex h-9 items-center rounded-lg border border-transparent bg-white/[0.05] px-2.5 transition-colors",
+                        !isMarket && "focus-within:border-primary/60",
+                        isMarket && "opacity-60"
+                      )}
+                    >
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        disabled={isMarket}
+                        value={isMarket ? "" : row.price}
+                        placeholder={isMarket ? t("market") : "0.00"}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          if (isValidDecimalInput(value, rules.pricePrecision))
+                            updateRow(row.id, { price: value });
+                        }}
+                        className="w-full min-w-0 border-none bg-transparent p-0 font-mono text-xs font-semibold tabular-nums text-white outline-none placeholder:text-white/25 focus:ring-0"
+                      />
+                    </div>
+                  </label>
+                )}
                 <label className="flex flex-col gap-1">
                   <span className="text-2xs text-white/40">{t("quantity")}</span>
                   <div className="flex h-9 items-center rounded-lg border border-transparent bg-white/[0.05] px-2.5 transition-colors focus-within:border-primary/60">

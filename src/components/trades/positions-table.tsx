@@ -34,6 +34,7 @@ export interface PositionRow {
   modeLabel: string;
   value: number;
   liqPrice: number | null;
+  bankruptcyPrice: number | null;
   initialMargin: number | null;
   maintenanceMargin: number | null;
   pnl: number | null;
@@ -109,6 +110,16 @@ function toRow(raw: any, market: "futures" | "margin", index: number): PositionR
     modeLabel: mode === "isolated" ? "isolated" : mode === "cross" ? "cross" : "",
     value: size * priceForValue,
     liqPrice: positive(firstDefined(raw?.liquidationPrice, raw?.liquidation_price)),
+    bankruptcyPrice: positive(
+      firstDefined(
+        raw?.bankruptcyPrice,
+        raw?.bankruptcy_price,
+        raw?.bankruptPrice,
+        raw?.bankrupt_price,
+        raw?.estimatedBankruptcyPrice,
+        raw?.estimated_bankruptcy_price
+      )
+    ),
     initialMargin,
     maintenanceMargin: num(firstDefined(raw?.maintenanceMargin, raw?.maintenance_margin)),
     pnl,
@@ -201,32 +212,28 @@ function TpslForm({
   const tpError =
     !isPrice(takeProfit)
       ? t("enterValidPrice")
-      : row.takeProfit !== null && takeProfit.trim() === ""
-        ? "Clearing an existing take profit is not supported. Enter a new price."
-        : referencePrice > 0 && tpNum > 0
-          ? row.isLong
-            ? tpNum <= referencePrice
-              ? "Take profit must be above the entry/mark price for a long position."
-              : undefined
-            : tpNum >= referencePrice
-              ? "Take profit must be below the entry/mark price for a short position."
-              : undefined
-          : undefined;
+      : referencePrice > 0 && tpNum > 0
+        ? row.isLong
+          ? tpNum <= referencePrice
+            ? "Take profit must be above the entry/mark price for a long position."
+            : undefined
+          : tpNum >= referencePrice
+            ? "Take profit must be below the entry/mark price for a short position."
+            : undefined
+        : undefined;
   const slError =
     !isPrice(stopLoss)
       ? t("enterValidPrice")
-      : row.stopLoss !== null && stopLoss.trim() === ""
-        ? "Clearing an existing stop loss is not supported. Enter a new price."
-        : referencePrice > 0 && slNum > 0
-          ? row.isLong
-            ? slNum >= referencePrice
-              ? "Stop loss must be below the entry/mark price for a long position."
-              : undefined
-            : slNum <= referencePrice
-              ? "Stop loss must be above the entry/mark price for a short position."
-              : undefined
-          : undefined;
-  const valid = !tpError && !slError && (takeProfit.trim() !== "" || stopLoss.trim() !== "");
+      : referencePrice > 0 && slNum > 0
+        ? row.isLong
+          ? slNum >= referencePrice
+            ? "Stop loss must be below the entry/mark price for a long position."
+            : undefined
+          : slNum <= referencePrice
+            ? "Stop loss must be above the entry/mark price for a short position."
+            : undefined
+        : undefined;
+  const valid = !tpError && !slError;
   return (
     <div className="flex min-w-[300px] flex-col gap-3">
       <TextInput
@@ -252,6 +259,26 @@ function TpslForm({
         {t("confirmUpdate")}
       </button>
     </div>
+  );
+}
+
+function ManualMarginModalContent({
+  row,
+  initialMode,
+  onSubmit,
+}: {
+  row: PositionRow;
+  initialMode: "add" | "remove";
+  onSubmit: (amount: string) => void;
+}) {
+  const [mode, setMode] = useState<"add" | "remove">(initialMode);
+  return (
+    <ManualMarginForm
+      row={row}
+      mode={mode}
+      onModeChange={setMode}
+      onSubmit={onSubmit}
+    />
   );
 }
 
@@ -281,18 +308,58 @@ interface PositionsTableProps {
   mobile?: boolean;
 }
 
-function AddManualMarginForm({
+function ManualMarginForm({
   row,
+  mode,
+  onModeChange,
   onSubmit,
 }: {
   row: PositionRow;
+  mode: "add" | "remove";
+  onModeChange: (mode: "add" | "remove") => void;
   onSubmit: (amount: string) => void;
 }) {
   const [amount, setAmount] = useState("");
   const numAmount = Number(amount);
-  const valid = amount !== "" && Number.isFinite(numAmount) && numAmount > 0;
+  const exceedsMargin =
+    mode === "remove" &&
+    row.initialMargin !== null &&
+    Number.isFinite(numAmount) &&
+    numAmount > row.initialMargin;
+  const valid =
+    amount !== "" &&
+    Number.isFinite(numAmount) &&
+    numAmount > 0 &&
+    !exceedsMargin;
+  const error = exceedsMargin
+    ? `Amount cannot exceed current initial margin (${fmtMoney(row.initialMargin)} ${row.quote})`
+    : amount !== "" && !valid
+      ? "Enter a positive amount"
+      : undefined;
   return (
     <div className="flex min-w-[300px] flex-col gap-3">
+      <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-0.5">
+        {(["add", "remove"] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => {
+              onModeChange(value);
+              setAmount("");
+            }}
+            className={clsx(
+              "rounded-md py-1.5 text-xs font-semibold transition-colors",
+              mode === value
+                ? value === "remove"
+                  ? "bg-error-1/15 text-error-1"
+                  : "bg-primary/20 text-primary"
+                : "text-white/50 hover:text-white/80"
+            )}
+          >
+            {value === "add" ? "Add Margin" : "Remove Margin"}
+          </button>
+        ))}
+      </div>
       <p className="text-xs text-white/60">
         {row.pair} · Current Initial Margin:{" "}
         <span className="font-mono font-semibold text-white">
@@ -300,22 +367,26 @@ function AddManualMarginForm({
         </span>
       </p>
       <TextInput
-        label={`Additional Margin (${row.quote})`}
+        label={`${mode === "add" ? "Additional" : "Removal"} Margin (${row.quote})`}
         placeholder="e.g. 50"
         value={amount}
         onChange={(e) => setAmount(e.currentTarget.value)}
-        error={amount !== "" && !valid ? "Enter a positive amount" : undefined}
+        error={error}
       />
       <button
         type="button"
         disabled={!valid}
         onClick={() => {
-          onSubmit(amount.trim());
+          const value = amount.trim();
+          onSubmit(mode === "remove" ? `-${value}` : value);
           modals.closeAll();
         }}
-        className="mt-1 h-10 w-full rounded bg-primary text-sm font-semibold text-white transition-opacity disabled:opacity-40"
+        className={clsx(
+          "mt-1 h-10 w-full rounded text-sm font-semibold text-white transition-opacity disabled:opacity-40",
+          mode === "remove" ? "bg-error-1 hover:bg-error-1/80" : "bg-primary"
+        )}
       >
-        Add Margin
+        {mode === "add" ? "Add Margin" : "Remove Margin"}
       </button>
     </div>
   );
@@ -382,14 +453,24 @@ export function PositionsTable({
       children: <TpslForm row={row} onSubmit={(tp, sl) => onUpdateTpsl(row.id, tp, sl)} />,
     });
 
-  const openAddMargin = (row: PositionRow) => {
+  const openAddMargin = (row: PositionRow, initialMode: "add" | "remove" = "add") => {
     if (!onAddManualMargin) return;
     modals.open({
       ...DEFAULT_MODAL_SETTINGS,
       size: "sm",
       styles: MODAL_STYLES,
-      title: <span className="text-base font-bold text-white">Add Margin ({row.pair})</span>,
-      children: <AddManualMarginForm row={row} onSubmit={(amt) => onAddManualMargin(row.id, amt)} />,
+      title: (
+        <span className="text-base font-bold text-white">
+          {initialMode === "remove" ? "Remove" : "Add"} Margin ({row.pair})
+        </span>
+      ),
+      children: (
+        <ManualMarginModalContent
+          row={row}
+          initialMode={initialMode}
+          onSubmit={(amt) => onAddManualMargin(row.id, amt)}
+        />
+      ),
     });
   };
 
@@ -402,6 +483,7 @@ export function PositionsTable({
           const closing = closingIds.has(row.key);
           const canClose = row.id !== "" || row.market === "margin";
           const canManage = row.market === "futures" && row.id !== "";
+          const canManageMargin = canManage && row.modeLabel === "isolated";
           return (
             <div key={row.key} className="px-4 py-3 flex flex-col gap-2.5">
               {/* Header row */}
@@ -433,6 +515,13 @@ export function PositionsTable({
                 <div className="flex justify-between"><span className="text-white/40">{t("entry")}</span><span className="text-white/90 font-mono">{fmtPrice(row.entryPrice)}</span></div>
                 <div className="flex justify-between"><span className="text-white/40">{t("mark")}</span><span className="text-white/90 font-mono">{fmtPrice(row.markPrice)}</span></div>
                 <div className="flex justify-between"><span className="text-white/40">{t("liqPrice")}</span><span className="text-white/90 font-mono">{fmtPrice(row.liqPrice)}</span></div>
+                <div className="flex justify-between"><span className="text-white/40">Bankruptcy Price</span><span className="text-white/90 font-mono">{fmtPrice(row.bankruptcyPrice)}</span></div>
+                {row.market === "futures" && (
+                  <>
+                    <div className="flex justify-between"><span className="text-white/40">{t("initialMargin")}</span><span className="text-white/90 font-mono">{fmtMoney(row.initialMargin)} {row.quote}</span></div>
+                    <div className="flex justify-between"><span className="text-white/40">{t("maintenanceMargin")}</span><span className="text-white/90 font-mono">{fmtMoney(row.maintenanceMargin)} {row.quote}</span></div>
+                  </>
+                )}
                 <div className="flex justify-between items-center">
                   <span className="text-white/40">TP/SL</span>
                   <div className="flex items-center gap-1">
@@ -454,12 +543,17 @@ export function PositionsTable({
                       <button disabled={closing} onClick={() => openPartialClose(row)} className="flex-1 py-1.5 rounded-lg bg-white/[0.06] text-white/80 text-xs font-semibold active:opacity-70 disabled:opacity-50">
                         {t("partialCloseAction")}
                       </button>
-                      {onAddManualMargin && (
-                        <button onClick={() => openAddMargin(row)} className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] text-white/80 text-xs font-semibold active:opacity-70">
-                          + Margin
-                        </button>
+                      {onAddManualMargin && canManageMargin && (
+                        <>
+                          <button onClick={() => openAddMargin(row, "add")} className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] text-white/80 text-xs font-semibold active:opacity-70">
+                            + Margin
+                          </button>
+                          <button onClick={() => openAddMargin(row, "remove")} className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] text-white/80 text-xs font-semibold active:opacity-70">
+                            - Margin
+                          </button>
+                        </>
                       )}
-                      {onAutoAddMargin && (
+                      {onAutoAddMargin && canManageMargin && (
                         <button
                           onClick={() => onAutoAddMargin(row, !row.autoAddMargin)}
                           className={clsx(
@@ -483,7 +577,7 @@ export function PositionsTable({
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[1180px] text-xs">
+      <table className="w-full min-w-[1280px] text-xs">
         <thead className="sticky top-0 z-10 bg-[#181a20]">
           <tr className="border-b border-white/[0.06]">
             <Th>{t("contracts")}</Th>
@@ -492,6 +586,7 @@ export function PositionsTable({
             <Th>{t("entryPrice")}</Th>
             <Th>{t("markPrice")}</Th>
             <Th>{t("liqPrice")}</Th>
+            <Th>Bankruptcy Price</Th>
             <Th>{t("initialMargin")}</Th>
             <Th>{t("maintenanceMargin")}</Th>
             <Th>{t("unrealizedPnl")}</Th>
@@ -507,6 +602,7 @@ export function PositionsTable({
             const closing = closingIds.has(row.key);
             const canClose = row.id !== "" || row.market === "margin";
             const canManage = row.market === "futures" && row.id !== "";
+            const canManageMargin = canManage && row.modeLabel === "isolated";
             const subtitle = [row.market === "futures" ? t("futures") : t("margin"), row.modeLabel ? t(row.modeLabel) : "", `${row.leverage}x`]
               .filter(Boolean)
               .join(" · ");
@@ -534,6 +630,7 @@ export function PositionsTable({
                 <td className="px-3 py-2.5 font-mono text-white/90">{fmtPrice(row.entryPrice)}</td>
                 <td className="px-3 py-2.5 font-mono text-white/90">{fmtPrice(row.markPrice)}</td>
                 <td className="px-3 py-2.5 font-mono text-white/90">{fmtPrice(row.liqPrice)}</td>
+                <td className="px-3 py-2.5 font-mono text-white/90">{fmtPrice(row.bankruptcyPrice)}</td>
                 <td className="px-3 py-2.5 font-mono text-white/90">{fmtMoney(row.initialMargin)}</td>
                 <td className="px-3 py-2.5 font-mono text-white/90">{fmtMoney(row.maintenanceMargin)}</td>
                 <td className="px-3 py-2.5 font-mono">
@@ -575,7 +672,7 @@ export function PositionsTable({
                     <PositionShare row={row} />
                     {canManage && (
                       <>
-                        {onAutoAddMargin && (
+                        {onAutoAddMargin && canManageMargin && (
                           <button
                             type="button"
                             onClick={() => onAutoAddMargin(row, !row.autoAddMargin)}
@@ -590,15 +687,25 @@ export function PositionsTable({
                             Auto
                           </button>
                         )}
-                        {onAddManualMargin && (
-                          <button
-                            type="button"
-                            onClick={() => openAddMargin(row)}
-                            title="Add Manual Margin"
-                            className="rounded bg-white/[0.06] px-2 py-1 text-micro font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white"
-                          >
-                            +Margin
-                          </button>
+                        {onAddManualMargin && canManageMargin && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openAddMargin(row, "add")}
+                              title="Add Manual Margin"
+                              className="rounded bg-white/[0.06] px-2 py-1 text-micro font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+                            >
+                              +Margin
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openAddMargin(row, "remove")}
+                              title="Remove Manual Margin"
+                              className="rounded bg-white/[0.06] px-2 py-1 text-micro font-semibold text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+                            >
+                              -Margin
+                            </button>
+                          </>
                         )}
                       </>
                     )}

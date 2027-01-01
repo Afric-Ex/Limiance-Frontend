@@ -645,6 +645,7 @@ const { mutate: cancelAllOrders, isPending: cancelAllPending } = useMutation({
       queryClient.invalidateQueries({ queryKey: ["open-orders"] });
       queryClient.invalidateQueries({ queryKey: ["futures-open-orders"] });
       queryClient.invalidateQueries({ queryKey: ["futures-executions"] });
+      queryClient.invalidateQueries({ queryKey: ["futures-pnl-history"] });
       queryClient.invalidateQueries({ queryKey: [ORDER_HISTORY_QUERY_KEY] });
       if (row.market === "margin") {
         queryClient.invalidateQueries({ queryKey: ["margin-account"] });
@@ -689,6 +690,7 @@ const { mutate: cancelAllOrders, isPending: cancelAllPending } = useMutation({
       refreshBalances();
       queryClient.invalidateQueries({ queryKey: ["futures-open-orders"] });
       queryClient.invalidateQueries({ queryKey: ["futures-executions"] });
+      queryClient.invalidateQueries({ queryKey: ["futures-pnl-history"] });
       queryClient.invalidateQueries({ queryKey: [ORDER_HISTORY_QUERY_KEY] });
       modals.closeAll();
     },
@@ -739,6 +741,7 @@ const { mutate: cancelAllOrders, isPending: cancelAllPending } = useMutation({
     },
     onSuccess: () => {
       successNotification(t("orderModified"));
+      refreshBalances();
       queryClient.invalidateQueries({ queryKey: ["open-orders"] });
       queryClient.invalidateQueries({ queryKey: ["futures-open-orders"] });
       queryClient.invalidateQueries({ queryKey: ["futures-executions"] });
@@ -801,7 +804,11 @@ const { mutate: cancelAllOrders, isPending: cancelAllPending } = useMutation({
   };
   const { mutate: updatePositionTpsl } = useMutation({
     mutationFn: (data: { positionId: string; take_profit_price?: string; stop_loss_price?: string }) =>
-      tradingService.updateFuturesPositionTPSL(data),
+      tradingService.updateFuturesPositionTPSL({
+        positionId: data.positionId,
+        take_profit_price: data.take_profit_price?.trim() === "" ? 0 : data.take_profit_price,
+        stop_loss_price: data.stop_loss_price?.trim() === "" ? 0 : data.stop_loss_price,
+      }),
     onSuccess: () => {
       successNotification(t("tpSlUpdated"));
       refreshPositions();
@@ -825,8 +832,10 @@ const { mutate: cancelAllOrders, isPending: cancelAllPending } = useMutation({
   const { mutate: addManualMargin } = useMutation({
     mutationFn: (data: { positionId: string; amount: string }) =>
       tradingService.addFuturesManualMargin(data),
-    onSuccess: () => {
-      successNotification("Margin added to position");
+    onSuccess: (_res, data) => {
+      successNotification(
+        Number(data.amount) < 0 ? "Margin removed from position" : "Margin added to position"
+      );
       refreshPositions();
       refreshBalances();
     },
