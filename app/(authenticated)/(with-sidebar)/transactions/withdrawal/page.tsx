@@ -122,7 +122,6 @@ function WithdrawalInner() {
     emailVerificationLoading,
     withdrawalPending,
     withdrawableAmountAfterNetworkFee,
-    networkFee,
     withdrawalFee,
     withdrawalFeeUsd,
     gasFee,
