@@ -567,7 +567,7 @@ function DashboardInner() {
               <div className="w-full overflow-x-auto overscroll-x-contain">
               <Table
                 classNames={{
-                  table: clsx(classes.table_table, "!w-auto !min-w-0 !table-auto"),
+                  table: clsx(classes.table_table, "!w-full !min-w-0 !table-auto"),
                   th: classes.table_th,
                   tr: classes.table_tr,
                   td: classes.table_td,
