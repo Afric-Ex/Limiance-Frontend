@@ -125,6 +125,8 @@ function WithdrawalInner() {
     networkFee,
     withdrawalFee,
     withdrawalFeeUsd,
+    gasFee,
+    gasFeeUsd,
     platformNetworkFee,
     networkFeeKnown,
     networkFeeLoading,
@@ -569,19 +571,37 @@ function WithdrawalInner() {
                       </span>
                     </div>
                     <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.04]">
-                      <span className="text-sm text-white/50">Withdrawal &amp; Network Gas Fee</span>
+                      <span className="text-sm text-white/50">Withdrawal Fee</span>
                       <span className="text-sm font-bold text-white/70">
                         {networkFeeLoading
                           ? "Calculating..."
                           : withdrawalFee > 0
                             ? withdrawalFee.toFixed(6)
                             : networkFeeKnown
-                              ? networkFee.toFixed(6)
+                              ? "0.000000"
                               : "—"}{" "}
                         <span className="text-white/40 font-medium text-xs">
                           {selectedCoin?.symbol}
                           {withdrawalFeeUsd > 0
                             ? ` ($${withdrawalFeeUsd < 0.01 ? withdrawalFeeUsd.toFixed(4) : withdrawalFeeUsd.toFixed(2)} USD)`
+                            : ""}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.04]">
+                      <span className="text-sm text-white/50">Network Gas Fee</span>
+                      <span className="text-sm font-bold text-white/70">
+                        {networkFeeLoading
+                          ? "Calculating..."
+                          : gasFee > 0
+                            ? gasFee.toFixed(6)
+                            : networkFeeKnown
+                              ? "0.000000"
+                              : "—"}{" "}
+                        <span className="text-white/40 font-medium text-xs">
+                          {selectedCoin?.symbol}
+                          {gasFeeUsd > 0
+                            ? ` ($${gasFeeUsd < 0.01 ? gasFeeUsd.toFixed(4) : gasFeeUsd.toFixed(2)} USD)`
                             : ""}
                         </span>
                       </span>

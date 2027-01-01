@@ -292,6 +292,10 @@ export const useWithdrawal = () => {
 
   const feeAssetFromLimits = readNumber(withdrawalLimitsData, "feeAssetAmount");
   const networkFeeUsd = readNumber(withdrawalLimitsData, "feeUsd") ?? 0;
+  const withdrawalPlatformFeeAsset = readNumber(withdrawalLimitsData, "withdrawalFeeAssetAmount");
+  const withdrawalPlatformFeeUsd = readNumber(withdrawalLimitsData, "withdrawalFeeUsd");
+  const gasFeeAssetFromLimits = readNumber(withdrawalLimitsData, "gasFeeAssetAmount");
+  const gasFeeUsdFromLimits = readNumber(withdrawalLimitsData, "gasFeeUsd") ?? 0;
   const tokenPriceUsd = readNumber(withdrawalLimitsData, "tokenPriceUsd") ?? 0;
   const maxSingleUsd = readNumber(withdrawalLimitsData, "maxSingleUsd") ?? 0;
   const assetDailyLimitUsd = readNumber(withdrawalLimitsData, "assetDailyLimitUsd") ?? 0;
@@ -302,10 +306,17 @@ export const useWithdrawal = () => {
 
   const amount = +(form.values.amount || 0);
   const feeRate = feeRateForSourceWallet;
-  const withdrawalFee = feeAssetFromLimits !== null && feeAssetFromLimits > 0 ? feeAssetFromLimits : 0;
-  const withdrawalFeeUsd = networkFeeUsd;
+  const totalFeeAsset = feeAssetFromLimits !== null && feeAssetFromLimits > 0 ? feeAssetFromLimits : 0;
+  const withdrawalFee =
+    withdrawalPlatformFeeAsset !== null
+      ? withdrawalPlatformFeeAsset
+      : totalFeeAsset;
+  const withdrawalFeeUsd =
+    withdrawalPlatformFeeUsd !== null ? withdrawalPlatformFeeUsd : networkFeeUsd;
+  const gasFee = gasFeeAssetFromLimits !== null && gasFeeAssetFromLimits > 0 ? gasFeeAssetFromLimits : 0;
+  const gasFeeUsd = gasFeeUsdFromLimits;
   const platformNetworkFee = feeRate !== null && feeRate > 0 ? amount * feeRate : 0;
-  const networkFee = withdrawalFee > 0 ? withdrawalFee : platformNetworkFee;
+  const networkFee = totalFeeAsset > 0 ? totalFeeAsset : platformNetworkFee;
   // null rate means the backend never told us, which is not the same as a zero fee.
   const networkFeeKnown = (feeAssetFromLimits !== null && feeAssetFromLimits >= 0) || feeRate !== null;
 
@@ -317,6 +328,8 @@ export const useWithdrawal = () => {
     networkFeeUsd,
     withdrawalFee,
     withdrawalFeeUsd,
+    gasFee,
+    gasFeeUsd,
     platformNetworkFee,
     networkFeeKnown,
     networkFeeLoading: networkFeeLoading || withdrawalLimitsLoading,
