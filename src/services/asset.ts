@@ -239,7 +239,12 @@ export const asset = {
     return response.data;
   },
   minimumDeposit: async (params: { token: string; chain?: string }) => {
-    const response = await api.get("wallet/minimum_deposit", { params: { asset: params.token } });
+    const response = await api.get("wallet/minimum_deposit", {
+      params: {
+        asset: params.token,
+        ...(params.chain ? { blockchain: params.chain } : {}),
+      },
+    });
     return response.data;
   },
   minimumWithdrawal: async (params: { token: string; chain?: string }) => {
