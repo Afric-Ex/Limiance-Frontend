@@ -15,6 +15,14 @@ import { successNotification } from "@/src/lib/notification-handler";
 import { errorMessageHandler } from "@/src/lib/error-handler";
 import { refreshActivePortfolioTopics } from "@/src/lib/portfolio-store";
 import { DEFAULT_MODAL_SETTINGS } from "@/src/utils/constants";
+import {
+  AdlLightIndicator,
+  FuturesAdlList,
+  FuturesRiskLimitTable,
+  parseFuturesAdl,
+  parseFuturesInsurance,
+  parseFuturesRiskLimit,
+} from "@/src/components/trades/futures-risk-display";
 
 export const isUnifiedCollateralEnabled = () =>
   process.env.NEXT_PUBLIC_ENABLE_UNIFIED_COLLATERAL === "true";
@@ -264,61 +272,43 @@ function FuturesRiskSpecsContent({ pair }: { pair: string }) {
     );
   }
 
-  const tiers = Array.isArray(riskLimit?.tiers ?? riskLimit)
-    ? (riskLimit?.tiers ?? riskLimit).slice(0, 5)
-    : [];
+  const parsedRisk = parseFuturesRiskLimit(riskLimit, pair);
+  const parsedInsurance = parseFuturesInsurance(insurance, "USDT");
+  const adlItems = parseFuturesAdl(adl);
+  const maxAdlRank = adlItems.reduce((acc, item) => Math.max(acc, item.adlRank), 0);
 
   return (
     <div className="flex flex-col gap-4 text-xs text-white">
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
-          <div className="text-white/40 mb-1">Insurance Fund (USDT)</div>
+          <div className="text-white/40 mb-1">Insurance Fund ({parsedInsurance.quote})</div>
           <div className="text-sm font-bold font-mono text-white">
-            {insurance?.balance != null
-              ? `$${Number(insurance.balance).toLocaleString()}`
-              : insurance?.amount != null
-                ? `$${Number(insurance.amount).toLocaleString()}`
-                : "Active"}
+            {parsedInsurance.balance != null
+              ? `$${parsedInsurance.balance.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+              : "Active"}
           </div>
         </div>
         <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
           <div className="text-white/40 mb-1">ADL Ranking</div>
-          <div className="text-sm font-bold font-mono text-white">
-            {adl?.quantile != null ? `Quantile ${adl.quantile}/5` : adl?.adl_level ?? "Low"}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-bold font-mono text-white">
+              {adlItems.length > 0 ? `Quantile ${maxAdlRank}/5` : "No open positions"}
+            </span>
+            <AdlLightIndicator rank={maxAdlRank} />
           </div>
         </div>
       </div>
 
+      {adlItems.length > 0 && (
+        <div>
+          <div className="mb-2 font-semibold text-white/80">Position ADL Queue</div>
+          <FuturesAdlList items={adlItems} />
+        </div>
+      )}
+
       <div>
-        <div className="mb-2 font-semibold text-white/80">Risk Limit Tiers ({pair})</div>
-        {tiers.length === 0 ? (
-          <div className="rounded border border-white/[0.06] p-3 text-white/45">
-            Standard tiered maintenance margin schedule applies.
-          </div>
-        ) : (
-          <div className="overflow-x-auto rounded border border-white/[0.06]">
-            <table className="w-full text-left text-[11px]">
-              <thead className="border-b border-white/[0.06] text-white/40">
-                <tr>
-                  <th className="px-2.5 py-1.5">Tier</th>
-                  <th className="px-2.5 py-1.5">Max Position</th>
-                  <th className="px-2.5 py-1.5">Max Leverage</th>
-                  <th className="px-2.5 py-1.5">Maint. Margin</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.04]">
-                {tiers.map((t: any, i: number) => (
-                  <tr key={t.tier ?? i}>
-                    <td className="px-2.5 py-1.5">{t.tier ?? i + 1}</td>
-                    <td className="px-2.5 py-1.5 font-mono">{t.max_position_value ?? t.risk_limit ?? "—"}</td>
-                    <td className="px-2.5 py-1.5 font-mono">{t.max_leverage ?? "—"}x</td>
-                    <td className="px-2.5 py-1.5 font-mono">{t.maintenance_margin_rate ?? t.mmr ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <div className="mb-2 font-semibold text-white/80">Risk Limit Tiers ({parsedRisk.symbol})</div>
+        <FuturesRiskLimitTable parsed={parsedRisk} />
       </div>
     </div>
   );
