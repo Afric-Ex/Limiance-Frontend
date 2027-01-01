@@ -53,7 +53,7 @@ export const FuturesTable = () => {
           ) : (
             <Table
               classNames={{
-                table: "!w-auto !min-w-0 !table-auto",
+                table: "!w-full !min-w-0 !table-auto",
                 th: "!text-white/40 !uppercase !tracking-wider !text-2xs !font-bold !border-b !border-white/[0.06] !py-4 !bg-[#181a20]",
                 td: "!text-sm !py-4 !border-b !border-white/[0.04] !font-medium",
                 tr: "hover:!bg-white/[0.02] !transition-colors",
